@@ -1,3 +1,8 @@
 //! Core library for LorexisVault.
 //!
-//! This workspace scaffold has no vault storage or secret-handling APIs yet.
+//! Domain values for vault operations. An unlocked session will require
+//! successful vault authentication. Storage and session APIs are still planned.
+
+mod key_generation;
+
+pub use key_generation::{KeyGeneration, KeyGenerationError};
