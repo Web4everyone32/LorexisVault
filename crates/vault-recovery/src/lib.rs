@@ -11,5 +11,7 @@
 #[cfg(test)]
 mod hybrid;
 mod package;
+mod transfer;
 
 pub use package::{RecoveryError, decrypt_package, encrypt_package};
+pub use transfer::{PackageSummary, TransferError, export_vault, restore_vault, verify_package};
