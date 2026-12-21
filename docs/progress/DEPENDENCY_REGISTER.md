@@ -2,7 +2,7 @@
 
 ## Workspace dependencies
 
-The workspace has four local members. The locked graph has 46 registry packages: the 30 reviewed for `vault-crypto`, and 16 added with `coset` for `vault-format`. `vault-core` depends on the two local libraries and on the existing exact `zeroize` release. The CLI remains dependency-free.
+The workspace has six local members. The locked graph has 171 registry packages: 30 reviewed for `vault-crypto`, 16 added with `coset` for `vault-format`, and 125 added with `rusqlite` for `vault-storage` and `age` for `vault-recovery`. `vault-core` depends on the local format and crypto libraries and on the existing exact `zeroize` release, and has no `age` or SQLite dependency. The CLI remains dependency-free.
 
 | Direct dependency | Version and enabled features | Purpose | Declared MSRV |
 | --- | --- | --- | --- |
@@ -25,9 +25,27 @@ The 17 exact registry versions in the probe graph returned zero OSV advisory IDs
 
 The library does not enforce the v1 profile by itself. `vault-format` adds the object size bound, tag classification, byte-exact re-encoding, exact header and recipient checks, and manifest and record wrapper checks. Tests submit declared lengths of 2^32 - 1 and confirm a prompt error without allocation.
 
-## age implementation review (pending)
+## age implementation review
 
-The [recovery profile](../security/RECOVERY_MODEL.md) requires a maintained age implementation. `age` 0.13.0 (str4d/rage, MIT OR Apache-2.0, MSRV 1.87) resolves to 147 packages with default features disabled: 146 registry packages plus the probe crate. Compared with the current lockfile, 30 are shared and 116 would be new. Its non-optional dependencies include HPKE, ML-KEM, P-256, X25519, futures, and the `i18n-embed`, `fluent`, and `rust-embed` localization stack with several procedural macros. `age` 0.11.5 resolves to 130 packages and duplicates older RustCrypto releases. OSV returned zero advisory IDs for `age` 0.11.3 through 0.13.0 and `age-core` 0.13.0. Version 0.13.0 is recent, so an empty result provides little assurance. Neither is integrated. See [pending authorization](AUTHORIZATION.md) for the decision.
+The [recovery profile](../security/RECOVERY_MODEL.md) requires a maintained age implementation. `age` 0.13.0 (str4d/rage, MIT OR Apache-2.0, MSRV 1.87) resolves to 147 packages with default features disabled: 146 registry packages plus the probe crate. Compared with the current lockfile, 30 are shared and 116 would be new. Its non-optional dependencies include HPKE, ML-KEM, P-256, X25519, futures, and the `i18n-embed`, `fluent`, and `rust-embed` localization stack with several procedural macros. `age` 0.11.5 resolves to 130 packages and duplicates older RustCrypto releases. OSV returned zero advisory IDs for `age` 0.11.3 through 0.13.0 and `age-core` 0.13.0. Version 0.13.0 is recent, so an empty result provides little assurance. The maintainer approved 0.13.0 on 2026-12-22. See [ADR 0005](../decisions/ADR-0005-recovery-library.md) and the review below.
+
+## Phase 4 dependency review
+
+| Direct dependency | Version and enabled features | Purpose | Declared MSRV |
+| --- | --- | --- | --- |
+| [rusqlite](https://docs.rs/crate/rusqlite/0.44.0) | 0.44.0, defaults disabled, `bundled`, `backup`, `limits` | SQLite binding for `vault-storage`, bundling SQLite 3.55.0 through `libsqlite3-sys` 0.41.0 | 1.89 |
+| [age](https://docs.rs/crate/age/0.13.0) | 0.13.0, defaults disabled | age v1 recovery packages in `vault-recovery` | 1.87 |
+
+The lock delta against `a105042`'s parent has 125 new registry packages. A review script read every new `.crate` archive from the process-local cache `target/phase4-review/registry`. It compared its SHA-256 with the lockfile, read the packaged manifest for license, MSRV, build script, and procedural macro declarations, and queried OSV `/v1/querybatch` with each exact version. The machine-readable result is `target/phase4-review/phase4-dependency-report.json`, outside the tracked tree.
+
+- Checksums: 125 of 125 matched.
+- Licenses: 125 of 125 offer an alternative within [the policy](../../deny.toml). Packages offering only Unlicense, GPL-2.0, LGPL-2.1, or BSD-1-Clause as an alternative also offer MIT or Apache-2.0.
+- Advisories: OSV returned 125 results. RUSTSEC-2026-0374 marks `basic-toml` 0.1.10 unmaintained; it is reached only from compile-time localization macros in `age` and is accepted in [ADR 0005](../decisions/ADR-0005-recovery-library.md). The earlier candidate `rusqlite` 0.40.2 was rejected because its `libsqlite3-sys` 0.38.2 is affected by RUSTSEC-2026-0459; see [ADR 0006](../decisions/ADR-0006-sqlite-binding.md).
+- MSRV: only `rusqlite` declares more than Rust 1.88. `cargo +1.88 build -p age` passed. `vault-storage` and `vault-recovery` declare and are tested on Rust 1.89.
+- Build scripts: `curve25519-dalek`, `mime_guess`, `num-traits`, `parking_lot_core`, `rustversion`, and both `thiserror` releases probe `rustc` or the target and write only under `OUT_DIR`. `libsqlite3-sys` copies pregenerated bindings into `OUT_DIR` and compiles the bundled SQLite source with `cc`, reading only target and SQLite tuning variables. The `rust-embed-impl`, `i18n-embed-impl`, and `i18n-embed-fl` procedural macros read files under `CARGO_MANIFEST_DIR`. No build script or macro reviewed opens network connections.
+- Isolation: `cargo tree -p vault-core` contains neither `age` nor `rusqlite`.
+
+The integrated lock SHA-256 at `a105042` is `db1109e1ba2078bee427d89a71692956073bdee933adaf58656084de1aa33b24`. This review covers integrity, licensing, declared metadata, build-time behavior, and known advisories. It is not an audit of the source.
 
 ## Exact graph review
 

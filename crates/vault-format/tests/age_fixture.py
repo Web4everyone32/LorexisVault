@@ -135,10 +135,33 @@ def check():
         raise AssertionError(f"{name} change was accepted")
 
 
+RUST_PASSPHRASE = b"public synthetic rust recovery passphrase"
+
+
+def verify_rust(package_path):
+    """Independently decrypt a package written by the Rust age implementation."""
+    package = Path(package_path).read_bytes()
+    plaintext = Path(package_path).with_suffix(".bin").read_bytes()
+    header = package.split(b"\n", 2)
+    assert header[0] == b"age-encryption.org/v1", "unexpected version line"
+    stanza = header[1].split(b" ")
+    assert stanza[:2] == [b"->", b"scrypt"] and stanza[3] == b"18", "unexpected stanza"
+    assert decrypt(RUST_PASSPHRASE, package) == plaintext, "plaintext differs"
+    try:
+        decrypt(b"wrong synthetic passphrase", package)
+    except (InvalidTag, ValueError):
+        return
+    raise AssertionError("wrong passphrase was accepted")
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--verify-rust":
+        verify_rust(sys.argv[2])
+        print("Rust-written age v1 recovery package verified independently")
+        raise SystemExit(0)
     if sys.argv[1:] == ["--regenerate"]:
         PACKAGE.write_bytes(build())
     elif sys.argv[1:]:
-        raise SystemExit("usage: python age_fixture.py [--regenerate]")
+        raise SystemExit("usage: python age_fixture.py [--regenerate | --verify-rust PATH]")
     check()
     print("age v1 recovery fixture matched and authenticated")
