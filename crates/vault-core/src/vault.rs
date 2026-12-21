@@ -455,6 +455,53 @@ impl UnlockedVault {
         Ok(session.stage(records))
     }
 
+    /// Stage a separate vault holding the same records under a fresh vault
+    /// identifier, vault key, initial generation, and slot salt. Restore uses
+    /// this so a restored, possibly old snapshot never continues the source
+    /// vault's identity or key state.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a conflict, a wrong passphrase, an invalid profile, or any
+    /// record that fails authentication.
+    pub fn rekey_into_new_vault(
+        &self,
+        snapshot: &VaultSnapshot,
+        passphrase: &[u8],
+        profile: KdfProfile,
+    ) -> Result<Staged, VaultError> {
+        self.ensure_current(snapshot)?;
+        v1::validate_argon2id(profile.memory_kib, profile.passes, profile.lanes)?;
+        drop(self.reauthenticate(passphrase)?);
+        let vault_id = random_id(|bytes| {
+            let id = VaultId::new(bytes)?;
+            if id == self.vault_id {
+                return Err(FormatError::InvalidParameters);
+            }
+            Ok(id)
+        })?;
+        let generation = KeyGeneration::INITIAL;
+        let key = SecretKey::generate()?;
+        let mut records = Vec::new();
+        records
+            .try_reserve_exact(snapshot.records.len())
+            .map_err(|_| VaultError::Crypto(CryptoError::AllocationFailed))?;
+        for row in &snapshot.records {
+            let contents = self.open_record(row)?;
+            records.push(seal_record(
+                &key,
+                &vault_id,
+                generation,
+                &row.record_id,
+                contents.expose_secret(),
+            )?);
+        }
+        let slot = new_slot(passphrase, profile, &key)?;
+        let entries = manifest_entries(&records, snapshot_generation(generation)?)?;
+        let session = Self::seal(vault_id, generation, key, slot, entries)?;
+        Ok(session.stage(records))
+    }
+
     fn reauthenticate(&self, passphrase: &[u8]) -> Result<SecretKey, VaultError> {
         check_passphrase(passphrase)?;
         let params = argon2_params(&self.slot)?;

@@ -439,3 +439,53 @@ fn rotation_fails_closed_on_an_unauthenticated_record() {
     );
     session.verify_all(&snapshot).unwrap();
 }
+
+#[test]
+fn rekey_creates_an_independent_vault_with_the_same_records() {
+    let (snapshot, first, second) = vault_with_records();
+    let session = UnlockedVault::unlock(&snapshot, PASSPHRASE).unwrap();
+    assert_eq!(
+        session
+            .rekey_into_new_vault(&snapshot, OTHER, PROFILE)
+            .unwrap_err(),
+        VaultError::UnlockFailed
+    );
+    let Staged {
+        snapshot: fresh,
+        session: next,
+    } = session
+        .rekey_into_new_vault(&snapshot, PASSPHRASE, PROFILE)
+        .unwrap();
+    assert_ne!(fresh.header.vault_id, snapshot.header.vault_id);
+    assert_eq!(fresh.header.active_generation.get(), 1);
+    assert_ne!(fresh.slot.salt, snapshot.slot.salt);
+    assert_eq!(next.record_ids().count(), 2);
+    let reopened = UnlockedVault::unlock(&fresh, PASSPHRASE).unwrap();
+    assert_eq!(
+        reopened
+            .read_record(&fresh, &first)
+            .unwrap()
+            .expose_secret(),
+        b"synthetic alpha"
+    );
+    assert_eq!(
+        reopened
+            .read_record(&fresh, &second)
+            .unwrap()
+            .expose_secret(),
+        b"synthetic beta"
+    );
+    // Records from the source vault do not authenticate in the new one.
+    let mut mixed = fresh.clone();
+    mixed.records[0].envelope = snapshot
+        .records
+        .iter()
+        .find(|row| row.record_id == mixed.records[0].record_id)
+        .unwrap()
+        .envelope
+        .clone();
+    assert_eq!(
+        unlock_error(&mixed, PASSPHRASE),
+        VaultError::IntegrityFailure
+    );
+}
