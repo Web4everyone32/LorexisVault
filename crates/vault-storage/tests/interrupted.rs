@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use common::{PASSPHRASE, TestDir, contents, fixture};
+use common::{MARKER, PASSPHRASE, TestDir, contains, contents, fixture};
 use vault_core::UnlockedVault;
 use vault_storage::VaultStore;
 
@@ -70,6 +70,14 @@ fn interrupted_write_is_rolled_back() {
         .expect("the interrupted writer leaves a hot journal")
         .len();
     assert!(journal_len > 0);
+    // The hot journal holds original pages of a vault whose records contain
+    // the marker. Neither it nor the main file may expose plaintext.
+    for file in [&journal, &path] {
+        let bytes = fs::read(file).unwrap();
+        for secret in [MARKER, PASSPHRASE] {
+            assert!(!contains(&bytes, secret), "{file:?}");
+        }
+    }
     assert_ne!(
         fs::read(&path).unwrap(),
         original_bytes,

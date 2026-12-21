@@ -47,6 +47,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKUP_ATTEMPTS: u32 = 50;
 const BACKUP_PAUSE: Duration = Duration::from_millis(100);
 const TEMP_ATTEMPTS: u32 = 16;
+const PREFLIGHT_ATTEMPTS: u32 = 3;
+const PREFLIGHT_PAUSE: Duration = Duration::from_millis(50);
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -209,16 +211,28 @@ impl VaultStore {
     pub fn open(path: &Path) -> Result<Self, StorageError> {
         refuse_wal_sidecars(path)?;
         let journal = sidecar(path, "-journal");
-        let (header, len) = read_header(path)?;
-        check_rollback_header(&header)?;
         // With a journal present, SQLite recovers or waits for the writer and
-        // the file is checked afterwards. A writer may also start between the
-        // journal check and the preflight, so recheck before failing.
-        if !exists(&journal)?
-            && let Err(error) = preflight_snapshot(&header, len)
-            && !exists(&journal)?
-        {
-            return Err(preflight_error(error));
+        // the file is checked afterwards under a shared lock. Another process
+        // may also commit between the journal check and the header read, so a
+        // failed preflight is retried before it is reported.
+        let mut attempt = 0;
+        loop {
+            let (header, len) = read_header(path)?;
+            check_rollback_header(&header)?;
+            if exists(&journal)? {
+                break;
+            }
+            match preflight_snapshot(&header, len) {
+                Ok(()) => break,
+                Err(_) if exists(&journal)? => break,
+                Err(error) if attempt + 1 >= PREFLIGHT_ATTEMPTS => {
+                    return Err(preflight_error(error));
+                }
+                Err(_) => {
+                    attempt += 1;
+                    std::thread::sleep(PREFLIGHT_PAUSE);
+                }
+            }
         }
         Self::open_verified(path, false)
     }
