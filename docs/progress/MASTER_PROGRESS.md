@@ -1,16 +1,16 @@
 # Master progress
 
-The [roadmap](../../ROADMAP.md) has 337 checklist items, including the eight release workflow steps. Nineteen are complete and 318 remain. The foundation milestone has 16 complete and 34 remaining.
+The [roadmap](../../ROADMAP.md) has 337 checklist items, including the eight release workflow steps. Thirty are complete and 307 remain. The foundation milestone has 27 complete and 23 remaining. The previous local milestone had 19 complete overall and 16 complete in the foundation.
 
 ## Foundation gates
 
 | Phase | Current status | Acceptance evidence and open work |
 | --- | --- | --- |
-| 0. Research and specification | In progress | Product requirements, prior-art research, and acceptance evidence are in the [architecture](../architecture/SYSTEM_ARCHITECTURE.md). The [threat model](../security/THREAT_MODEL.md), [trust boundaries](../security/SECURITY_BOUNDARIES.md), [cryptographic requirements](../security/CRYPTOGRAPHY.md), [key lifecycle](../security/KEY_MANAGEMENT.md), and [recovery model](../security/RECOVERY_MODEL.md) specify the intended system. The [vault format](../security/VAULT_FORMAT.md) remains a requirements draft until bytes, bounds, migration and fixtures are specified. [Workspace](../decisions/ADR-0001-rust-workspace.md), [library selection](../decisions/ADR-0002-cryptographic-libraries.md), and [storage](../decisions/ADR-0003-local-storage.md) decisions are recorded. |
-| 1. Engineering foundation | In progress | Workspace, MSRV, lints, CLI and core tests, contribution docs, and changelog are in place. [Test evidence](TEST_EVIDENCE.md) covers local checks and packaging. Hosted dry run, external audit tooling, and operational private reporting are open. Dependabot remains an inactive draft. |
-| 2. Cryptographic engine | Waiting on Phases 0 and 1 | Integrate maintained libraries behind a narrow adapter. Verify standard vectors, randomness error propagation, invalid data rejection, supported version checks, and documented nonce handling. [Cryptographic requirements](../security/CRYPTOGRAPHY.md) |
-| 3. Post-quantum cryptography | Waiting on earlier phases and protocol choice | Select a reviewed interoperable protocol and verify algorithm implementations, identity binding, suite compatibility, migration and downgrade rejection. [Protocol gate](../security/CRYPTOGRAPHY.md) |
-| 4. Key management | Waiting on earlier phases | Verify unlock, locking and key disposal, interrupted rotation, recovery, and supported platform adapters using synthetic vault data. Checked generation arithmetic is preparatory domain code. [Key management](../security/KEY_MANAGEMENT.md) · [Recovery model](../security/RECOVERY_MODEL.md) |
+| 0. Research and specification | Complete | The [v1 vault format](../security/VAULT_FORMAT.md) and [recovery profile](../security/RECOVERY_MODEL.md) specify framing, size bounds, authenticated context, corruption behavior, and migration. Local fixtures cover SQLite framing and schema, the age marker, and reference COSE authentication. |
+| 1. Engineering foundation | In progress | Workspace, MSRV, checks, synthetic fixtures, docs, and local packaging are in place. The exact locked dependency graph was reviewed. Hosted release dispatch and operational private vulnerability reporting await [authorization](AUTHORIZATION.md). |
+| 2. Cryptographic engine | In progress | The maintained-library [adapter](../../crates/vault-crypto/src/lib.rs) implements OS randomness, Argon2id, AES-GCM, HKDF, AES key wrapping, and zeroizing owned data. Public sealing makes one invocation per freshly generated content key. [Test evidence](TEST_EVIDENCE.md) covers vectors and fail-closed handling. The authenticated codec that validates and dispatches persisted suite versions is still open. |
+| 3. Post-quantum cryptography | Prepared | [Candidate review](../security/POST_QUANTUM.md) records maintained libraries and available hybrid protocol profiles. Protocol choice, identity binding, and interoperability with the intended pairing and recipient flows remain open. |
+| 4. Key management | Prepared | Key generation, wrapping, and checked generation ordering are available building blocks. [Transition requirements](../security/KEY_MANAGEMENT.md) describe authenticated unlock, interruption, lock, rotation, and restore. Vault lifecycle integration and testing remain open. |
 
 Phase 34's three checked items are the existing [contributor guide](../../CONTRIBUTING.md), [issue templates](../../.github/ISSUE_TEMPLATE/), and [pull request template](../../.github/pull_request_template.md). See [known issues](KNOWN_ISSUES.md) for blockers, [next tasks](NEXT_TASKS.md) for the handoff, and the [dependency register](DEPENDENCY_REGISTER.md) for deferred tooling.
 
@@ -18,9 +18,9 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 
 | Phase | Completed | Remaining |
 | --- | ---: | ---: |
-| 0 | 9 | 1 |
-| 1 | 7 | 3 |
-| 2 | 0 | 10 |
+| 0 | 10 | 0 |
+| 1 | 8 | 2 |
+| 2 | 9 | 1 |
 | 3 | 0 | 10 |
 | 4 | 0 | 10 |
 | 5 | 0 | 10 |
@@ -55,4 +55,4 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 | 34 | 3 | 7 |
 | 35 | 0 | 10 |
 | Release workflow | 0 | 8 |
-| **Total** | **19** | **318** |
+| **Total** | **30** | **307** |

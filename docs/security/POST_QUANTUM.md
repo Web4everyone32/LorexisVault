@@ -1,0 +1,16 @@
+# Post-quantum implementation candidates
+
+The first vault format uses local symmetric encryption and password-derived unlock. Post-quantum key establishment is relevant to authenticated device pairing and recipient-encrypted exports. Treat transport, recipient encryption, and signing as separate integration decisions.
+
+| Candidate | Fit | Acceptance evidence needed |
+| --- | --- | --- |
+| RustCrypto `ml-kem` and `ml-dsa` | Pure Rust FIPS 203 and FIPS 204 candidates with the required ML-KEM-1024 and ML-DSA-87 parameter sets. The project should check the exact releases and their transitive dependencies against its MSRV and target matrix. | Use published vectors for the selected parameter sets. Verify key import and export with an independent implementation, context handling, cleanup, and advisory status. Treat upstream audit notices and recent security fixes as release selection inputs. [ML-KEM](https://docs.rs/ml-kem/latest/ml_kem/) · [ML-DSA](https://docs.rs/ml-dsa/latest/ml_dsa/) · [ML-DSA changelog](https://docs.rs/crate/ml-dsa/0.1.3/source/CHANGELOG.md) |
+| libcrux `libcrux-ml-kem` and `libcrux-ml-dsa` | Independent candidate with the required variants and formal verification work. Upstream describes the library as pre-release. | Confirm the verification scope for the exact portable and accelerated code paths, the project's supported compiler and targets, cleanup behavior, and license obligations. [libcrux](https://github.com/celabshq/libcrux) · [ML-KEM](https://docs.rs/libcrux-ml-kem/latest/libcrux_ml_kem/) · [ML-DSA](https://docs.rs/libcrux-ml-dsa/latest/libcrux_ml_dsa/) |
+
+## Protocol selection
+
+RFC 10024 specifies X25519 with ML-KEM-768 and P-384 with ML-KEM-1024 for TLS 1.3. The former preserves X25519 and the latter preserves ML-KEM-1024. A device-pairing design using TLS must define authenticated device identities and enforce the selected group without a silent fallback. A maintained TLS provider is the integration boundary. Verify the chosen provider and group against an independent peer. [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) · [rustls AWS-LC group documentation](https://docs.rs/rustls/latest/rustls/crypto/aws_lc_rs/kx_group/index.html)
+
+Recipient-encrypted files need a documented message format and recipient identity rules. RFC 9180 provides the HPKE framework. The IETF post-quantum HPKE draft currently lists ML-KEM and the same hybrid pairs. Keep draft-based recipient encryption outside the supported formats until the document, maintained implementation, interoperable container, and migration policy satisfy the release gates. The original roadmap's X25519 and ML-KEM-1024 pairing remains a decision because these documents do not specify that pair. [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html) · [Post-quantum HPKE draft](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/)
+
+Before activating signing, choose a standard signature container and a versioned signing context, specify which identities and key purposes a verifier accepts, and check exact encodings and cross-implementation verification. Local recovery remains a separate password-protected workflow. The candidate review introduces no post-quantum dependency.

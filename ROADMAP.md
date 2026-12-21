@@ -102,7 +102,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Map trust boundaries
 - [x] Design the cryptographic architecture
 - [x] Define key lifecycles
-- [ ] Specify the vault file format
+- [x] Specify the vault file format
 - [x] Set library selection criteria
 - [x] Record architecture decisions
 
@@ -112,7 +112,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Separate crates by responsibility
 - [x] Configure rustfmt and Clippy
 - [ ] Configure GitHub Actions and dry-run the release workflow without publishing
-- [ ] Audit dependencies
+- [x] Audit dependencies
 - [x] Set up test fixtures
 - [x] Write contribution guidelines
 - [ ] Publish a private vulnerability reporting process
@@ -121,16 +121,16 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 2 — Cryptographic engine
 
-- [ ] Use OS-backed secure randomness
-- [ ] Derive keys with Argon2id
-- [ ] Authenticate and encrypt records with AES-256-GCM
-- [ ] Derive purpose-specific keys with HKDF
-- [ ] Wrap encryption keys
-- [ ] Zeroize sensitive buffers
-- [ ] Enforce nonce uniqueness per key
+- [x] Use OS-backed secure randomness
+- [x] Derive keys with Argon2id
+- [x] Authenticate and encrypt records with AES-256-GCM
+- [x] Derive purpose-specific keys with HKDF
+- [x] Wrap encryption keys
+- [x] Zeroize sensitive buffers
+- [x] Enforce nonce uniqueness per key
 - [ ] Version cryptographic formats
-- [ ] Isolate cryptographic library interfaces
-- [ ] Verify standard test vectors
+- [x] Isolate cryptographic library interfaces
+- [x] Verify standard test vectors
 
 ### Phase 3 — Post-quantum cryptography
 

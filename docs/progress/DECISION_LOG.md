@@ -7,3 +7,5 @@
 | Plan SQLite as a container for separately encrypted records | [ADR 0003](../decisions/ADR-0003-local-storage.md) |
 | Use stable Rust in development and declare Rust 1.88.0 as the minimum | [Workspace manifest](../../Cargo.toml) and [test evidence](TEST_EVIDENCE.md) |
 | Keep package publishing disabled and rehearse CLI distribution before enabling release permissions | [Release guide](../RELEASING.md) |
+| Use the v1 SQLite schema with a standard COSE encrypted object profile and a standalone age v1 recovery package | [Vault format](../security/VAULT_FORMAT.md) · [Recovery package](../security/RECOVERY_MODEL.md) |
+| Keep the cryptographic adapter independent of nonce issuance and persistent formats | [Cryptographic architecture](../security/CRYPTOGRAPHY.md) |

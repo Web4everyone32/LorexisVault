@@ -12,6 +12,18 @@ The script checks workspace tests, builds the native release binary, packages it
 
 Use `-ExpectedTag vX.Y.Z` to verify a release tag matches every workspace package version. The GitHub Actions dry run checks the selected ref on Windows, macOS and Linux after the workflow reaches the default branch. Dispatch it from a branch to verify packaging before tagging, or from a matching tag to verify tag consistency. Each job uses the runner's native target and keeps its archive on the runner. The workflow's token has read access to the repository contents.
 
+## Hosted rehearsal
+
+After authorization to push and dispatch, make the workflow available on the default branch and select the branch or tag to rehearse. Record that ref's commit before dispatch so the results can be tied to the reviewed source.
+
+```sh
+gh workflow run release-dry-run.yml --repo Web4everyone32/LorexisVault --ref <branch-or-tag>
+gh run list --repo Web4everyone32/LorexisVault --workflow release-dry-run.yml
+gh run watch <run-id> --repo Web4everyone32/LorexisVault --exit-status
+```
+
+Confirm that the run used the expected commit and that the Ubuntu, Windows, and macOS jobs each verified a native archive. Record the run URL, tested commit, platform triples, test outcomes, and SHA-256 manifests from the job logs in [test evidence](progress/TEST_EVIDENCE.md).
+
 ## Release gates
 
 Before publishing, set and protect the version tag, verify the committed lockfile and dependency checks, and repeat the dry run for every supported target. Validate clean installation, upgrades and synthetic vault restore once those features exist. Review the changelog, supported platforms, format compatibility and recovery instructions.

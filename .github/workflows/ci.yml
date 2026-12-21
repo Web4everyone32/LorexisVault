@@ -48,6 +48,10 @@ jobs:
       - name: Run tests
         run: cargo +stable test --workspace --locked
 
+      - name: Verify SQLite format fixtures
+        if: runner.os == 'Linux'
+        run: python3 crates/vault-format/tests/sqlite_schema.py
+
       - name: Build documentation
         run: cargo +stable doc --workspace --no-deps --locked
 

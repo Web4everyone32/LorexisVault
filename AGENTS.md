@@ -4,7 +4,7 @@ Start by reading [ROADMAP.md](ROADMAP.md), [current state](docs/progress/CURRENT
 
 ## Architecture and scope
 
-The Rust workspace contains the `lvault` CLI under `apps/cli` and the domain library under `crates/vault-core`. Keep the CLI at the presentation boundary. Keep domain state independent of storage, UI, network, and cryptographic providers. See [architecture](docs/architecture/SYSTEM_ARCHITECTURE.md), [crate boundaries](docs/architecture/CRATE_BOUNDARIES.md), and [data flow](docs/architecture/DATA_FLOW.md). Create crates when they acquire a defined responsibility and callers.
+The Rust workspace contains the `lvault` CLI under `apps/cli`, domain types under `crates/vault-core`, structural format checks under `crates/vault-format`, and adapters for established cryptographic libraries under `crates/vault-crypto`. Keep the CLI at the presentation boundary and domain types independent of storage, UI, network, and cryptographic providers. See [architecture](docs/architecture/SYSTEM_ARCHITECTURE.md), [crate boundaries](docs/architecture/CRATE_BOUNDARIES.md), and [data flow](docs/architecture/DATA_FLOW.md). Create crates when they acquire a defined responsibility and callers.
 
 The foundation milestone covers Phases 0–4. Follow milestone dependencies and keep later platform, AI, and enterprise work out of foundation changes.
 
