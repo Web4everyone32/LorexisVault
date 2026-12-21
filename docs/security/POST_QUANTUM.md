@@ -1,6 +1,6 @@
 # Post-quantum protocols and implementation candidates
 
-The first vault format uses local symmetric encryption and password-derived unlock. Post-quantum key establishment applies to recipient-encrypted files and recovery packages, and to authenticated device synchronization. Signatures are a separate integration. [ADR 0004](../decisions/ADR-0004-post-quantum-protocols.md) records the protocol for each use. The project defines no custom hybrid construction. ML-KEM and X25519 come from those protocol implementations, so direct ML-KEM libraries such as `ml-kem` and `libcrux-ml-kem` are not separate integration targets.
+The first vault format uses local symmetric encryption and password-derived unlock. Post-quantum key establishment applies to recipient-encrypted files and recovery packages, and to authenticated device synchronization. Signatures are a separate integration. [ADR 0004](../decisions/ADR-0004-post-quantum-protocols.md) records the protocol for each use. The project defines no custom hybrid construction. ML-KEM and X25519 come from those protocol implementations, so direct ML-KEM libraries such as `ml-kem` and `libcrux-ml-kem` are not planned as direct integrations under ADR 0004.
 
 | Use | Selected protocol | Status |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ The locked `age` 0.13.0 provides this recipient as `age::pq` without a feature g
 
 The scrypt v1 [recovery profile](RECOVERY_MODEL.md) stays separate. age requires the scrypt stanza to be the only stanza, so a hybrid recovery profile is a different package version. Restore accepts only the stanza set of the declared profile.
 
-Acceptance evidence: a dependency register entry, the [CCTV age vectors](https://github.com/C2SP/CCTV/tree/main/age) including hybrid cases, round trips in both directions with [Go age](https://github.com/FiloSottile/age/releases) v1.4.0, rejection of mixed, classical, and unknown stanzas, and synthetic-key migration tests.
+Acceptance evidence: a dependency register entry, the [CCTV age vectors](https://github.com/C2SP/CCTV/tree/main/age) including hybrid cases, round trips in both directions with [Go age](https://github.com/FiloSottile/age/releases) v1.4.0, rejection of mixed, classical, and unknown stanzas by the project's preflight (the `age` crate itself accepts a mixed classical and hybrid header), and synthetic-key migration tests.
 
 ## Signatures
 
@@ -33,6 +33,6 @@ ML-DSA-87 remains the planned algorithm. [FIPS 204](https://csrc.nist.gov/pubs/f
 
 [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) defines `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024` for TLS 1.3. In `rustls` 0.23.49 these groups exist only in the `aws_lc_rs` provider, which adds a C build dependency. The `ring` provider offers none. [aws-lc-rs groups](https://docs.rs/rustls/latest/rustls/crypto/aws_lc_rs/kx_group/index.html) · [ring groups](https://docs.rs/rustls/latest/rustls/crypto/ring/kx_group/index.html)
 
-The default group list includes classical groups. Configure the selected hybrid groups explicitly and reject classical-only negotiation unless a versioned policy allows it. Define authenticated device identities. Verify the negotiated group against an independent peer, and check that a classical-only peer fails. The provider codepoints have not yet been checked against RFC 10024.
+The provider's default group contents have not been verified. Configure the selected hybrid groups explicitly and reject classical-only negotiation unless a versioned policy allows it. Define authenticated device identities. Verify the negotiated group against an independent peer, and check that a classical-only peer fails. The provider codepoints have not yet been checked against RFC 10024.
 
 The [`vault-recovery`](../../crates/vault-recovery/Cargo.toml) dependency on `age` 0.13.0 already places `hpke`, `x-wing`, and `ml-kem` in the [lock graph](../../Cargo.lock). No project code calls `age::pq`, and no post-quantum profile is active.
