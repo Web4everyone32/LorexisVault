@@ -9,3 +9,6 @@
 | Keep package publishing disabled and rehearse CLI distribution before enabling release permissions | [Release guide](../RELEASING.md) |
 | Use the v1 SQLite schema with a standard COSE encrypted object profile and a standalone age v1 recovery package | [Vault format](../security/VAULT_FORMAT.md) · [Recovery package](../security/RECOVERY_MODEL.md) |
 | Keep the cryptographic adapter independent of nonce issuance and persistent formats | [Cryptographic architecture](../security/CRYPTOGRAPHY.md) |
+| Use `coset` for COSE structures and enforce the stricter v1 profile in `vault-format` | [ADR 0002](../decisions/ADR-0002-cryptographic-libraries.md) · [Dependency register](DEPENDENCY_REGISTER.md#cose-codec-review) |
+| Model lifecycle transitions as staged, immutable row sets until storage provides durable atomic commit | [Vault state](../../crates/vault-core/src/vault.rs) · [Vault format](../security/VAULT_FORMAT.md) |
+| Hold the age implementation pending a maintainer decision and check the recovery header without a dependency | [Pending authorization](AUTHORIZATION.md) · [Recovery package](../security/RECOVERY_MODEL.md) |

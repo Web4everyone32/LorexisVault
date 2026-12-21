@@ -1,13 +1,19 @@
 # Current state
 
-The starting repository was clean on `main` at `11d5d65`, with two dependency-free Cargo members and five existing commits. The CLI supported help and version. Formatting, Clippy, build, tests, and documentation commands passed locally. That baseline had zero tests.
+The checkout is `main`, with local commits ahead of `origin/main` and nothing pushed. Rust 2024 uses stable Rust for development and declares Rust 1.88.0 as its minimum supported version. The CLI still supports only help and version.
 
-The follow-up work started from local commits `82b2d2a` and `5f671de`. It specifies the v1 SQLite/COSE vault and age recovery profiles, provides format fixtures and structural validation, and adds a library-backed symmetric cryptographic adapter. The workspace uses stable Rust for development and declares Rust 1.88.0 as its minimum supported version.
+## Implemented
 
-The CLI still supports help and version. The format preflight checks framing, while a production authenticated reader, writer, and restore path are upcoming work. See the [authorization record](AUTHORIZATION.md) for remote and tooling decisions. The repository changes are local.
+- `vault-crypto` adapts RustCrypto Argon2id, AES-256-GCM, HKDF-SHA-256, AES-256-KW/KWP, SHA-256, OS randomness, and zeroizing buffers. Sealing generates a fresh content key and IV for every attempt.
+- `vault-format` preflights SQLite snapshot and age headers, owns the canonical schema and fixtures, and strictly encodes and decodes v1 COSE objects, authenticated contexts, the manifest, and record wrappers using `coset` 0.4.2. `preflight_recovery_header` checks the exact one-stanza scrypt layout before any derivation.
+- `vault-core` authenticates unlock over a complete in-memory row set and stages record insert, replace, and remove, passphrase change, and vault key rotation. Operations never modify their input snapshot, and each requires the snapshot it authenticated.
+
+## Not implemented
+
+SQLite reading and writing, durable atomic commit, the interrupted-rotation policy, Rust age decryption and recovery export or restore, protected terminal input, and CLI vault commands. Post-quantum and hybrid protocols are not integrated.
 
 ## Continuation handoff
 
-The user requested a local commit for continuation in Claude. Start with this file, [next tasks](NEXT_TASKS.md), [test evidence](TEST_EVIDENCE.md), and the root [agent instructions](../../AGENTS.md). The final verification passed 32 Rust tests on Windows with stable Rust and Rust 1.88.0, six SQLite tests on Windows and Linux, the authenticated reference vector check, and the Windows packaging rehearsal. The lockfile and exact dependency review are recorded in the [dependency register](DEPENDENCY_REGISTER.md). Hosted validation and the production COSE and age codecs remain open.
+Start with this file, [next tasks](NEXT_TASKS.md), [test evidence](TEST_EVIDENCE.md), [pending authorization](AUTHORIZATION.md), and the root [agent instructions](../../AGENTS.md). Offline commands use the process-local Cargo home `target/phase3-review/registry`, which holds the 46 locked registry archives. A fresh checkout builds with the committed lockfile through Cargo's default registry access. Reconcile with `git status --short --branch` and `git log -5 --oneline`.
 
-Read the [phase status](MASTER_PROGRESS.md), [verification evidence](TEST_EVIDENCE.md), and [known issues](KNOWN_ISSUES.md) before resuming. Use `git status --short --branch` and `git log -5 --oneline` to reconcile this record with the actual checkout.
+The age implementation choice awaits a maintainer decision because the maintained `age` crate adds about 115 packages. See the [dependency register](DEPENDENCY_REGISTER.md#age-implementation-review-pending).

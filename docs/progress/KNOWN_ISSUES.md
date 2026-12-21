@@ -2,7 +2,10 @@
 
 | Area | Status | Resolution evidence |
 | --- | --- | --- |
-| Authenticated vault and recovery I/O | Open | Verify the v1 profile and reference vector using maintained COSE and age codecs. Verify an authenticated age fixture, fresh content keys, fail-closed format migration, and staged restore. [Vault format](../security/VAULT_FORMAT.md) · [Recovery model](../security/RECOVERY_MODEL.md) |
+| Durable vault storage | Open | The COSE codec and in-memory lifecycle are verified. SQLite I/O, durable atomic commit, interrupted writes, and the rotation interruption policy remain. [Vault format](../security/VAULT_FORMAT.md) |
+| Recovery decryption | Blocked | Awaits the age implementation decision. The synthetic package has been checked only by its own Python generator. [Recovery model](../security/RECOVERY_MODEL.md) |
+| Whole-snapshot replay | Accepted limitation | A complete older v1 snapshot still unlocks, as tested. Detection needs an independent trusted freshness reference. |
+| Release rehearsal tooling | Environment | PowerShell 7 was unavailable in this session, so the Windows packaging rehearsal was not repeated. |
 | Hybrid key establishment | Open | Reviewed protocol and maintained interoperable implementation for the intended algorithm pairing and each intended use. [Cryptography design](../security/CRYPTOGRAPHY.md) |
 | Cargo advisory and policy tooling | Blocked | The exact library dependency graph received a static archive, license, MSRV, and OSV review. Approve eligible coverage separately for automated Cargo extensions. [Dependency register](DEPENDENCY_REGISTER.md) |
 | Dependabot | Blocked | Obtain a decision on hosted service coverage and authorization for the configuration that activates updates. [Dormant configuration](../examples/dependabot.yml) |

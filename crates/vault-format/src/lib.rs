@@ -8,7 +8,13 @@
 use std::fmt;
 
 mod cbor;
+mod recovery;
 pub mod v1;
+
+pub use recovery::{
+    MAX_RECOVERY_HEADER_BYTES, MAX_RECOVERY_PLAINTEXT_BYTES, RECOVERY_WORK_FACTOR, RecoveryHeader,
+    preflight_recovery_header,
+};
 
 const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 const APPLICATION_ID: &[u8] = b"LVLT";

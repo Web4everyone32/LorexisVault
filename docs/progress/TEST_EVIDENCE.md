@@ -41,3 +41,26 @@ The starting local commits were `82b2d2a` and `5f671de`. Commands using `--offli
 | Production COSE and age interoperability, vault unlock, and recovery | NOT RUN | Await the production codecs and authenticated storage path. SQLite and age header fixtures exercise structural checks. |
 
 Independent review aligned the SQL KWP slot to exactly 40 bytes and the passphrase-change requirement to atomic re-encryption of the manifest alongside the slot. It also verified the final public seal/open API and the exact-length check that rejects valid but shorter wrapped KWP payloads.
+
+## COSE codec and lifecycle milestone
+
+The starting checkout was clean on `main` at `0c1c348`, six commits ahead of `origin/main`. The 32-test baseline, formatting, strict Clippy, and the Python fixture checks were reproduced before editing. Commands using `--offline` used the process-local Cargo home `target/phase3-review/registry`, a copy of the earlier cache plus the 16 `coset` packages. Platform: Windows 11, Rust 1.100.1 stable and Rust 1.88.0, Python 3.11 with cryptography 49.0.0 and SQLite 3.45.1.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| `cargo +stable fmt --all -- --check` | PASSED | Workspace formatting. |
+| `cargo +stable clippy --workspace --all-targets --locked --offline -- -D warnings` | PASSED | Strict Clippy. The same command with `+1.88` also passed. |
+| `cargo +stable build --workspace --locked --offline` | PASSED | All four members. |
+| `cargo +stable test --workspace --locked --offline` | PASSED | 72 tests: 5 CLI, 4 core unit, 4 core interoperability, 14 core lifecycle, 16 crypto, 3 format unit, 13 COSE codec, 8 framing, and 5 recovery header tests. Zero doctests. |
+| `cargo +1.88 test --workspace --locked --offline` | PASSED | The same 72 tests. The Unix-only CLI argument test is excluded on Windows. |
+| `cargo +stable doc --workspace --no-deps --locked --offline` and `git diff --check` | PASSED | Documentation generated without warnings. |
+| `python crates/vault-format/tests/cose_fixture.py` | PASSED | The independent COSE vector is unchanged. Rust reproduces its contexts and encodings, derives and unwraps its slot, opens both objects, and unlocks it end to end. |
+| `python crates/vault-format/tests/cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json` | PASSED | Python independently derived the slot key, unwrapped the vault key, opened the manifest and record of a Rust-written vault, matched the record digest, and rejected the record under the manifest context. |
+| `python crates/vault-format/tests/age_fixture.py` | PASSED | The synthetic age package matched its deterministic build, decrypted to the SQLite fixture, and its wrong passphrase, header, MAC, payload, and truncation changes were rejected. This is the generator checking itself. |
+| `python crates/vault-format/tests/sqlite_schema.py` | PASSED | Six SQLite tests on Windows. |
+| Rust age decryption of the synthetic package | BLOCKED | Awaits the age implementation decision. |
+| `scripts/release-dry-run.ps1 -ExpectedTag v0.0.0` | BLOCKED | The script requires PowerShell 7, which is not installed in this environment. Windows PowerShell 5.1 refused it. |
+| SQLite read and write, durable commit, interrupted writes | NOT APPLICABLE | No storage layer exists yet. Lifecycle tests show that failures return errors and that input snapshots stay usable. |
+| Hosted CI and Linux or macOS builds | NOT RUN | Await an authorized push. |
+
+Negative coverage in the codec tests includes unknown and non-minimal tags, untagged input, A128GCM and A128KW, extra protected and unprotected labels, short IVs, detached and short ciphertext, zero or two recipients, a wrong wrapped key length, recipient key IDs, a recipient header encoded as an empty map, non-minimal and indefinite lengths, duplicate labels, trailing data, truncation, oversize input, declared lengths of 2^32 - 1, unsorted or duplicate manifest entries, zero identifiers and generations, and unknown wrapper versions. Lifecycle tests cover wrong passphrases and altered salt, parameters, wrapped key, manifest, and vault identifier, all reported alike as `UnlockFailed`. They also cover structural errors before derivation, missing, extra, renamed, swapped, altered, and cross-vault records, single-record rollback, row order independence, stale snapshot conflicts, fresh content keys on identical updates, passphrase change with a partially committed slot, rotation to generation 2, mixed-generation rows, and the accepted whole-snapshot replay limitation.

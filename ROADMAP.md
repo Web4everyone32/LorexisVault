@@ -128,7 +128,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Wrap encryption keys
 - [x] Zeroize sensitive buffers
 - [x] Enforce nonce uniqueness per key
-- [ ] Version cryptographic formats
+- [x] Version cryptographic formats
 - [x] Isolate cryptographic library interfaces
 - [x] Verify standard test vectors
 
@@ -148,7 +148,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 ### Phase 4 — Key management system
 
 - [ ] Manage master passphrases
-- [ ] Generate random vault keys
+- [x] Generate random vault keys
 - [ ] Generate per-entry keys
 - [ ] Manage device-specific keys
 - [ ] Rotate keys
