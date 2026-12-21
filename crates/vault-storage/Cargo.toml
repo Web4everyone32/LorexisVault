@@ -13,5 +13,8 @@ publish.workspace = true
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "backup", "limits"] }
 vault-format = { path = "../vault-format" }
 
+[dev-dependencies]
+vault-core = { path = "../vault-core" }
+
 [lints]
 workspace = true

@@ -1,1 +1,855 @@
 //! Transactional SQLite persistence for v1 vault rows.
+//!
+//! [`VaultStore`] stores the encrypted rows of a [`VaultSnapshot`] in the
+//! canonical v1 SQLite schema. It never receives a passphrase or a key and
+//! never decrypts anything: authentication belongs to `vault-core`.
+//!
+//! Every connection enables SQLite's defensive mode, disables trusted schema,
+//! triggers, and views, never enables extension loading, sets bounded limits,
+//! and uses the rollback journal in `DELETE` mode with full synchronization
+//! and secure deletion. Opening a vault checks the public header, the pragmas,
+//! and the exact schema before any row is read.
+//!
+//! New vaults and backups are written to a temporary sibling file, closed,
+//! flushed, checked, and then published with a hard link, which never
+//! replaces an existing file.
+//!
+//! Standalone v1 snapshots carry no freshness proof. This crate cannot detect
+//! the replacement of a whole vault file with an older valid snapshot.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::backup::{Backup, StepResult};
+use rusqlite::config::DbConfig;
+use rusqlite::limits::Limit;
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, ffi, params};
+use vault_format::v1::{
+    self, PassphraseSlot, RecordId, RecordRow, VaultHeader, VaultId, VaultSnapshot,
+};
+use vault_format::{FormatError, preflight_snapshot};
+
+/// The canonical v1 schema script.
+const SCHEMA_V1: &str = include_str!("../../vault-format/schema/v1.sql");
+/// ASCII `LVLT`.
+const APPLICATION_ID: i64 = 0x4c56_4c54;
+const USER_VERSION: i64 = 1;
+const PAGE_SIZE: i64 = 4096;
+/// The largest object plus room for the identifier, generation, and record
+/// header, since SQLite applies the length limit to whole rows as well.
+const MAX_LENGTH: i32 = 16 * 1024 * 1024 + 64 * 1024;
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const BACKUP_ATTEMPTS: u32 = 50;
+const BACKUP_PAUSE: Duration = Duration::from_millis(100);
+const TEMP_ATTEMPTS: u32 = 16;
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A storage operation failed. Errors never carry row contents, SQL text, or
+/// SQLite messages.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum StorageError {
+    /// The destination or one of its journal sidecars already exists.
+    AlreadyExists,
+    /// The vault file does not exist.
+    NotFound,
+    /// The file is not a LorexisVault database.
+    WrongFormat,
+    /// The vault schema version is not supported by this reader.
+    UnsupportedVersion,
+    /// The database schema deviates from the canonical v1 schema.
+    InvalidSchema,
+    /// The stored vault differs from the snapshot the change was based on.
+    Conflict,
+    /// Another connection held the database lock past the busy timeout.
+    Busy,
+    /// The file framing or stored rows are invalid.
+    Format(FormatError),
+    /// A file system operation failed.
+    Io(io::ErrorKind),
+    /// SQLite failed with this extended result code.
+    Sqlite(i32),
+}
+
+impl fmt::Display for StorageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AlreadyExists => f.write_str("vault file or journal already exists"),
+            Self::NotFound => f.write_str("vault file not found"),
+            Self::WrongFormat => f.write_str("not a LorexisVault database"),
+            Self::UnsupportedVersion => f.write_str("unsupported vault schema version"),
+            Self::InvalidSchema => f.write_str("vault schema deviates from the v1 schema"),
+            Self::Conflict => f.write_str("vault changed since the snapshot was loaded"),
+            Self::Busy => f.write_str("vault is locked by another connection"),
+            Self::Format(error) => write!(f, "vault format error: {error}"),
+            Self::Io(kind) => write!(f, "file system error: {kind}"),
+            Self::Sqlite(code) => write!(f, "SQLite error code {code}"),
+        }
+    }
+}
+
+impl std::error::Error for StorageError {}
+
+impl From<FormatError> for StorageError {
+    fn from(error: FormatError) -> Self {
+        Self::Format(error)
+    }
+}
+
+impl From<io::Error> for StorageError {
+    fn from(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::AlreadyExists => Self::AlreadyExists,
+            io::ErrorKind::NotFound => Self::NotFound,
+            kind => Self::Io(kind),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for StorageError {
+    fn from(error: rusqlite::Error) -> Self {
+        match error {
+            rusqlite::Error::SqliteFailure(failure, _) => {
+                let code = i32::from(failure.extended_code);
+                match code & 0xff {
+                    ffi::SQLITE_BUSY | ffi::SQLITE_LOCKED => Self::Busy,
+                    ffi::SQLITE_NOTADB => Self::WrongFormat,
+                    ffi::SQLITE_CANTOPEN if code == ffi::SQLITE_CANTOPEN => Self::NotFound,
+                    _ => Self::Sqlite(code),
+                }
+            }
+            rusqlite::Error::InvalidColumnType(..)
+            | rusqlite::Error::FromSqlConversionFailure(..)
+            | rusqlite::Error::IntegralValueOutOfRange(..) => Self::Format(FormatError::Malformed),
+            _ => Self::Sqlite(ffi::SQLITE_ERROR),
+        }
+    }
+}
+
+/// Map preflight results so a wrong identity or version reports the same
+/// error whichever check detects it.
+fn preflight_error(error: FormatError) -> StorageError {
+    match error {
+        FormatError::WrongFormat => StorageError::WrongFormat,
+        FormatError::UnsupportedVersion => StorageError::UnsupportedVersion,
+        other => StorageError::Format(other),
+    }
+}
+
+/// An open v1 vault database.
+pub struct VaultStore {
+    conn: Connection,
+    path: PathBuf,
+}
+
+impl fmt::Debug for VaultStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VaultStore")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
+
+impl VaultStore {
+    /// Create a vault file holding `snapshot`.
+    ///
+    /// The rows are written to a temporary sibling file, which is closed,
+    /// flushed, and checked, then published with a hard link so an existing
+    /// file is never replaced. The published file is reopened and must load
+    /// back unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::AlreadyExists`] if the path or one of its
+    /// journal sidecars exists, a format error for an invalid snapshot, and
+    /// I/O or SQLite errors otherwise.
+    pub fn create(path: &Path, snapshot: &VaultSnapshot) -> Result<Self, StorageError> {
+        snapshot.validate_structure()?;
+        refuse_existing(path)?;
+        let temp = TempFile::new(path)?;
+        {
+            let mut conn = open_connection(temp.path(), false)?;
+            conn.execute_batch(&schema_script())?;
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            write_header_and_slot(&tx, snapshot, true)?;
+            for record in &snapshot.records {
+                upsert_record(&tx, record)?;
+            }
+            tx.commit()?;
+            close(conn)?;
+        }
+        temp.seal()?;
+        temp.publish(path)?;
+        let store = Self::open(path)?;
+        if !same_snapshot(&store.load()?, snapshot) {
+            return Err(StorageError::Format(FormatError::InvalidSnapshot));
+        }
+        Ok(store)
+    }
+
+    /// Open an existing vault for reading and writing.
+    ///
+    /// A closed vault is preflighted before SQLite opens it. If a rollback
+    /// journal is present, SQLite performs its hot-journal recovery first and
+    /// the recovered file is then checked. WAL files and WAL sidecars are
+    /// rejected.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::NotFound`] for a missing file,
+    /// [`StorageError::WrongFormat`], [`StorageError::UnsupportedVersion`], or
+    /// [`StorageError::InvalidSchema`] for a file outside the v1 profile, and
+    /// a format error for an invalid header.
+    pub fn open(path: &Path) -> Result<Self, StorageError> {
+        refuse_wal_sidecars(path)?;
+        let journal = sidecar(path, "-journal");
+        let (header, len) = read_header(path)?;
+        check_rollback_header(&header)?;
+        // With a journal present, SQLite recovers or waits for the writer and
+        // the file is checked afterwards. A writer may also start between the
+        // journal check and the preflight, so recheck before failing.
+        if !exists(&journal)?
+            && let Err(error) = preflight_snapshot(&header, len)
+            && !exists(&journal)?
+        {
+            return Err(preflight_error(error));
+        }
+        Self::open_verified(path, false)
+    }
+
+    /// Open a standalone snapshot read-only, such as staged restore input.
+    ///
+    /// The file must have no journal sidecars and must pass the snapshot
+    /// preflight before SQLite opens it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::Format`] with [`FormatError::InvalidSnapshot`]
+    /// if a journal sidecar exists, and the errors of [`Self::open`]
+    /// otherwise.
+    pub fn open_untrusted_snapshot(path: &Path) -> Result<Self, StorageError> {
+        refuse_wal_sidecars(path)?;
+        if exists(&sidecar(path, "-journal"))? {
+            return Err(StorageError::Format(FormatError::InvalidSnapshot));
+        }
+        let (header, len) = read_header(path)?;
+        preflight_snapshot(&header, len).map_err(preflight_error)?;
+        Self::open_verified(path, true)
+    }
+
+    fn open_verified(path: &Path, read_only: bool) -> Result<Self, StorageError> {
+        let conn = open_connection(path, read_only)?;
+        verify(&conn, path)?;
+        let mode: String =
+            conn.pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))?;
+        if !mode.eq_ignore_ascii_case("delete") {
+            return Err(StorageError::InvalidSchema);
+        }
+        Ok(Self {
+            conn,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// The path this store was opened with.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Read all rows in one read transaction and check their structure.
+    ///
+    /// # Errors
+    ///
+    /// Returns a format error for missing, duplicate, or out-of-bounds rows,
+    /// and [`StorageError::Busy`] if a writer holds the lock too long.
+    pub fn load(&self) -> Result<VaultSnapshot, StorageError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let snapshot = read_snapshot(&tx)?;
+        tx.commit()?;
+        Ok(snapshot)
+    }
+
+    /// Atomically replace the stored rows `base` with `next`.
+    ///
+    /// The stored rows must equal `base` exactly, regardless of record order,
+    /// inside the write transaction. `next` must be structurally valid and
+    /// keep the vault identifier. Any failure rolls back and leaves `base`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::Conflict`] if the stored rows differ from
+    /// `base` or `next` changes the vault identifier, a format error for an
+    /// invalid `next`, and [`StorageError::Busy`] if the lock is unavailable.
+    pub fn commit(
+        &mut self,
+        base: &VaultSnapshot,
+        next: &VaultSnapshot,
+    ) -> Result<(), StorageError> {
+        next.validate_structure()?;
+        if next.header.vault_id != base.header.vault_id {
+            return Err(StorageError::Conflict);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stored = read_snapshot(&tx)?;
+        if !same_snapshot(&stored, base) {
+            return Err(StorageError::Conflict);
+        }
+        write_header_and_slot(&tx, next, false)?;
+        let old: BTreeMap<&RecordId, &RecordRow> = stored
+            .records
+            .iter()
+            .map(|row| (&row.record_id, row))
+            .collect();
+        let new: BTreeMap<&RecordId, &RecordRow> = next
+            .records
+            .iter()
+            .map(|row| (&row.record_id, row))
+            .collect();
+        {
+            let mut delete = tx.prepare("DELETE FROM vault_record WHERE record_id = ?1")?;
+            for id in old.keys().filter(|id| !new.contains_key(*id)) {
+                if delete.execute(params![id.as_bytes()])? != 1 {
+                    return Err(StorageError::Conflict);
+                }
+            }
+        }
+        for (id, row) in &new {
+            if old.get(id) != Some(row) {
+                upsert_record(&tx, row)?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Write a consistent standalone copy of the vault to `destination`.
+    ///
+    /// The copy is made with the SQLite backup API into a temporary sibling
+    /// of the destination, closed, flushed, preflighted, opened as an
+    /// untrusted snapshot, and then published without replacing any file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::AlreadyExists`] if the destination or one of
+    /// its journal sidecars exists, [`StorageError::Busy`] if the source stays
+    /// locked, and I/O, format, or SQLite errors otherwise.
+    pub fn backup_to(&self, destination: &Path) -> Result<(), StorageError> {
+        refuse_existing(destination)?;
+        let temp = TempFile::new(destination)?;
+        {
+            let mut target = open_connection(temp.path(), false)?;
+            copy_all(&self.conn, &mut target)?;
+            let mode: String =
+                target.pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))?;
+            if !mode.eq_ignore_ascii_case("delete") {
+                return Err(StorageError::InvalidSchema);
+            }
+            close(target)?;
+        }
+        temp.seal()?;
+        let (header, len) = read_header(temp.path())?;
+        preflight_snapshot(&header, len).map_err(preflight_error)?;
+        Self::open_untrusted_snapshot(temp.path())?.load()?;
+        temp.publish(destination)
+    }
+}
+
+/// Copy every page of the source in a single step, under one read lock.
+fn copy_all(source: &Connection, target: &mut Connection) -> Result<(), StorageError> {
+    let backup = Backup::new(source, target)?;
+    for _ in 0..BACKUP_ATTEMPTS {
+        match backup.step(-1)? {
+            StepResult::Done => return Ok(()),
+            StepResult::More | StepResult::Busy | StepResult::Locked => {
+                std::thread::sleep(BACKUP_PAUSE);
+            }
+            _ => return Err(StorageError::Sqlite(ffi::SQLITE_ERROR)),
+        }
+    }
+    Err(StorageError::Busy)
+}
+
+/// The canonical schema script with line endings normalized.
+fn schema_script() -> String {
+    SCHEMA_V1.replace("\r\n", "\n")
+}
+
+/// One `sqlite_schema` entry without its root page.
+type SchemaEntry = (String, String, String, Option<String>);
+
+/// The `sqlite_schema` entries that the canonical script produces, read from
+/// a fresh in-memory database so implicit indexes are included exactly.
+fn canonical_schema() -> Result<Vec<SchemaEntry>, StorageError> {
+    let conn = Connection::open_in_memory()?;
+    configure(&conn)?;
+    conn.execute_batch(&schema_script())?;
+    schema_entries(&conn)
+}
+
+fn schema_entries(conn: &Connection) -> Result<Vec<SchemaEntry>, StorageError> {
+    let mut statement = conn.prepare(
+        "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name LIMIT 64",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, Option<String>>(3)?,
+        ))
+    })?;
+    let mut entries = Vec::new();
+    for row in rows {
+        let (kind, name, table, sql) = row.map_err(|_| StorageError::InvalidSchema)?;
+        entries.push((kind, name, table, sql.map(|sql| sql.replace("\r\n", "\n"))));
+    }
+    Ok(entries)
+}
+
+fn open_connection(path: &Path, read_only: bool) -> Result<Connection, StorageError> {
+    let access = if read_only {
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+    } else {
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+    };
+    let conn = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    configure(&conn)?;
+    Ok(conn)
+}
+
+/// Apply the hardening settings that every connection uses. Extension
+/// loading is never enabled.
+fn configure(conn: &Connection) -> Result<(), StorageError> {
+    for (option, enabled) in [
+        (DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true),
+        (DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false),
+        (DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false),
+        (DbConfig::SQLITE_DBCONFIG_ENABLE_VIEW, false),
+        (DbConfig::SQLITE_DBCONFIG_DQS_DDL, false),
+        (DbConfig::SQLITE_DBCONFIG_DQS_DML, false),
+        (DbConfig::SQLITE_DBCONFIG_WRITABLE_SCHEMA, false),
+    ] {
+        if conn.set_db_config(option, enabled)? != enabled {
+            return Err(StorageError::Sqlite(ffi::SQLITE_ERROR));
+        }
+    }
+    for (limit, value) in [
+        (Limit::SQLITE_LIMIT_LENGTH, MAX_LENGTH),
+        (Limit::SQLITE_LIMIT_SQL_LENGTH, 64 * 1024),
+        (Limit::SQLITE_LIMIT_COLUMN, 64),
+        (Limit::SQLITE_LIMIT_EXPR_DEPTH, 64),
+        (Limit::SQLITE_LIMIT_COMPOUND_SELECT, 4),
+        (Limit::SQLITE_LIMIT_VDBE_OP, 100_000),
+        (Limit::SQLITE_LIMIT_FUNCTION_ARG, 8),
+        (Limit::SQLITE_LIMIT_ATTACHED, 0),
+        (Limit::SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 64),
+        (Limit::SQLITE_LIMIT_VARIABLE_NUMBER, 16),
+        (Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 1),
+        (Limit::SQLITE_LIMIT_WORKER_THREADS, 0),
+    ] {
+        conn.set_limit(limit, value)?;
+    }
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.execute_batch(
+        "PRAGMA trusted_schema = OFF;
+         PRAGMA synchronous = FULL;
+         PRAGMA secure_delete = ON;
+         PRAGMA cell_size_check = ON;",
+    )?;
+    Ok(())
+}
+
+/// Check the header, pragmas, and exact schema under one read lock, after
+/// SQLite has recovered any hot journal.
+fn verify(conn: &Connection, path: &Path) -> Result<(), StorageError> {
+    let tx = conn.unchecked_transaction()?;
+    // The first read takes the shared lock and performs hot-journal recovery.
+    // While the lock is held, the main file holds the committed state.
+    let entries: i64 = tx.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
+    let (header, len) = read_header(path)?;
+    check_rollback_header(&header)?;
+    preflight_snapshot(&header, len).map_err(preflight_error)?;
+
+    let pragma = |name: &str| -> Result<i64, StorageError> {
+        Ok(tx.pragma_query_value(None, name, |row| row.get(0))?)
+    };
+    if pragma("application_id")? != APPLICATION_ID {
+        return Err(StorageError::WrongFormat);
+    }
+    if pragma("user_version")? != USER_VERSION {
+        return Err(StorageError::UnsupportedVersion);
+    }
+    if pragma("page_size")? != PAGE_SIZE {
+        return Err(StorageError::InvalidSchema);
+    }
+    let mode: String = tx.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+    if !mode.eq_ignore_ascii_case("delete") {
+        return Err(StorageError::InvalidSchema);
+    }
+
+    // Exact entries: no extra tables, columns, indexes, views, triggers, or
+    // virtual tables, and the stored SQL must match the canonical text.
+    let expected = canonical_schema()?;
+    if usize::try_from(entries).ok() != Some(expected.len()) || schema_entries(&tx)? != expected {
+        return Err(StorageError::InvalidSchema);
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn read_snapshot(conn: &Connection) -> Result<VaultSnapshot, StorageError> {
+    let mut headers = Vec::new();
+    {
+        let mut statement = conn.prepare(
+            "SELECT vault_id, active_generation, sealed_manifest FROM vault_header LIMIT 2",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            headers.push(VaultHeader {
+                vault_id: VaultId::new(fixed(row.get(0)?)?)?,
+                active_generation: v1::decode_generation(fixed(row.get(1)?)?)?,
+                sealed_manifest: row.get(2)?,
+            });
+        }
+    }
+    let [header] = <[VaultHeader; 1]>::try_from(headers)
+        .map_err(|_| StorageError::Format(FormatError::InvalidSnapshot))?;
+
+    let mut slots = Vec::new();
+    {
+        let mut statement = conn.prepare(
+            "SELECT salt, memory_kib, passes, lanes, wrapped_key FROM passphrase_slot LIMIT 2",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            slots.push(PassphraseSlot {
+                salt: fixed(row.get(0)?)?,
+                memory_kib: parameter(row.get(1)?)?,
+                passes: parameter(row.get(2)?)?,
+                lanes: parameter(row.get(3)?)?,
+                wrapped_key: fixed(row.get(4)?)?,
+            });
+        }
+    }
+    let [slot] = <[PassphraseSlot; 1]>::try_from(slots)
+        .map_err(|_| StorageError::Format(FormatError::InvalidSnapshot))?;
+
+    let mut records = Vec::new();
+    {
+        let mut statement = conn.prepare(
+            "SELECT record_id, generation, envelope FROM vault_record ORDER BY record_id LIMIT ?1",
+        )?;
+        let limit = i64::try_from(v1::MAX_RECORDS + 1).unwrap_or(i64::MAX);
+        let mut rows = statement.query(params![limit])?;
+        while let Some(row) = rows.next()? {
+            if records.len() >= v1::MAX_RECORDS {
+                return Err(StorageError::Format(FormatError::TooLarge));
+            }
+            records.push(RecordRow {
+                record_id: RecordId::new(fixed(row.get(0)?)?)?,
+                generation: v1::decode_generation(fixed(row.get(1)?)?)?,
+                envelope: row.get(2)?,
+            });
+        }
+    }
+    let snapshot = VaultSnapshot {
+        header,
+        slot,
+        records,
+    };
+    snapshot.validate_structure()?;
+    Ok(snapshot)
+}
+
+fn fixed<const N: usize>(bytes: Vec<u8>) -> Result<[u8; N], StorageError> {
+    <[u8; N]>::try_from(bytes).map_err(|_| StorageError::Format(FormatError::Malformed))
+}
+
+fn parameter(value: i64) -> Result<u32, StorageError> {
+    u32::try_from(value).map_err(|_| StorageError::Format(FormatError::InvalidParameters))
+}
+
+fn write_header_and_slot(
+    conn: &Connection,
+    snapshot: &VaultSnapshot,
+    insert: bool,
+) -> Result<(), StorageError> {
+    let header = &snapshot.header;
+    let slot = &snapshot.slot;
+    let generation = v1::encode_generation(header.active_generation);
+    let (header_sql, slot_sql) = if insert {
+        (
+            "INSERT INTO vault_header (singleton, vault_id, active_generation, sealed_manifest) \
+             VALUES (1, ?1, ?2, ?3)",
+            "INSERT INTO passphrase_slot (singleton, salt, memory_kib, passes, lanes, wrapped_key) \
+             VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+        )
+    } else {
+        (
+            "UPDATE vault_header SET vault_id = ?1, active_generation = ?2, sealed_manifest = ?3 \
+             WHERE singleton = 1",
+            "UPDATE passphrase_slot SET salt = ?1, memory_kib = ?2, passes = ?3, lanes = ?4, \
+             wrapped_key = ?5 WHERE singleton = 1",
+        )
+    };
+    let changed = conn.execute(
+        header_sql,
+        params![
+            header.vault_id.as_bytes(),
+            &generation,
+            &header.sealed_manifest
+        ],
+    )?;
+    if changed != 1 {
+        return Err(StorageError::Format(FormatError::InvalidSnapshot));
+    }
+    let changed = conn.execute(
+        slot_sql,
+        params![
+            &slot.salt,
+            slot.memory_kib,
+            slot.passes,
+            slot.lanes,
+            &slot.wrapped_key
+        ],
+    )?;
+    if changed != 1 {
+        return Err(StorageError::Format(FormatError::InvalidSnapshot));
+    }
+    Ok(())
+}
+
+fn upsert_record(conn: &Connection, record: &RecordRow) -> Result<(), StorageError> {
+    conn.execute(
+        "INSERT INTO vault_record (record_id, generation, envelope) VALUES (?1, ?2, ?3) \
+         ON CONFLICT (record_id) DO UPDATE SET generation = excluded.generation, \
+         envelope = excluded.envelope",
+        params![
+            record.record_id.as_bytes(),
+            &v1::encode_generation(record.generation),
+            &record.envelope
+        ],
+    )?;
+    Ok(())
+}
+
+/// Compare snapshots exactly, ignoring record order.
+fn same_snapshot(a: &VaultSnapshot, b: &VaultSnapshot) -> bool {
+    if a.header != b.header || a.slot != b.slot || a.records.len() != b.records.len() {
+        return false;
+    }
+    sorted_records(a) == sorted_records(b)
+}
+
+fn sorted_records(snapshot: &VaultSnapshot) -> Vec<&RecordRow> {
+    let mut rows: Vec<&RecordRow> = snapshot.records.iter().collect();
+    rows.sort_by_key(|row| row.record_id);
+    rows
+}
+
+fn close(conn: Connection) -> Result<(), StorageError> {
+    conn.close().map_err(|(_, error)| StorageError::from(error))
+}
+
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+fn exists(path: &Path) -> Result<bool, StorageError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(StorageError::Io(error.kind())),
+    }
+}
+
+/// Refuse a destination that exists or has a journal that SQLite could
+/// later apply to a new file at that path.
+fn refuse_existing(path: &Path) -> Result<(), StorageError> {
+    for candidate in [
+        path.to_path_buf(),
+        sidecar(path, "-journal"),
+        sidecar(path, "-wal"),
+        sidecar(path, "-shm"),
+    ] {
+        if exists(&candidate)? {
+            return Err(StorageError::AlreadyExists);
+        }
+    }
+    Ok(())
+}
+
+fn refuse_wal_sidecars(path: &Path) -> Result<(), StorageError> {
+    for suffix in ["-wal", "-shm"] {
+        if exists(&sidecar(path, suffix))? {
+            return Err(StorageError::Format(FormatError::InvalidSnapshot));
+        }
+    }
+    Ok(())
+}
+
+/// Read the first 100 bytes and the length from one handle. A short file
+/// yields a shorter header, which the preflight reports as truncated.
+fn read_header(path: &Path) -> Result<(Vec<u8>, u64), StorageError> {
+    let file = File::open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(StorageError::WrongFormat);
+    }
+    let mut header = Vec::with_capacity(100);
+    (&file).take(100).read_to_end(&mut header)?;
+    Ok((header, metadata.len()))
+}
+
+/// Reject WAL-mode headers before SQLite opens the file, because a
+/// read-write WAL open creates sidecars and can change the file.
+fn check_rollback_header(header: &[u8]) -> Result<(), StorageError> {
+    if header.len() < 100 {
+        return Err(StorageError::Format(FormatError::Truncated));
+    }
+    if !header.starts_with(b"SQLite format 3\0") {
+        return Err(StorageError::WrongFormat);
+    }
+    if header[18..20] != [1, 1] {
+        return Err(StorageError::Format(FormatError::InvalidSnapshot));
+    }
+    Ok(())
+}
+
+/// A temporary sibling file that is removed, with its journal, unless it
+/// was published.
+struct TempFile {
+    path: PathBuf,
+}
+
+impl TempFile {
+    fn new(target: &Path) -> Result<Self, StorageError> {
+        let parent = match target.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
+        let name = target
+            .file_name()
+            .ok_or(StorageError::Io(io::ErrorKind::InvalidInput))?;
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.subsec_nanos());
+        for _ in 0..TEMP_ATTEMPTS {
+            let count = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let mut file_name = std::ffi::OsString::from(".");
+            file_name.push(name);
+            file_name.push(format!(".{}-{nanos:08x}-{count}.tmp", std::process::id()));
+            let path = parent.join(file_name);
+            if exists(&sidecar(&path, "-journal"))? {
+                continue;
+            }
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => return Ok(Self { path }),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(StorageError::AlreadyExists)
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Require a closed, journal-free file and flush it to stable storage.
+    fn seal(&self) -> Result<(), StorageError> {
+        if exists(&sidecar(&self.path, "-journal"))? {
+            return Err(StorageError::Sqlite(ffi::SQLITE_IOERR));
+        }
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.path)?
+            .sync_all()?;
+        Ok(())
+    }
+
+    /// Link the file at `target` without replacing anything, then remove the
+    /// temporary name.
+    fn publish(self, target: &Path) -> Result<(), StorageError> {
+        refuse_existing(target)?;
+        fs::hard_link(&self.path, target)?;
+        // The target now holds the published file. Remove the temporary
+        // name through the drop guard either way.
+        drop(self);
+        sync_parent(target)
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(sidecar(&self.path, "-journal"));
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(unix)]
+fn sync_parent(path: &Path) -> Result<(), StorageError> {
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn sync_parent(_path: &Path) -> Result<(), StorageError> {
+    // Windows has no portable directory flush through the standard library.
+    // NTFS journals the link metadata.
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_schema_has_exactly_the_three_tables() {
+        let entries = canonical_schema().unwrap();
+        let tables: Vec<&str> = entries
+            .iter()
+            .filter(|entry| entry.0 == "table")
+            .map(|entry| entry.1.as_str())
+            .collect();
+        assert_eq!(tables, ["passphrase_slot", "vault_header", "vault_record"]);
+        // WITHOUT ROWID primary keys are the table b-trees themselves, so any
+        // other entry must be an implicit index without SQL.
+        for (kind, name, _, sql) in &entries {
+            if kind != "table" {
+                assert_eq!(kind, "index");
+                assert!(name.starts_with("sqlite_autoindex_"), "{name}");
+                assert!(sql.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn errors_display_without_data() {
+        assert_eq!(
+            StorageError::Sqlite(ffi::SQLITE_CORRUPT).to_string(),
+            "SQLite error code 11"
+        );
+        let error = StorageError::from(rusqlite::Error::SqliteFailure(
+            ffi::Error::new(ffi::SQLITE_BUSY),
+            Some("synthetic message".into()),
+        ));
+        assert_eq!(error, StorageError::Busy);
+        assert!(!error.to_string().contains("synthetic"));
+    }
+}
