@@ -2,7 +2,7 @@
 
 ## Workspace dependencies
 
-The workspace has four local members. The locked graph introduces 30 registry packages, including seven direct dependencies of `vault-crypto`. The other local members remain dependency-free.
+The workspace has four local members. The locked graph has 46 registry packages: the 30 reviewed for `vault-crypto`, and 16 added with `coset` for `vault-format`. `vault-core` depends on the two local libraries and on the existing exact `zeroize` release. The CLI remains dependency-free.
 
 | Direct dependency | Version and enabled features | Purpose | Declared MSRV |
 | --- | --- | --- | --- |
@@ -13,8 +13,21 @@ The workspace has four local members. The locked graph introduces 30 registry pa
 | [hkdf](https://docs.rs/crate/hkdf/0.13.0) | 0.13.0, defaults disabled | HKDF extract and expand | 1.85 |
 | [sha2](https://docs.rs/crate/sha2/0.11.3) | 0.11.3, `zeroize` | SHA-256 for HKDF | 1.88 |
 | [zeroize](https://docs.rs/crate/zeroize/1.9.2) | 1.9.2, `alloc` | Wipe owned keys, plaintext, and temporary buffers | 1.85 |
+| [coset](https://docs.rs/crate/coset/0.4.2) | 0.4.2, defaults disabled, used by `vault-format` | Standard COSE_Encrypt structures and RFC 9052 Enc_structure through the bounded `ciborium` decoder | 1.81 |
 
 Default features are disabled on all direct dependencies. RustCrypto publishes the algorithm and zeroization crates. The Rust Random Project publishes getrandom. Every locked registry artifact offered an MIT or Apache-2.0 license selection consistent with [the policy](../../deny.toml). See [ADR 0002](../decisions/ADR-0002-cryptographic-libraries.md).
+
+## COSE codec review
+
+`coset` 0.4.2 is Google's COSE library, released 2026-03-02 under Apache-2.0. It brings `ciborium` 0.2.2, `ciborium-io`, `ciborium-ll`, `half` 2.7.1, `crunchy` 0.2.4, `zerocopy` 0.8.66 with its derive crate, `serde` 1.0.230 with `serde_core` and `serde_derive`, `syn` 2.0.119 and 3.0.10, `proc-macro2` 1.0.107, `quote` 1.0.47, and `unicode-ident` 1.0.27. `cfg-if` was already locked. Licenses are Apache-2.0, MIT, BSD-2-Clause alternatives, and Unicode-3.0, all within [the policy](../../deny.toml). Declared MSRVs are at most 1.81, and `cargo +1.88` built and tested the integrated graph.
+
+The 17 exact registry versions in the probe graph returned zero OSV advisory IDs, with 17 results for 17 queries. Five build scripts were read before compilation. `proc-macro2`, `quote`, `serde`, `serde_core`, and `zerocopy` only invoke the configured `rustc` for version or feature probes and emit `cfg` flags. `serde` and `serde_core` also write a generated module to `OUT_DIR`. Cargo verified each downloaded archive against the lockfile checksum in the process-local cache `target/phase3-review/registry`. The integrated lock SHA-256 is `29b9becea38428226d5c3ec8550eb46813746bdd7adc73270e183489e74e9b2f`.
+
+The library does not enforce the v1 profile by itself. `vault-format` adds the object size bound, tag classification, byte-exact re-encoding, exact header and recipient checks, and manifest and record wrapper checks. Tests submit declared lengths of 2^32 - 1 and confirm a prompt error without allocation.
+
+## age implementation review (pending)
+
+The [recovery profile](../security/RECOVERY_MODEL.md) requires a maintained age implementation. `age` 0.13.0 (str4d/rage, MIT OR Apache-2.0, MSRV 1.87) resolves to 147 packages with default features disabled. Its non-optional dependencies include HPKE, ML-KEM, P-256, X25519, futures, and the `i18n-embed`, `fluent`, and `rust-embed` localization stack with several procedural macros. `age` 0.11.5 resolves to 130 packages and duplicates older RustCrypto releases. OSV returned zero advisory IDs for `age` 0.11.3 through 0.13.0 and `age-core` 0.13.0. Version 0.13.0 is recent, so an empty result provides little assurance. Neither is integrated. See [pending authorization](AUTHORIZATION.md) for the decision.
 
 ## Exact graph review
 

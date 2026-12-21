@@ -1,9 +1,14 @@
-//! Preflight checks for the documented vault and recovery framing.
+//! Versioned framing for the documented vault and recovery formats.
 //!
-//! These checks inspect only public bytes. Schema validation and authenticated
-//! payload handling require separate SQLite and cryptographic implementations.
+//! The preflight checks inspect only public bytes. The [`v1`] module encodes
+//! and strictly decodes the v1 COSE objects, authenticated contexts, and
+//! manifest. Authentication itself belongs to the cryptographic adapter, and
+//! SQLite access belongs to the storage layer.
 
 use std::fmt;
+
+mod cbor;
+pub mod v1;
 
 const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 const APPLICATION_ID: &[u8] = b"LVLT";
@@ -25,8 +30,14 @@ pub enum FormatError {
     UnsupportedVersion,
     /// The reported size exceeds the format limit.
     TooLarge,
-    /// The database header does not describe an accepted standalone snapshot.
+    /// The database header or row set does not describe an accepted snapshot.
     InvalidSnapshot,
+    /// The encoding deviates from the deterministic v1 profile.
+    Malformed,
+    /// The object names an algorithm outside the v1 suite.
+    UnsupportedAlgorithm,
+    /// A parameter or identifier is outside the v1 bounds.
+    InvalidParameters,
 }
 
 impl fmt::Display for FormatError {
@@ -36,7 +47,10 @@ impl fmt::Display for FormatError {
             Self::WrongFormat => "unrecognized file format",
             Self::UnsupportedVersion => "unsupported file format version",
             Self::TooLarge => "file exceeds the supported size limit",
-            Self::InvalidSnapshot => "invalid standalone SQLite snapshot header",
+            Self::InvalidSnapshot => "invalid vault snapshot structure",
+            Self::Malformed => "malformed or non-canonical encoding",
+            Self::UnsupportedAlgorithm => "unsupported algorithm suite",
+            Self::InvalidParameters => "parameter outside the supported bounds",
         })
     }
 }

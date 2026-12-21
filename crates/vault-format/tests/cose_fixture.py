@@ -9,6 +9,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from cryptography.hazmat.primitives.keywrap import (
+    aes_key_unwrap,
     aes_key_unwrap_with_padding,
     aes_key_wrap,
     aes_key_wrap_with_padding,
@@ -65,6 +66,62 @@ def seal(wrapping_key, content_key, iv, context, plaintext):
     )
 
 
+def parse_object(obj):
+    """Split a v1 COSE_Encrypt object by its fixed profile layout."""
+    prefix = bytes.fromhex("d8608443a10103a1054c")
+    assert obj.startswith(prefix), "unexpected COSE header"
+    iv, rest = obj[10:22], obj[22:]
+    major, info = rest[0] >> 5, rest[0] & 0x1F
+    assert major == 2, "ciphertext is not a byte string"
+    if info < 24:
+        length, start = info, 1
+    else:
+        width = {24: 1, 25: 2, 26: 4}[info]
+        length, start = int.from_bytes(rest[1 : 1 + width], "big"), 1 + width
+    ciphertext, tail = rest[start : start + length], rest[start + length :]
+    recipient = bytes.fromhex("818340a101245828")
+    assert tail[:8] == recipient and len(tail) == 48, "unexpected recipient"
+    assert cbor_bytes_head(len(ciphertext)) + ciphertext == rest[: start + length]
+    return iv, ciphertext, tail[8:]
+
+
+def cbor_bytes_head(length):
+    return head(0x40, length)
+
+
+def open_object(vault_key, context, obj):
+    iv, ciphertext, wrapped = parse_object(obj)
+    content_key = aes_key_unwrap(vault_key, wrapped)
+    return AESGCM(content_key).decrypt(iv, ciphertext, cbor(["Encrypt", PROTECTED, context]))
+
+
+def verify_rust(path):
+    """Independently open a vault written by the Rust implementation."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    h = {name: bytes.fromhex(value) for name, value in data["hex"].items()}
+    memory_kib, passes, lanes = data["argon2id"]
+    slot_key = Argon2id(
+        salt=h["salt"], length=32, iterations=passes, lanes=lanes, memory_cost=memory_kib
+    ).derive(data["passphrase"].encode())
+    vault_key = aes_key_unwrap_with_padding(slot_key, h["wrapped_key"])
+    manifest_context = cbor(
+        ["LVLT", 1, 0, h["vault_id"], h["generation"], h["salt"],
+         memory_kib, passes, lanes, h["wrapped_key"]]
+    )
+    manifest = open_object(vault_key, manifest_context, h["manifest_cose"])
+    expected = cbor([1, [[h["record_id"], h["generation"], hashlib.sha256(h["record_cose"]).digest()]]])
+    assert manifest == expected, "manifest plaintext differs"
+    record_context = cbor(["LVLT", 1, 1, h["vault_id"], h["generation"], h["record_id"]])
+    record = open_object(vault_key, record_context, h["record_cose"])
+    assert record == cbor([1, h["record_contents"]]), "record plaintext differs"
+    try:
+        open_object(vault_key, manifest_context, h["record_cose"])
+    except InvalidTag:
+        pass
+    else:
+        raise AssertionError("record opened under the manifest context")
+
+
 def build_fixture():
     # The fixed keys, passphrase, and IVs are public synthetic inputs.
     vault_id = bytes(range(16))
@@ -108,10 +165,13 @@ def build_fixture():
 
 if __name__ == "__main__":
     expected = build_fixture()
-    if sys.argv[1:] == ["--regenerate"]:
+    if len(sys.argv) == 3 and sys.argv[1] == "--verify-rust":
+        verify_rust(sys.argv[2])
+        print("Rust-written v1 vault verified independently")
+    elif sys.argv[1:] == ["--regenerate"]:
         FIXTURE.write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
     elif sys.argv[1:]:
-        raise SystemExit("usage: python cose_fixture.py [--regenerate]")
+        raise SystemExit("usage: python cose_fixture.py [--regenerate | --verify-rust PATH]")
     elif json.loads(FIXTURE.read_text(encoding="utf-8")) != expected:
         raise SystemExit("COSE v1 fixture did not match")
     else:

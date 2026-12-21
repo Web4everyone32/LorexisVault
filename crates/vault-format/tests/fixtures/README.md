@@ -7,3 +7,5 @@
 Regenerate the SQLite fixture from the repository root with `python crates/vault-format/tests/sqlite_schema.py --regenerate`. The command requires Python with SQLite 3.37 or newer and SQLite serialization support. Run the independent schema tests with `python crates/vault-format/tests/sqlite_schema.py`. The logical rows and schema are stable even when SQLite header bookkeeping differs by library version.
 
 Check the COSE vector with `python crates/vault-format/tests/cose_fixture.py`. Add `--regenerate` only when intentionally replacing the vector. The optional check uses Python cryptography with Argon2id support. The reference environment used version 49.0.0.
+
+After `cargo test -p vault-core`, check the Rust-written synthetic vault independently with `python crates/vault-format/tests/cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json`.

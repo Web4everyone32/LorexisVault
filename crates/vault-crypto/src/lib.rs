@@ -9,7 +9,7 @@ use aes_gcm::aead::{AeadInOut, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce, Tag};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use hkdf::Hkdf;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
 mod key_wrap;
@@ -155,6 +155,11 @@ fn hkdf_expand(
     prk.as_mut_slice().zeroize();
     hkdf.expand(context, output)
         .map_err(|_| CryptoError::DerivationFailed)
+}
+
+/// SHA-256 digest of public data, such as stored ciphertext objects.
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    Sha256::digest(data).into()
 }
 
 /// Fill a buffer from the operating system. A failure clears the buffer.
