@@ -29,6 +29,8 @@ const MAGIC: &str = "LVLT";
 const ROLE_MANIFEST: u64 = 0;
 const ROLE_RECORD: u64 = 1;
 const COSE_ENCRYPT_TAG: u64 = 96;
+/// Encoded `[bstr16, bstr8, bstr32]` manifest entry length.
+const MANIFEST_ENTRY_BYTES: usize = 1 + 17 + 9 + 34;
 /// Encoded protected header `{1: 3}` (A256GCM).
 const PROTECTED_A256GCM: [u8; 3] = [0xa1, 0x01, 0x03];
 
@@ -310,6 +312,9 @@ pub fn decode_object(bytes: &[u8]) -> Result<EncryptedObject, FormatError> {
     if tag.value != COSE_ENCRYPT_TAG {
         return Err(FormatError::UnsupportedVersion);
     }
+    check_layout(bytes)?;
+    // The layout is now fixed, so decoding builds a bounded value tree. The
+    // maintained decoder and byte-exact re-encoding then confirm the profile.
     let cose = CoseEncrypt::from_tagged_slice(bytes).map_err(|_| FormatError::Malformed)?;
     if cose
         .clone()
@@ -354,6 +359,58 @@ pub fn decode_object(bytes: &[u8]) -> Result<EncryptedObject, FormatError> {
         ciphertext_and_tag,
         wrapped_content_key,
     })
+}
+
+/// Encoded recipient prefix `[[h'', {1: ` before the key wrap algorithm.
+const RECIPIENT_PREFIX: [u8; 5] = [0x81, 0x83, 0x40, 0xa1, 0x01];
+/// Encoded A256KW label value (-5).
+const ALG_A256KW: u8 = 0x24;
+/// Encoded protected header byte string prefix `h'a101` before the algorithm.
+const PROTECTED_PREFIX: [u8; 4] = [0x84, 0x43, 0xa1, 0x01];
+
+/// Check the fixed v1 byte layout before any general CBOR decoding, so a
+/// hostile object cannot expand into a large decoded value tree. Only the
+/// ciphertext length varies.
+fn check_layout(bytes: &[u8]) -> Result<(), FormatError> {
+    let take = |offset: usize, len: usize| {
+        bytes
+            .get(offset..offset + len)
+            .ok_or(FormatError::Truncated)
+    };
+    // Tag 96 occupies the first two bytes, as checked by the caller.
+    if take(2, 4)? != PROTECTED_PREFIX {
+        return Err(FormatError::Malformed);
+    }
+    if take(6, 1)? != [PROTECTED_A256GCM[2]] {
+        return Err(FormatError::UnsupportedAlgorithm);
+    }
+    if take(7, 3)? != [0xa1, 0x05, 0x4c] {
+        return Err(FormatError::Malformed);
+    }
+    take(10, 12)?;
+    let rest = &bytes[22..];
+    let head = cbor::read_head(rest)?;
+    if head.major != MAJOR_BYTES {
+        return Err(FormatError::Malformed);
+    }
+    let recipient = usize::try_from(head.value)
+        .ok()
+        .and_then(|len| head.len.checked_add(len))
+        .and_then(|end| rest.get(end..))
+        .ok_or(FormatError::Truncated)?;
+    if head.value < 16 {
+        return Err(FormatError::Truncated);
+    }
+    if recipient.get(..5) != Some(&RECIPIENT_PREFIX[..]) {
+        return Err(FormatError::Malformed);
+    }
+    if recipient.get(5) != Some(&ALG_A256KW) {
+        return Err(FormatError::UnsupportedAlgorithm);
+    }
+    if recipient.len() != 48 || recipient[6..8] != [0x58, 0x28] {
+        return Err(FormatError::Malformed);
+    }
+    Ok(())
 }
 
 fn only_iv(header: &Header) -> Result<[u8; 12], FormatError> {
@@ -417,7 +474,34 @@ pub fn encode_manifest(entries: &[ManifestEntry]) -> Result<Vec<u8>, FormatError
 /// [`FormatError::Malformed`] for a non-deterministic or invalid encoding.
 pub fn decode_manifest(plaintext: &[u8]) -> Result<Vec<ManifestEntry>, FormatError> {
     check_object_len(plaintext.len())?;
-    cbor::versioned_pair(plaintext, PLAINTEXT_VERSION)?;
+    let rows_part = cbor::versioned_pair(plaintext, PLAINTEXT_VERSION)?;
+    // Each entry encodes to exactly 61 bytes, so the declared count fixes the
+    // total length before the general decoder runs.
+    let rows_head = cbor::read_head(rows_part)?;
+    if rows_head.major != cbor::MAJOR_ARRAY {
+        return Err(FormatError::Malformed);
+    }
+    let count = usize::try_from(rows_head.value).map_err(|_| FormatError::TooLarge)?;
+    if count > MAX_RECORDS {
+        return Err(FormatError::TooLarge);
+    }
+    if rows_part.len() != rows_head.len + count * MANIFEST_ENTRY_BYTES {
+        return Err(FormatError::Malformed);
+    }
+    // Pin each entry's fixed heads so the decoded tree stays small.
+    let template_matches = rows_part[rows_head.len..]
+        .as_chunks::<MANIFEST_ENTRY_BYTES>()
+        .0
+        .iter()
+        .all(|entry| {
+            entry[0] == 0x83
+                && entry[1] == 0x50
+                && entry[18] == 0x48
+                && entry[27..29] == [0x58, 0x20]
+        });
+    if !template_matches {
+        return Err(FormatError::Malformed);
+    }
     let value: Value =
         coset::cbor::de::from_reader(plaintext).map_err(|_| FormatError::Malformed)?;
     if encode_value(&value) != plaintext {

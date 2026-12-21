@@ -27,7 +27,7 @@ The library does not enforce the v1 profile by itself. `vault-format` adds the o
 
 ## age implementation review (pending)
 
-The [recovery profile](../security/RECOVERY_MODEL.md) requires a maintained age implementation. `age` 0.13.0 (str4d/rage, MIT OR Apache-2.0, MSRV 1.87) resolves to 147 packages with default features disabled. Its non-optional dependencies include HPKE, ML-KEM, P-256, X25519, futures, and the `i18n-embed`, `fluent`, and `rust-embed` localization stack with several procedural macros. `age` 0.11.5 resolves to 130 packages and duplicates older RustCrypto releases. OSV returned zero advisory IDs for `age` 0.11.3 through 0.13.0 and `age-core` 0.13.0. Version 0.13.0 is recent, so an empty result provides little assurance. Neither is integrated. See [pending authorization](AUTHORIZATION.md) for the decision.
+The [recovery profile](../security/RECOVERY_MODEL.md) requires a maintained age implementation. `age` 0.13.0 (str4d/rage, MIT OR Apache-2.0, MSRV 1.87) resolves to 147 packages with default features disabled: 146 registry packages plus the probe crate. Compared with the current lockfile, 30 are shared and 116 would be new. Its non-optional dependencies include HPKE, ML-KEM, P-256, X25519, futures, and the `i18n-embed`, `fluent`, and `rust-embed` localization stack with several procedural macros. `age` 0.11.5 resolves to 130 packages and duplicates older RustCrypto releases. OSV returned zero advisory IDs for `age` 0.11.3 through 0.13.0 and `age-core` 0.13.0. Version 0.13.0 is recent, so an empty result provides little assurance. Neither is integrated. See [pending authorization](AUTHORIZATION.md) for the decision.
 
 ## Exact graph review
 

@@ -54,7 +54,7 @@ impl KdfProfile {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum VaultError {
-    /// The passphrase is empty or longer than 1024 bytes.
+    /// The passphrase is not 1 to 1024 bytes of UTF-8.
     InvalidPassphrase,
     /// Wrong credentials or unauthenticated slot or manifest data.
     UnlockFailed,
@@ -79,7 +79,7 @@ pub enum VaultError {
 impl fmt::Display for VaultError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidPassphrase => f.write_str("passphrase must be 1 to 1024 bytes"),
+            Self::InvalidPassphrase => f.write_str("passphrase must be 1 to 1024 bytes of UTF-8"),
             Self::UnlockFailed => f.write_str("could not unlock the vault"),
             Self::Format(error) => write!(f, "vault format error: {error}"),
             Self::IntegrityFailure => f.write_str("vault integrity check failed"),
@@ -185,8 +185,10 @@ impl UnlockedVault {
     ///
     /// # Errors
     ///
-    /// Returns [`VaultError::UnlockFailed`] alike for a wrong passphrase and
-    /// for altered slot or manifest data, and [`VaultError::IntegrityFailure`]
+    /// Returns [`VaultError::Format`] for out-of-bounds or malformed public
+    /// data before derivation, [`VaultError::UnlockFailed`] alike for a wrong
+    /// passphrase and in-bounds alterations of slot or manifest data, and
+    /// [`VaultError::IntegrityFailure`]
     /// when the authenticated manifest disagrees with the record rows.
     pub fn unlock(snapshot: &VaultSnapshot, passphrase: &[u8]) -> Result<Self, VaultError> {
         check_passphrase(passphrase)?;
@@ -293,16 +295,20 @@ impl UnlockedVault {
             }
             Ok(id)
         })?;
-        Ok((record_id, self.put_record(snapshot, &record_id, contents)?))
+        Ok((
+            record_id,
+            self.stage_record(snapshot, &record_id, contents)?,
+        ))
     }
 
-    /// Stage a snapshot that adds or replaces one record. The replacement is
-    /// sealed with a fresh content key, and the manifest is resealed.
+    /// Stage a snapshot that replaces one existing record. The replacement is
+    /// sealed with a fresh content key, and the manifest is resealed. New
+    /// records get random identifiers through [`Self::insert_record`].
     ///
     /// # Errors
     ///
-    /// Fails on a snapshot conflict, the record limit, or a format or
-    /// cryptographic failure.
+    /// Returns [`VaultError::RecordNotFound`] for an unknown identifier, and
+    /// fails on a snapshot conflict or a format or cryptographic failure.
     pub fn put_record(
         &self,
         snapshot: &VaultSnapshot,
@@ -310,6 +316,22 @@ impl UnlockedVault {
         contents: &[u8],
     ) -> Result<Staged, VaultError> {
         self.ensure_current(snapshot)?;
+        if !self
+            .entries
+            .iter()
+            .any(|entry| &entry.record_id == record_id)
+        {
+            return Err(VaultError::RecordNotFound);
+        }
+        self.stage_record(snapshot, record_id, contents)
+    }
+
+    fn stage_record(
+        &self,
+        snapshot: &VaultSnapshot,
+        record_id: &RecordId,
+        contents: &[u8],
+    ) -> Result<Staged, VaultError> {
         let mut records: Vec<RecordRow> = snapshot
             .records
             .iter()
@@ -382,7 +404,7 @@ impl UnlockedVault {
         let session = Self::seal(
             self.vault_id,
             self.generation,
-            duplicate(&self.key),
+            self.key.duplicate(),
             slot,
             self.entries.clone(),
         )?;
@@ -486,7 +508,7 @@ impl UnlockedVault {
         let session = Self::seal(
             self.vault_id,
             self.generation,
-            duplicate(&self.key),
+            self.key.duplicate(),
             self.slot.clone(),
             entries,
         )?;
@@ -533,7 +555,10 @@ impl UnlockedVault {
 }
 
 fn check_passphrase(passphrase: &[u8]) -> Result<(), VaultError> {
-    if passphrase.is_empty() || passphrase.len() > MAX_PASSPHRASE_BYTES {
+    if passphrase.is_empty()
+        || passphrase.len() > MAX_PASSPHRASE_BYTES
+        || std::str::from_utf8(passphrase).is_err()
+    {
         return Err(VaultError::InvalidPassphrase);
     }
     Ok(())
@@ -572,10 +597,6 @@ fn unwrap_slot(slot: &PassphraseSlot, passphrase: &[u8]) -> Result<SecretKey, Va
     let slot_key = derive_passphrase_key(passphrase, &slot.salt, &params)?;
     unwrap_key(KeyWrapAlgorithm::Aes256Kwp, &slot_key, &slot.wrapped_key)
         .map_err(|_| VaultError::UnlockFailed)
-}
-
-fn duplicate(key: &SecretKey) -> SecretKey {
-    SecretKey::from_bytes(*key.expose_secret())
 }
 
 fn snapshot_generation(generation: KeyGeneration) -> Result<NonZeroU64, VaultError> {

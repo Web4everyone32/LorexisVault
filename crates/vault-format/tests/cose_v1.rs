@@ -359,6 +359,12 @@ fn manifest_rules() {
         Err(FormatError::InvalidParameters)
     );
     assert_eq!(decode_manifest(&[0x82, 0x01, 0x80]).unwrap(), []);
+    // Correct length but one-byte items instead of the entry template.
+    let flat = [0x82, 0x01, 0x81]
+        .into_iter()
+        .chain([0x00; 61])
+        .collect::<Vec<_>>();
+    assert_eq!(decode_manifest(&flat), Err(FormatError::Malformed));
 }
 
 #[test]
@@ -426,4 +432,30 @@ fn encode_rejects_short_ciphertext() {
         wrapped_content_key: [0; 40],
     };
     assert_eq!(encode_object(&object), Err(FormatError::Truncated));
+}
+
+#[test]
+fn full_size_object_with_many_recipients_is_rejected_before_decoding() {
+    // About 16 million one-byte items in a recipients array would expand into
+    // a very large decoded tree if the layout were not checked first.
+    let mut bytes = vec![0xd8, 0x60, 0x84, 0x43, 0xa1, 0x01, 0x03];
+    bytes.extend_from_slice(&unprotected_iv());
+    bytes.extend_from_slice(CIPHERTEXT);
+    let count = v1::MAX_OBJECT_BYTES - bytes.len() - 5;
+    bytes.push(0x9a);
+    bytes.extend_from_slice(&u32::try_from(count).unwrap().to_be_bytes());
+    bytes.resize(v1::MAX_OBJECT_BYTES, 0x00);
+    let started = std::time::Instant::now();
+    assert_eq!(decode_object(&bytes), Err(FormatError::Malformed));
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    // A manifest of the same size is decoded only after authentication, and
+    // its decoding is bounded by the record limit.
+    let mut manifest = vec![0x82, 0x01, 0x9a];
+    manifest.extend_from_slice(
+        &u32::try_from(v1::MAX_OBJECT_BYTES - 7)
+            .unwrap()
+            .to_be_bytes(),
+    );
+    manifest.resize(v1::MAX_OBJECT_BYTES, 0x00);
+    assert!(decode_manifest(&manifest).is_err());
 }

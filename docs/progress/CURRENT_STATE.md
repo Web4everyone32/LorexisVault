@@ -16,4 +16,4 @@ SQLite reading and writing, durable atomic commit, the interrupted-rotation poli
 
 Start with this file, [next tasks](NEXT_TASKS.md), [test evidence](TEST_EVIDENCE.md), [pending authorization](AUTHORIZATION.md), and the root [agent instructions](../../AGENTS.md). Offline commands use the process-local Cargo home `target/phase3-review/registry`, which holds the 46 locked registry archives. A fresh checkout builds with the committed lockfile through Cargo's default registry access. Reconcile with `git status --short --branch` and `git log -5 --oneline`.
 
-The age implementation choice awaits a maintainer decision because the maintained `age` crate adds about 115 packages. See the [dependency register](DEPENDENCY_REGISTER.md#age-implementation-review-pending).
+The age implementation choice awaits a maintainer decision because `age` 0.13.0 resolves to 146 registry packages, 116 of them absent from the current lockfile. See the [dependency register](DEPENDENCY_REGISTER.md#age-implementation-review-pending).

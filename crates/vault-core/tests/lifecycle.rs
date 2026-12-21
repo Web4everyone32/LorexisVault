@@ -78,8 +78,16 @@ fn passphrase_length_is_bounded() {
         UnlockedVault::create(&[b'a'; 1025], PROFILE).unwrap_err(),
         VaultError::InvalidPassphrase
     );
+    assert_eq!(
+        UnlockedVault::create(b"synthetic \xff", PROFILE).unwrap_err(),
+        VaultError::InvalidPassphrase
+    );
     let (snapshot, _, _) = vault_with_records();
     assert_eq!(unlock_error(&snapshot, b""), VaultError::InvalidPassphrase);
+    assert_eq!(
+        unlock_error(&snapshot, b"synthetic \xc3"),
+        VaultError::InvalidPassphrase
+    );
 }
 
 #[test]
@@ -276,6 +284,12 @@ fn remove_record_updates_the_manifest() {
         session,
     } = session.remove_record(&snapshot, &first).unwrap();
     assert_eq!(session.record_ids().collect::<Vec<_>>(), [&second]);
+    assert_eq!(
+        session
+            .put_record(&removed, &first, b"caller-chosen id")
+            .unwrap_err(),
+        VaultError::RecordNotFound
+    );
     assert_eq!(
         session.remove_record(&removed, &first).unwrap_err(),
         VaultError::RecordNotFound

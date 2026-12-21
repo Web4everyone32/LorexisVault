@@ -51,8 +51,8 @@ The starting checkout was clean on `main` at `0c1c348`, six commits ahead of `or
 | `cargo +stable fmt --all -- --check` | PASSED | Workspace formatting. |
 | `cargo +stable clippy --workspace --all-targets --locked --offline -- -D warnings` | PASSED | Strict Clippy. The same command with `+1.88` also passed. |
 | `cargo +stable build --workspace --locked --offline` | PASSED | All four members. |
-| `cargo +stable test --workspace --locked --offline` | PASSED | 72 tests: 5 CLI, 4 core unit, 4 core interoperability, 14 core lifecycle, 16 crypto, 3 format unit, 13 COSE codec, 8 framing, and 5 recovery header tests. Zero doctests. |
-| `cargo +1.88 test --workspace --locked --offline` | PASSED | The same 72 tests. The Unix-only CLI argument test is excluded on Windows. |
+| `cargo +stable test --workspace --locked --offline` | PASSED | 73 tests: 5 CLI, 4 core unit, 4 core interoperability, 14 core lifecycle, 16 crypto, 3 format unit, 14 COSE codec, 8 framing, and 5 recovery header tests. Zero doctests. |
+| `cargo +1.88 test --workspace --locked --offline` | PASSED | The same 73 tests. The Unix-only CLI argument test is excluded on Windows. |
 | `cargo +stable doc --workspace --no-deps --locked --offline` and `git diff --check` | PASSED | Documentation generated without warnings. |
 | `python crates/vault-format/tests/cose_fixture.py` | PASSED | The independent COSE vector is unchanged. Rust reproduces its contexts and encodings, derives and unwraps its slot, opens both objects, and unlocks it end to end. |
 | `python crates/vault-format/tests/cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json` | PASSED | Python independently derived the slot key, unwrapped the vault key, opened the manifest and record of a Rust-written vault, matched the record digest, and rejected the record under the manifest context. |
@@ -61,6 +61,22 @@ The starting checkout was clean on `main` at `0c1c348`, six commits ahead of `or
 | Rust age decryption of the synthetic package | BLOCKED | Awaits the age implementation decision. |
 | `scripts/release-dry-run.ps1 -ExpectedTag v0.0.0` | BLOCKED | The script requires PowerShell 7, which is not installed in this environment. Windows PowerShell 5.1 refused it. |
 | SQLite read and write, durable commit, interrupted writes | NOT APPLICABLE | No storage layer exists yet. Lifecycle tests show that failures return errors and that input snapshots stay usable. |
-| Hosted CI and Linux or macOS builds | NOT RUN | Await an authorized push. |
+| Hosted CI and Linux or macOS builds | NOT RUN | Await an authorized push. The workflow runs the Rust checks and `sqlite_schema.py`. The COSE and age Python checks need the `cryptography` package and are not wired into CI, so they ran only locally. |
 
-Negative coverage in the codec tests includes unknown and non-minimal tags, untagged input, A128GCM and A128KW, extra protected and unprotected labels, short IVs, detached and short ciphertext, zero or two recipients, a wrong wrapped key length, recipient key IDs, a recipient header encoded as an empty map, non-minimal and indefinite lengths, duplicate labels, trailing data, truncation, oversize input, declared lengths of 2^32 - 1, unsorted or duplicate manifest entries, zero identifiers and generations, and unknown wrapper versions. Lifecycle tests cover wrong passphrases and altered salt, parameters, wrapped key, manifest, and vault identifier, all reported alike as `UnlockFailed`. They also cover structural errors before derivation, missing, extra, renamed, swapped, altered, and cross-vault records, single-record rollback, row order independence, stale snapshot conflicts, fresh content keys on identical updates, passphrase change with a partially committed slot, rotation to generation 2, mixed-generation rows, and the accepted whole-snapshot replay limitation.
+Before decoding, `decode_object` checks the fixed v1 byte layout, so only the ciphertext length varies. A full 16 MiB object with a recipients array of about 16 million items is rejected promptly. `decode_manifest` checks the declared entry count and the exact 61-byte entry length before decoding. Negative coverage in the codec tests includes unknown and non-minimal tags, untagged input, A128GCM and A128KW, extra protected and unprotected labels, short IVs, detached and short ciphertext, zero or two recipients, a wrong wrapped key length, recipient key IDs, a recipient header encoded as an empty map, non-minimal and indefinite lengths, duplicate labels, trailing data, truncation, oversize input, declared lengths of 2^32 - 1, unsorted or duplicate manifest entries, zero identifiers and generations, and unknown wrapper versions. Lifecycle tests cover wrong passphrases and altered salt, parameters, wrapped key, manifest, and vault identifier, all reported alike as `UnlockFailed`. They also cover structural errors before derivation, missing, extra, renamed, swapped, altered, and cross-vault records, single-record rollback, row order independence, stale snapshot conflicts, fresh content keys on identical updates, passphrase change with a partially committed slot, rotation to generation 2, mixed-generation rows, and the accepted whole-snapshot replay limitation.
+
+### Independent review
+
+A separate read-only reviewer examined the codec, recovery preflight, lifecycle, and their tests against the specifications. It reran 52 format and core tests, all passing, and reported no high or medium findings.
+
+| Finding | Disposition |
+| --- | --- |
+| Low: `put_record` accepted caller-chosen identifiers for new records | Fixed. `put_record` replaces existing records only, and `insert_record` is the sole creation path with CSPRNG identifiers. A test covers `RecordNotFound`. |
+| Low: key duplication left a by-value stack copy | Fixed. `SecretKey::duplicate` copies directly into a new wiped buffer. |
+| Low: unlock documentation overstated error indistinguishability | Fixed. Out-of-bounds or malformed public data returns a format error before derivation. In-bounds alterations and wrong passphrases return `UnlockFailed`. |
+| Informational: manifest entries could expand into many decoded values after authentication | Fixed. Each 61-byte entry template is checked before decoding, with a test. |
+| Informational: about three transient copies of an object up to 16 MiB before derivation | Accepted as bounded defense in depth. |
+| Informational: every operation hashes every row | Accepted for now. Revisit with the storage layer. |
+| Informational: a tampered manifest costs one AES-GCM pass more than a wrong passphrase | Accepted. Only observable by a holder of the correct passphrase. |
+
+After these fixes, formatting, strict Clippy on stable and Rust 1.88, documentation, `git diff --check`, all 73 tests on both toolchains, and both COSE Python checks passed again.

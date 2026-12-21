@@ -31,6 +31,13 @@ impl SecretKey {
         Ok(key)
     }
 
+    /// Copy the key into a new wiped buffer without a by-value temporary.
+    pub fn duplicate(&self) -> Self {
+        let mut copy = Self::from_bytes([0; 32]);
+        copy.0.copy_from_slice(&self.0[..]);
+        copy
+    }
+
     /// Borrow key bytes for an authorized operation.
     pub fn expose_secret(&self) -> &[u8; 32] {
         &self.0
