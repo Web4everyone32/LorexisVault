@@ -169,3 +169,22 @@ fn random_failure_clears_partially_filled_output() {
     assert_eq!(result, Err(CryptoError::RandomnessUnavailable));
     assert_eq!(bytes, [0; 8]);
 }
+#[test]
+fn content_sealing_uses_a_fresh_key_for_each_attempt() {
+    let kek = SecretKey::from_bytes([0x53; 32]);
+    let aad = b"test COSE Enc_structure";
+    let plaintext = b"synthetic record";
+    let first = seal_content(&kek, aad, plaintext).unwrap();
+    let second = seal_content(&kek, aad, plaintext).unwrap();
+    assert_ne!(first.wrapped_content_key, second.wrapped_content_key);
+    for content in [first, second] {
+        assert_eq!(
+            open_content(&kek, aad, &content).unwrap().expose_secret(),
+            plaintext
+        );
+        assert!(matches!(
+            open_content(&kek, b"different context", &content),
+            Err(CryptoError::AuthenticationFailed)
+        ));
+    }
+}

@@ -1,7 +1,7 @@
 //! Local vault cryptography backed by established libraries.
 //!
-//! Callers own format context, nonce allocation, key separation, and write
-//! coordination. Wiping owned buffers cannot erase all compiler, OS, or caller copies.
+//! Callers own format context, key separation, and write coordination.
+//! Wiping owned buffers cannot erase all compiler, OS, or caller copies.
 
 use std::fmt;
 
@@ -11,6 +11,9 @@ use argon2::{Algorithm, Argon2, Block, Params, Version};
 use hkdf::Hkdf;
 use sha2::Sha256;
 use zeroize::{Zeroize, Zeroizing};
+
+mod key_wrap;
+pub use key_wrap::{KeyWrapAlgorithm, unwrap_key, wrap_key};
 
 /// A 32-byte secret key. Its owned buffer is wiped on drop.
 pub struct SecretKey(Zeroizing<[u8; 32]>);
@@ -65,6 +68,7 @@ pub enum CryptoError {
     DerivationFailed,
     RandomnessUnavailable,
     EncryptionFailed,
+    KeyWrapFailed,
     AuthenticationFailed,
 }
 
@@ -76,6 +80,7 @@ impl fmt::Display for CryptoError {
             Self::DerivationFailed => "key derivation failed",
             Self::RandomnessUnavailable => "operating system randomness unavailable",
             Self::EncryptionFailed => "encryption failed",
+            Self::KeyWrapFailed => "key wrapping failed",
             Self::AuthenticationFailed => "ciphertext authentication failed",
         })
     }
@@ -167,11 +172,52 @@ fn fill_random_with<E>(
     })
 }
 
-/// Encrypt with AES-256-GCM and return ciphertext followed by the 16-byte tag.
+/// Cryptographic fields of a COSE A256GCM object with one A256KW recipient.
+pub struct SealedContent {
+    pub iv: [u8; 12],
+    pub ciphertext_and_tag: Vec<u8>,
+    pub wrapped_content_key: [u8; 40],
+}
+
+/// Encrypt one object using a fresh content key and IV from the OS.
 ///
-/// Callers must ensure nonce uniqueness and enforce invocation limits for
-/// each key across restarts and concurrent writes.
-pub fn seal(
+/// The wrapping key belongs to the recipient. Supply the encoded COSE
+/// Enc_structure as AAD. Each call makes one encryption attempt with its
+/// generated key and returns only the wrapped form. Serialization and
+/// validation of COSE headers belong to the caller.
+pub fn seal_content(
+    wrapping_key: &SecretKey,
+    aad: &[u8],
+    plaintext: &[u8],
+) -> Result<SealedContent, CryptoError> {
+    let key = SecretKey::generate()?;
+    let mut iv = [0; 12];
+    fill_random(&mut iv)?;
+    let ciphertext_and_tag = seal(&key, &iv, aad, plaintext)?;
+    let wrapped_content_key = wrap_key(KeyWrapAlgorithm::Aes256Kw, wrapping_key, &key)?;
+    Ok(SealedContent {
+        iv,
+        ciphertext_and_tag,
+        wrapped_content_key,
+    })
+}
+
+/// Unwrap and authenticate a COSE object's cryptographic fields after the
+/// caller has validated the headers and size and reconstructed its AAD.
+pub fn open_content(
+    wrapping_key: &SecretKey,
+    aad: &[u8],
+    content: &SealedContent,
+) -> Result<Plaintext, CryptoError> {
+    let key = unwrap_key(
+        KeyWrapAlgorithm::Aes256Kw,
+        wrapping_key,
+        &content.wrapped_content_key,
+    )?;
+    open(&key, &content.iv, aad, &content.ciphertext_and_tag)
+}
+
+fn seal(
     key: &SecretKey,
     nonce: &[u8; 12],
     aad: &[u8],
@@ -194,8 +240,7 @@ pub fn seal(
     Ok(std::mem::take(&mut *ciphertext))
 }
 
-/// Authenticate the ciphertext, tag, and AAD before returning plaintext.
-pub fn open(
+fn open(
     key: &SecretKey,
     nonce: &[u8; 12],
     aad: &[u8],
