@@ -116,6 +116,21 @@ pub fn encrypt_package<W: Write>(
     snapshot: &mut impl Read,
     output: W,
 ) -> Result<W, RecoveryError> {
+    encrypt_bounded(
+        recovery_passphrase,
+        snapshot,
+        output,
+        MAX_RECOVERY_PLAINTEXT_BYTES,
+    )
+}
+
+/// [`encrypt_package`] with an explicit snapshot size limit.
+fn encrypt_bounded<W: Write>(
+    recovery_passphrase: &[u8],
+    snapshot: &mut impl Read,
+    output: W,
+    limit: u64,
+) -> Result<W, RecoveryError> {
     let mut recipient = scrypt::Recipient::new(passphrase(recovery_passphrase)?);
     recipient.set_work_factor(WORK_FACTOR);
     let encryptor = Encryptor::with_recipients(iter::once(&recipient as &dyn age::Recipient))
@@ -133,7 +148,7 @@ pub fn encrypt_package<W: Write>(
             break;
         }
         total += read as u64;
-        if total > MAX_RECOVERY_PLAINTEXT_BYTES {
+        if total > limit {
             return Err(RecoveryError::TooLarge);
         }
         writer
@@ -172,12 +187,31 @@ pub fn decrypt_package<W: Write>(
     package_prefix: &[u8],
     package_len: u64,
     package: impl Read,
+    output: W,
+) -> Result<(W, u64), RecoveryError> {
+    decrypt_bounded(
+        recovery_passphrase,
+        package_prefix,
+        package_len,
+        package,
+        output,
+        MAX_RECOVERY_PLAINTEXT_BYTES,
+    )
+}
+
+/// [`decrypt_package`] with an explicit plaintext size limit.
+fn decrypt_bounded<W: Write>(
+    recovery_passphrase: &[u8],
+    package_prefix: &[u8],
+    package_len: u64,
+    package: impl Read,
     mut output: W,
+    limit: u64,
 ) -> Result<(W, u64), RecoveryError> {
     let secret = passphrase(recovery_passphrase)?;
     let header =
         preflight_recovery_header(package_prefix, package_len).map_err(RecoveryError::Format)?;
-    let limit = header.max_plaintext_len.min(MAX_RECOVERY_PLAINTEXT_BYTES);
+    let limit = header.max_plaintext_len.min(limit);
     let mut input = BoundPackage {
         inner: package,
         prefix: &package_prefix[..header.header_len],
@@ -346,6 +380,47 @@ mod tests {
     fn work_factor_matches_the_format_constant() {
         assert_eq!(WORK_FACTOR, 18);
         assert_eq!(WORK_FACTOR.to_string().as_bytes(), RECOVERY_WORK_FACTOR);
+    }
+
+    const FIXTURE: &[u8] =
+        include_bytes!("../../vault-format/tests/fixtures/v1-recovery-synthetic.age");
+    const PASSPHRASE: &[u8] = b"public synthetic recovery passphrase";
+
+    #[test]
+    fn enforces_the_plaintext_limit_while_streaming() {
+        // The fixture holds 16384 plaintext bytes in one chunk.
+        let result = decrypt_bounded(
+            PASSPHRASE,
+            FIXTURE,
+            FIXTURE.len() as u64,
+            FIXTURE,
+            Vec::new(),
+            16383,
+        );
+        assert_eq!(result.map(|(_, len)| len), Err(RecoveryError::TooLarge));
+        let snapshot = vec![0; BUFFER_BYTES + 1];
+        let result = encrypt_bounded(
+            PASSPHRASE,
+            &mut &snapshot[..],
+            Vec::new(),
+            BUFFER_BYTES as u64,
+        );
+        assert_eq!(result, Err(RecoveryError::TooLarge));
+        let package = encrypt_bounded(
+            PASSPHRASE,
+            &mut &snapshot[..BUFFER_BYTES],
+            Vec::new(),
+            BUFFER_BYTES as u64,
+        )
+        .unwrap();
+        assert_eq!(package.len(), header_and_payload(&package));
+    }
+
+    /// Length implied by the preflighted header for one full chunk.
+    fn header_and_payload(package: &[u8]) -> usize {
+        let header = preflight_recovery_header(package, package.len() as u64).unwrap();
+        assert_eq!(header.max_plaintext_len, BUFFER_BYTES as u64);
+        header.header_len + 16 + BUFFER_BYTES + 16
     }
 
     #[test]
