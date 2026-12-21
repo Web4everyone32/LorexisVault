@@ -11,16 +11,21 @@
 //! and the exact schema before any row is read.
 //!
 //! New vaults and backups are written to a temporary sibling file, closed,
-//! flushed, checked, and then published with a hard link, which never
-//! replaces an existing file.
+//! flushed, checked, and then published without replacing an existing file:
+//! with a hard link where the file system supports one, and otherwise, as on
+//! FAT32, exFAT, and some network shares, by copying into a newly created
+//! destination that is flushed and compared byte for byte with the temporary
+//! file. A copied destination is visible at its final path while it is being
+//! written.
 //!
 //! Standalone v1 snapshots carry no freshness proof. This crate cannot detect
 //! the replacement of a whole vault file with an older valid snapshot.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -50,7 +55,24 @@ const TEMP_ATTEMPTS: u32 = 16;
 const PREFLIGHT_ATTEMPTS: u32 = 3;
 const PREFLIGHT_PAUSE: Duration = Duration::from_millis(50);
 
+const COMPARE_CHUNK: usize = 64 * 1024;
+
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// Whether publishing on this thread treats hard links as unsupported.
+    static HARD_LINKS_DISABLED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Make publishing on the calling thread behave as if the file system did
+/// not support hard links, so the copy fallback can be tested on any volume.
+///
+/// This is a test seam, not part of the supported API. It affects only the
+/// calling thread.
+#[doc(hidden)]
+pub fn set_hard_links_disabled_for_tests(disabled: bool) {
+    HARD_LINKS_DISABLED.with(|flag| flag.set(disabled));
+}
 
 /// A storage operation failed. Errors never carry row contents, SQL text, or
 /// SQLite messages.
@@ -162,9 +184,9 @@ impl VaultStore {
     /// Create a vault file holding `snapshot`.
     ///
     /// The rows are written to a temporary sibling file, which is closed,
-    /// flushed, and checked, then published with a hard link so an existing
-    /// file is never replaced. The published file is reopened and must load
-    /// back unchanged.
+    /// flushed, and checked, then published so an existing file is never
+    /// replaced. The published file is reopened and must load back
+    /// unchanged; otherwise it is removed and the error is returned.
     ///
     /// # Errors
     ///
@@ -188,6 +210,20 @@ impl VaultStore {
         }
         temp.seal()?;
         temp.publish(path)?;
+        match Self::open_published(path, snapshot) {
+            Ok(store) => Ok(store),
+            Err(error) => {
+                // The file at `path` is the one this call just published.
+                let _ = fs::remove_file(path);
+                Err(error)
+            }
+        }
+    }
+
+    /// Reopen a freshly published vault and require it to hold `snapshot`.
+    /// The store is dropped before an error is returned, so the caller can
+    /// remove the file.
+    fn open_published(path: &Path, snapshot: &VaultSnapshot) -> Result<Self, StorageError> {
         let store = Self::open(path)?;
         if !same_snapshot(&store.load()?, snapshot) {
             return Err(StorageError::Format(FormatError::InvalidSnapshot));
@@ -793,16 +829,175 @@ impl TempFile {
         Ok(())
     }
 
-    /// Link the file at `target` without replacing anything, then remove the
-    /// temporary name.
+    /// Publish the file at `target` without replacing anything, then remove
+    /// the temporary name.
     fn publish(self, target: &Path) -> Result<(), StorageError> {
         refuse_existing(target)?;
-        fs::hard_link(&self.path, target)?;
-        // The target now holds the published file. Remove the temporary
-        // name through the drop guard either way.
+        let result = publish_new(&self.path, target);
+        // Remove the temporary name through the drop guard either way.
         drop(self);
-        sync_parent(target)
+        result
     }
+}
+
+/// Make `temp` available at `destination` without ever replacing an
+/// existing file, then flush the parent directory where supported.
+///
+/// A hard link is tried first. If the file system does not support links,
+/// the bytes are copied into a newly created destination, flushed, and read
+/// back for comparison. A destination this function created is removed
+/// again if any later step fails. The caller removes `temp`.
+fn publish_new(temp: &Path, destination: &Path) -> Result<(), StorageError> {
+    let linked = if HARD_LINKS_DISABLED.with(Cell::get) {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    } else {
+        fs::hard_link(temp, destination)
+    };
+    match linked {
+        Ok(()) => {}
+        Err(error) if links_unsupported(&error, destination) => {
+            copy_new(temp, destination)?;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    sync_parent(destination)
+}
+
+/// Whether a failed hard link means the file system cannot link, rather than
+/// that the destination exists or another failure occurred.
+fn links_unsupported(error: &io::Error, destination: &Path) -> bool {
+    if error.kind() == io::ErrorKind::AlreadyExists {
+        return false;
+    }
+    if error.kind() == io::ErrorKind::Unsupported {
+        return true;
+    }
+    let Some(code) = error.raw_os_error() else {
+        return false;
+    };
+    link_unsupported_code(code, destination)
+}
+
+#[cfg(windows)]
+fn link_unsupported_code(code: i32, destination: &Path) -> bool {
+    // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, and ERROR_NOT_SAME_DEVICE.
+    // FAT volumes and some redirectors report ERROR_ACCESS_DENIED instead,
+    // which is only taken as such while the destination is still absent.
+    match code {
+        1 | 17 | 50 => true,
+        5 => matches!(exists(destination), Ok(false)),
+        _ => false,
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn link_unsupported_code(code: i32, _destination: &Path) -> bool {
+    // EPERM, EXDEV, EMLINK, and EOPNOTSUPP, which equals ENOTSUP.
+    matches!(code, 1 | 18 | 31 | 95)
+}
+
+#[cfg(all(
+    unix,
+    any(
+        target_vendor = "apple",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    )
+))]
+fn link_unsupported_code(code: i32, _destination: &Path) -> bool {
+    // EPERM, EXDEV, EMLINK, ENOTSUP, and the Apple EOPNOTSUPP. On the BSDs
+    // EOPNOTSUPP and ENOTSUP are both 45.
+    match code {
+        1 | 18 | 31 | 45 => true,
+        102 => cfg!(target_vendor = "apple"),
+        _ => false,
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    ))
+))]
+fn link_unsupported_code(code: i32, _destination: &Path) -> bool {
+    // EPERM, EXDEV, and EMLINK share these values across Unix systems; the
+    // EOPNOTSUPP value differs, so only the error kind covers it here.
+    matches!(code, 1 | 18 | 31)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn link_unsupported_code(_code: i32, _destination: &Path) -> bool {
+    false
+}
+
+/// Copy `temp` into a destination that this call creates, flush it, and
+/// compare it with `temp`. The destination is removed on any failure.
+fn copy_new(temp: &Path, destination: &Path) -> Result<(), StorageError> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)?;
+    let result = write_and_compare(temp, file, destination);
+    if result.is_err() {
+        let _ = fs::remove_file(destination);
+    }
+    result
+}
+
+fn write_and_compare(temp: &Path, mut file: File, destination: &Path) -> Result<(), StorageError> {
+    let mut source = File::open(temp)?;
+    io::copy(&mut source, &mut file)?;
+    file.flush()?;
+    file.sync_all()?;
+    drop(file);
+    if same_contents(temp, destination)? {
+        Ok(())
+    } else {
+        Err(StorageError::Io(io::ErrorKind::InvalidData))
+    }
+}
+
+/// Compare two files byte for byte in bounded chunks.
+fn same_contents(a: &Path, b: &Path) -> Result<bool, StorageError> {
+    let mut a = File::open(a)?;
+    let mut b = File::open(b)?;
+    if a.metadata()?.len() != b.metadata()?.len() {
+        return Ok(false);
+    }
+    let mut left = vec![0; COMPARE_CHUNK];
+    let mut right = vec![0; COMPARE_CHUNK];
+    loop {
+        let read = read_full(&mut a, &mut left)?;
+        if read_full(&mut b, &mut right)? != read || left[..read] != right[..read] {
+            return Ok(false);
+        }
+        if read == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// Fill `buffer` as far as the file allows and return the bytes read.
+fn read_full(file: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match file.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(read) => filled += read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(filled)
 }
 
 impl Drop for TempFile {
@@ -851,6 +1046,107 @@ mod tests {
                 assert!(sql.is_none());
             }
         }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("vault-storage-unit-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn only_link_support_failures_fall_back() {
+        let absent = Path::new("synthetic-absent-destination.lvault");
+        let existing = io::Error::from(io::ErrorKind::AlreadyExists);
+        assert!(!links_unsupported(&existing, absent));
+        let unsupported = io::Error::from(io::ErrorKind::Unsupported);
+        assert!(links_unsupported(&unsupported, absent));
+        let other = io::Error::from(io::ErrorKind::InvalidInput);
+        assert!(!links_unsupported(&other, absent));
+        #[cfg(windows)]
+        {
+            for code in [1, 17, 50] {
+                assert!(links_unsupported(
+                    &io::Error::from_raw_os_error(code),
+                    absent
+                ));
+            }
+            // ERROR_ACCESS_DENIED falls back only while the destination is
+            // absent; ERROR_ALREADY_EXISTS and ERROR_DISK_FULL never do.
+            assert!(links_unsupported(&io::Error::from_raw_os_error(5), absent));
+            let dir = scratch("classify");
+            let present = dir.join("present.lvault");
+            fs::write(&present, b"synthetic").unwrap();
+            assert!(!links_unsupported(
+                &io::Error::from_raw_os_error(5),
+                &present
+            ));
+            fs::remove_dir_all(&dir).unwrap();
+            for code in [183, 112] {
+                assert!(!links_unsupported(
+                    &io::Error::from_raw_os_error(code),
+                    absent
+                ));
+            }
+        }
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            for code in [1, 18, 31, 95] {
+                assert!(links_unsupported(
+                    &io::Error::from_raw_os_error(code),
+                    absent
+                ));
+            }
+            // EEXIST, ENOSPC, and EACCES never fall back.
+            for code in [17, 28, 13] {
+                assert!(!links_unsupported(
+                    &io::Error::from_raw_os_error(code),
+                    absent
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn copy_fallback_never_replaces_and_cleans_up() {
+        let dir = scratch("copy");
+        let temp = dir.join("temp.bin");
+        let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        fs::write(&temp, &bytes).unwrap();
+
+        let destination = dir.join("copy.bin");
+        copy_new(&temp, &destination).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), bytes);
+        assert!(same_contents(&temp, &destination).unwrap());
+
+        // An existing destination is refused and kept.
+        let occupied = dir.join("occupied.bin");
+        fs::write(&occupied, b"synthetic unrelated file").unwrap();
+        assert_eq!(
+            copy_new(&temp, &occupied).unwrap_err(),
+            StorageError::AlreadyExists
+        );
+        assert_eq!(fs::read(&occupied).unwrap(), b"synthetic unrelated file");
+
+        // A failure after the destination was created removes it.
+        let partial = dir.join("partial.bin");
+        assert_eq!(
+            copy_new(&dir.join("missing.bin"), &partial).unwrap_err(),
+            StorageError::NotFound
+        );
+        assert!(!partial.exists());
+
+        // Differing contents of equal length are detected.
+        let mut changed = bytes.clone();
+        changed[150_000] ^= 1;
+        let other = dir.join("other.bin");
+        fs::write(&other, &changed).unwrap();
+        assert!(!same_contents(&temp, &other).unwrap());
+        fs::write(&other, &bytes[..1000]).unwrap();
+        assert!(!same_contents(&temp, &other).unwrap());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
