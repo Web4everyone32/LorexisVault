@@ -1,0 +1,49 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Rust checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the workflow commit
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+
+      - name: Check formatting
+        run: cargo +stable fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo +stable test --workspace --locked
+
+      - name: Build documentation
+        run: cargo +stable doc --workspace --no-deps --locked
