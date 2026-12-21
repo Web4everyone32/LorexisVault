@@ -12,3 +12,6 @@
 | Use `coset` for COSE structures and enforce the stricter v1 profile in `vault-format` | [ADR 0002](../decisions/ADR-0002-cryptographic-libraries.md) · [Dependency register](DEPENDENCY_REGISTER.md#cose-codec-review) |
 | Model lifecycle transitions as staged, immutable row sets until storage provides durable atomic commit | [Vault state](../../crates/vault-core/src/vault.rs) · [Vault format](../security/VAULT_FORMAT.md) |
 | Hold the age implementation pending a maintainer decision and check the recovery header without a dependency | [Pending authorization](AUTHORIZATION.md) · [Recovery package](../security/RECOVERY_MODEL.md) |
+| Revise the X25519 + ML-KEM-1024 requirement: age `mlkem768x25519` for recipient files, RFC 10024 groups for TLS, ML-DSA-87 for signatures, no custom hybrids | [ADR 0004](../decisions/ADR-0004-post-quantum-protocols.md) |
+| Use `age` 0.13.0 only in `vault-recovery` | [ADR 0005](../decisions/ADR-0005-recovery-library.md) |
+| Use `rusqlite` 0.44.0 with bundled SQLite 3.55.0 and Rust 1.89 for storage and recovery | [ADR 0006](../decisions/ADR-0006-sqlite-binding.md) |

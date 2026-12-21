@@ -60,7 +60,7 @@ The design separates local storage from exchanging keys between devices. When yo
 | --- | --- |
 | Unlocking | Use Argon2id to derive a key from the master passphrase and protect a randomly generated vault key. |
 | Local storage | Encrypt records and sensitive metadata with AES-256-GCM. Define nonce management and version the storage format. |
-| Device pairing and sharing | Evaluate a reviewed hybrid protocol combining X25519 and ML-KEM-1024. Verify device identities before sharing keys. |
+| Device pairing and sharing | Use published hybrid protocols: RFC 10024 groups for TLS and the age `mlkem768x25519` recipient for files ([ADR 0004](docs/decisions/ADR-0004-post-quantum-protocols.md)). Verify device identities before sharing keys. |
 | Authenticity | Evaluate ML-DSA-87 signatures for device authorization and signed exports. |
 | Synchronization | Encrypt changes on the client, keep decryption keys off the server and document which metadata remains visible. |
 

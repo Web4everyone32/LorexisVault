@@ -58,7 +58,7 @@ Distribution references · [GitHub Releases](https://docs.github.com/en/reposito
 | Mobile | Kotlin and Swift with shared Rust core |
 | Backend | Axum, Tokio |
 | Local encryption | AES-256-GCM, Argon2id, HKDF |
-| Key establishment | ML-KEM-1024 and X25519 through a reviewed hybrid protocol |
+| Key establishment | Hybrid ML-KEM through published protocols: age `mlkem768x25519` (X-Wing) for recipient files and RFC 10024 groups for TLS ([ADR 0004](docs/decisions/ADR-0004-post-quantum-protocols.md)) |
 | Signatures | ML-DSA-87 |
 | Memory handling | Zeroize, Secrecy |
 | Authentication | FIDO2, WebAuthn |
@@ -134,10 +134,10 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 3 — Post-quantum cryptography
 
-- [ ] Integrate ML-KEM-1024
-- [ ] Integrate ML-DSA-87
-- [ ] Integrate X25519
-- [ ] Select a reviewed hybrid key establishment protocol
+- [ ] Evaluate the age `mlkem768x25519` (X-Wing, ML-KEM-768 + X25519) recipient through the age crate
+- [ ] Integrate ML-DSA-87 with a selected signature container and versioned context
+- [ ] Evaluate RFC 10024 hybrid TLS groups through a maintained TLS library without classical-only fallback
+- [ ] Verify the selected hybrid protocols against vectors and independent peers
 - [ ] Authenticate device identities
 - [ ] Sign encrypted exports
 - [ ] Encrypt for specific recipients
@@ -260,7 +260,7 @@ lvault lock
 ### Phase 11 — Backup and recovery
 
 - [ ] Export encrypted vaults
-- [ ] Protect recovery packages with post-quantum key establishment
+- [ ] Protect recovery packages with the age hybrid post-quantum recipient profile, separate from the scrypt v1 passphrase profile
 - [ ] Automate encrypted backups
 - [ ] Verify backup integrity
 - [ ] Create recovery kits
