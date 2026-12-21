@@ -11,12 +11,16 @@ This design specifies responsibilities and verification gates. Algorithm impleme
 | Key wrapping | The adapter implements RFC 3394 AES-KW for COSE content keys and RFC 5649 AES-KWP for the passphrase slot. Known-answer tests verify each operation. The format layer validates algorithm identifiers and authenticates context. |
 | Sensitive memory | Use owned, redacted secret values with zeroization on drop where available. Verify which library buffers and expanded keys are covered. OS copies, paging, and crash dumps remain separate concerns. |
 
-ML-KEM-1024 targets establishment of a shared secret. Recipient identity requires a separate authenticated protocol and verified trust anchors. ML-DSA-87 targets signatures. Define key trust and signature context before using it for device authorization or exports. Check pending errata and verify standard vectors with the exact candidate releases. [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) · [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
+[ADR 0004](../decisions/ADR-0004-post-quantum-protocols.md) selects a published protocol for each post-quantum use and replaces the roadmap's X25519 and ML-KEM-1024 pair, which no reviewed protocol defines:
 
-RFC 10024 defines X25519 with ML-KEM-768 and P-384 with ML-KEM-1024 for TLS 1.3. The roadmap's X25519 and ML-KEM-1024 pairing still needs a reviewed protocol decision. TLS transport protection and recipient-encrypted archives have distinct requirements. Resolve the approved pairing and protocol for each use, with a maintained implementation and interoperability vectors, before introducing a hybrid format. [RFC 10024](https://datatracker.ietf.org/doc/html/rfc10024) · [IETF Post-Quantum HPKE draft](https://datatracker.ietf.org/doc/html/draft-ietf-hpke-pq)
+- Recipient-encrypted files and recovery: evaluate the age `mlkem768x25519` recipient, which is X-Wing (ML-KEM-768 with X25519) through HPKE, via the `age` crate. It is not a supported vault format. [age specification](https://c2sp.org/age)
+- TLS synchronization: evaluate the RFC 10024 groups `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024` through a maintained TLS library, without classical-only fallback unless an explicit policy allows it. [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html)
+- Signatures: ML-DSA-87 remains planned. The container, signing context, and library remain open. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
+
+ML-KEM-768 is security category 3 and ML-KEM-1024 is category 5 under [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) §8. The age recipient therefore provides category 3. A KEM establishes a shared secret only. Recipient identity and device authorization need verified trust anchors and an authenticated protocol. Check pending FIPS errata and verify standard vectors and interoperability with the exact releases before any profile is supported. The project defines no custom hybrid combiner or format.
 
 Local design references include [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106.html), [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869.html), [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), and [RFC 5649](https://www.rfc-editor.org/rfc/rfc5649.html).
 
-See the [post-quantum candidate review](POST_QUANTUM.md) for library and protocol acceptance gates.
+See the [post-quantum protocol review](POST_QUANTUM.md) for library and protocol acceptance gates.
 
 The public content sealing operation generates a fresh random key and IV per attempt and returns the key only in wrapped form. The caller must supply the exact COSE authenticated context. The adapter wipes owned key, plaintext, and designated work buffers. Compiler, backend, OS, and caller copies have independent lifetimes.
