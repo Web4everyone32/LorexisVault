@@ -12,7 +12,7 @@ jobs:
   check:
     name: Rust checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -42,9 +42,11 @@ jobs:
       - name: Run Clippy
         run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
 
+      # vault-storage builds bundled SQLite C sources: MSVC on Windows, cc elsewhere.
       - name: Build workspace
         run: cargo +stable build --workspace --locked
 
+      # Also writes target/tmp/rust-v1-vault.json for the independent check below.
       - name: Run tests
         run: cargo +stable test --workspace --locked
 
@@ -52,11 +54,92 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 crates/vault-format/tests/sqlite_schema.py
 
+      # Independent Python implementation for the COSE and age interoperability
+      # checks. The version is pinned and installed from wheels into a fresh venv.
+      - name: Set up the Python interoperability checker
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            base=python
+            bin="$RUNNER_TEMP/interop-venv/Scripts"
+          else
+            base=python3
+            bin="$RUNNER_TEMP/interop-venv/bin"
+          fi
+          "$base" --version
+          "$base" -m venv "$RUNNER_TEMP/interop-venv"
+          "$bin/python" -m pip install --disable-pip-version-check --no-input \
+            --only-binary :all: 'cryptography==49.0.0'
+          "$bin/python" -c 'import cryptography; assert cryptography.__version__ == "49.0.0", cryptography.__version__; print("cryptography", cryptography.__version__)'
+          echo "INTEROP_PYTHON=$bin/python" >> "$GITHUB_ENV"
+
+      - name: Check the COSE vector independently
+        run: '"$INTEROP_PYTHON" crates/vault-format/tests/cose_fixture.py'
+
+      - name: Verify the Rust-written vault independently
+        run: '"$INTEROP_PYTHON" crates/vault-format/tests/cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json'
+
+      - name: Check the age recovery fixture independently
+        run: '"$INTEROP_PYTHON" crates/vault-format/tests/age_fixture.py'
+
+      # PLACEHOLDER, to be enabled once age_fixture.py gains --verify-rust and a Rust
+      # test writes target/tmp/rust-recovery.age. Until that file exists the step
+      # only emits a notice. After both land, remove the guard so a missing
+      # package fails the job.
+      - name: Verify the Rust-written recovery package independently (pending)
+        run: |
+          package=target/tmp/rust-recovery.age
+          if [ -f "$package" ]; then
+            "$INTEROP_PYTHON" crates/vault-format/tests/age_fixture.py --verify-rust "$package"
+          else
+            echo "::notice::$package was not produced; Rust recovery interoperability check is not enabled yet"
+          fi
+
       - name: Build documentation
         run: cargo +stable doc --workspace --no-deps --locked
 
-      - name: Test minimum supported Rust
-        if: runner.os == 'Linux'
+  msrv:
+    name: Minimum supported Rust ${{ matrix.rust }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Workspace MSRV for every crate except the SQLite and recovery crates.
+          - rust: 1.88.0
+            packages: --workspace --exclude vault-storage --exclude vault-recovery
+          # rusqlite 0.44.0 (bundled SQLite 3.54+) requires Rust 1.89.
+          - rust: 1.89.0
+            packages: -p vault-storage -p vault-recovery
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the workflow commit
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
         run: |
-          rustup toolchain install 1.88.0 --profile minimal
-          cargo +1.88.0 test --workspace --locked
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up Rust ${{ matrix.rust }}
+        run: rustup toolchain install "$MSRV" --profile minimal
+        env:
+          MSRV: ${{ matrix.rust }}
+
+      - name: Build with the minimum supported Rust
+        run: cargo "+$MSRV" build $PACKAGES --locked
+        env:
+          MSRV: ${{ matrix.rust }}
+          PACKAGES: ${{ matrix.packages }}
+
+      - name: Test with the minimum supported Rust
+        run: cargo "+$MSRV" test $PACKAGES --locked
+        env:
+          MSRV: ${{ matrix.rust }}
+          PACKAGES: ${{ matrix.packages }}
