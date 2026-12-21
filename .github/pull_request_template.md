@@ -1,7 +1,11 @@
-## Changes
+## Summary
 
-What does this change and why? Link a related issue when available.
+<!-- What changed and why? -->
+
+## Related issue
+
+<!-- If applicable, link the issue. Use Fixes #123 when this PR resolves it. -->
 
 ## Verification
 
-List the checks run and any scenarios that still need verification.
+<!-- List the checks you ran and anything still pending. -->

@@ -14,4 +14,12 @@ cargo +stable test --workspace --locked
 cargo +stable doc --workspace --no-deps --locked
 ```
 
-Open a pull request that explains the change, links the related issue when available, and records the checks you ran. Add regression coverage when behavior changes. Discuss design changes to cryptography, storage formats, recovery, or permission boundaries before implementation so reviewers can evaluate compatibility and security assumptions.
+## Pull request format
+
+Use a short title that starts with a verb, such as `Document how to build the CLI`. Use the [pull request template](.github/pull_request_template.md) to cover three points.
+
+1. **Summary** — Describe what changed and why.
+2. **Related issue** — Link the issue if there is one. Use `Fixes #123` when the pull request resolves it.
+3. **Verification** — List the checks you ran and any checks that are still pending. Add a regression test when changing behavior.
+
+Discuss design changes to cryptography, storage formats, recovery, or permission boundaries before implementation so reviewers can evaluate compatibility and security assumptions.
