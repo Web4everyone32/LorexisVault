@@ -1,0 +1,9 @@
+# Decision log
+
+| Decision | Record |
+| --- | --- |
+| Use a two-member Rust workspace with shared metadata and forbidden unsafe project code | [ADR 0001](../decisions/ADR-0001-rust-workspace.md) |
+| Select maintained libraries by provenance, platform support, advisory history, and functional verification | [ADR 0002](../decisions/ADR-0002-cryptographic-libraries.md) |
+| Plan SQLite as a container for separately encrypted records | [ADR 0003](../decisions/ADR-0003-local-storage.md) |
+| Use stable Rust in development and declare Rust 1.88.0 as the minimum | [Workspace manifest](../../Cargo.toml) and [test evidence](TEST_EVIDENCE.md) |
+| Keep package publishing disabled and rehearse CLI distribution before enabling release permissions | [Release guide](../RELEASING.md) |

@@ -4,7 +4,7 @@ An open-source, offline-first password and secrets manager built in Rust for ind
 
 **Repository** `lorexis-vault` · **CLI** `lvault` · **Proposed license** Apache 2.0
 
-All features are planned. Check a task only when its implementation and verification evidence are available. Each phase should link to its acceptance criteria, tests and unresolved risks.
+Check a task only when its implementation and verification evidence are available. See [master progress](docs/progress/MASTER_PROGRESS.md) for acceptance criteria, tests and unresolved risks.
 
 ## Release milestones
 
@@ -95,29 +95,29 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 0 — Research and specification
 
-- [ ] Study existing password managers
-- [ ] Review NIST post-quantum standards
-- [ ] Define product requirements
-- [ ] Write the threat model
-- [ ] Map trust boundaries
-- [ ] Design the cryptographic architecture
-- [ ] Define key lifecycles
+- [x] Study existing password managers
+- [x] Review NIST post-quantum standards
+- [x] Define product requirements
+- [x] Write the threat model
+- [x] Map trust boundaries
+- [x] Design the cryptographic architecture
+- [x] Define key lifecycles
 - [ ] Specify the vault file format
-- [ ] Set library selection criteria
-- [ ] Record architecture decisions
+- [x] Set library selection criteria
+- [x] Record architecture decisions
 
 ### Phase 1 — Repository and engineering foundation
 
-- [ ] Initialize Rust workspace
-- [ ] Separate crates by responsibility
-- [ ] Configure rustfmt and Clippy
+- [x] Initialize Rust workspace
+- [x] Separate crates by responsibility
+- [x] Configure rustfmt and Clippy
 - [ ] Configure GitHub Actions and dry-run the release workflow without publishing
 - [ ] Audit dependencies
-- [ ] Set up test fixtures
-- [ ] Write contribution guidelines
+- [x] Set up test fixtures
+- [x] Write contribution guidelines
 - [ ] Publish a private vulnerability reporting process
-- [ ] Adopt semantic versioning
-- [ ] Generate documentation
+- [x] Adopt semantic versioning
+- [x] Generate documentation
 
 ### Phase 2 — Cryptographic engine
 
@@ -551,12 +551,12 @@ flowchart TD
 
 ### Phase 34 — Open-source ecosystem
 
-- [ ] Contributor documentation
+- [x] Contributor documentation
 - [ ] Architecture documentation
 - [ ] Developer tutorials
 - [ ] Good first issues
-- [ ] Issue templates
-- [ ] Pull request templates
+- [x] Issue templates
+- [x] Pull request templates
 - [ ] Community governance
 - [ ] Responsible disclosure program
 - [ ] Public benchmarks
