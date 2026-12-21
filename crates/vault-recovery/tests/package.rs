@@ -420,7 +420,10 @@ impl Write for Sink {
     }
 }
 
+/// Streams 1 GiB through age, which takes minutes without optimization. Run it
+/// with `cargo test -p vault-recovery --release -- --ignored`.
 #[test]
+#[ignore = "encrypts 1 GiB; run in release with --ignored"]
 fn refuses_snapshots_over_one_gibibyte() {
     let _guard = serial();
     let mut input = Endless.take((1 << 30) + 1);

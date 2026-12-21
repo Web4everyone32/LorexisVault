@@ -184,6 +184,7 @@ pub fn decrypt_package<W: Write>(
         len: package_len,
         pos: 0,
         fault: None,
+        ended_early: false,
     };
 
     let decryptor = match Decryptor::new(&mut input) {
@@ -268,6 +269,8 @@ struct BoundPackage<'a, R> {
     pos: u64,
     /// The first input fault, which takes precedence over library errors.
     fault: Option<RecoveryError>,
+    /// The input reached EOF before the declared length.
+    ended_early: bool,
 }
 
 impl<R> BoundPackage<'_, R> {
@@ -288,7 +291,8 @@ impl<R> BoundPackage<'_, R> {
 
     /// A package that ended before its declared length.
     fn short(&self) -> Option<RecoveryError> {
-        (self.pos < self.len).then_some(RecoveryError::Format(FormatError::Truncated))
+        self.ended_early
+            .then_some(RecoveryError::Format(FormatError::Truncated))
     }
 }
 
@@ -325,6 +329,9 @@ impl<R: Read> Read for BoundPackage<'_, R> {
             if buf[..end - start] != self.prefix[start..end] {
                 return Err(self.fail(RecoveryError::Format(FormatError::Malformed)));
             }
+        }
+        if read == 0 {
+            self.ended_early = true;
         }
         self.pos += read as u64;
         Ok(read)
@@ -363,6 +370,7 @@ mod tests {
             len: 6,
             pos: 0,
             fault: None,
+            ended_early: false,
         };
         let mut buf = [0; 8];
         assert!(bound.read(&mut buf).is_err());
@@ -377,6 +385,7 @@ mod tests {
             len: 6,
             pos: 0,
             fault: None,
+            ended_early: false,
         };
         assert_eq!(bound.read(&mut buf).unwrap(), 6);
         assert!(bound.read(&mut buf).is_err());
