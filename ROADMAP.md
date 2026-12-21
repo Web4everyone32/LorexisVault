@@ -1,19 +1,648 @@
-# LorexisVault roadmap
+# LorexisVault — Master development roadmap
 
-LorexisVault is being developed in stages. A milestone is complete when its implementation and acceptance criteria are documented and verified. Review the security design before implementing features that handle real secrets.
+An open-source, offline-first password and secrets manager built in Rust for individuals, developers, organizations and AI agents.
 
-| Milestone | Planned scope |
-| --- | --- |
-| Repository foundation | Rust workspace, contributor documentation, CI, and private vulnerability reporting |
-| v0.0.1 | Threat model, vault format, cryptographic architecture, and key management |
-| v0.0.2 | Encrypted local storage, vault operations, authentication, and CLI |
-| v0.1.0 | Desktop MVP, backup and recovery, import, and browser integration |
-| v0.2.0 | Advanced authentication and security hardening |
-| v0.3.0 | Synchronization, device management, sharing, and mobile apps |
-| v0.4.0 | Developer secrets management, integrations, and SDKs |
-| v0.5.0 | AI and MCP integration with scoped authorization |
-| v0.6.0 | Organizations, enterprise identity, and governance |
-| v0.9.0 | Release candidate, verification, and independent security review |
-| v1.0.0 | Reviewed stable release, signed distribution, and migration documentation |
+**Repository** `lorexis-vault` · **CLI** `lvault` · **Proposed license** Apache 2.0
 
-Start with an offline vault. Define the trust boundaries, key lifecycle, and file format before choosing the implementation. Add deterministic fixtures and acceptance criteria as each design and feature lands.
+All features are planned. Check a task only when its implementation and verification evidence are available. Each phase should link to its acceptance criteria, tests and unresolved risks.
+
+## Release milestones
+
+| Version | Phases | Deliverable |
+|---|---|---|
+| v0.0.1 | 0–4 | Cryptographic foundation |
+| v0.0.2 | 5–9 | Functional offline vault |
+| v0.1.0 | 10–13 | Desktop MVP |
+| v0.2.0 | 14–17 | Advanced security |
+| v0.3.0 | 18–21 | Cross-platform ecosystem |
+| v0.4.0 | 22–24 | Developer secrets platform |
+| v0.5.0 | 25–27 | AI and MCP integration |
+| v0.6.0 | 28–30 | Enterprise capabilities |
+| v0.9.0 | 31–34 | Release candidate |
+| v1.0.0 | 35 | Reviewed stable release |
+
+## Packages and GitHub Releases
+
+Each milestone can ship independently once its checks pass. Mark experimental builds as pre-releases. Reserve the stable channel for reviewed builds that meet Phase 35 criteria.
+
+| First target | Distribution channel | Planned downloads or packages |
+|---|---|---|
+| v0.0.2 | GitHub Releases | Standalone `lvault` CLI archives for Windows, macOS and Linux |
+| v0.1.0 | GitHub Releases | Windows MSI, macOS DMG, Linux AppImage and DEB |
+| v0.1.0 | Browser stores | Browser extension builds with links from the release notes |
+| v0.3.0 | GitHub Packages via GHCR | Self-hosted sync server image with version tag and immutable digest |
+| v0.3.0 | Mobile distribution | Android and iOS builds through their respective testing channels |
+| v0.4.0 | Language registries | Rust crates on crates.io, Python wheels on PyPI, TypeScript SDK on npm and tagged Go modules |
+| v0.5.0 | GitHub Packages via GHCR | MCP server image linked to the source repository |
+
+### Release workflow
+
+- [ ] Trigger a GitHub Actions build from a protected version tag and check that package versions match.
+- [ ] Run tests and dependency checks, then build from the tagged commit on each supported platform.
+- [ ] Test clean installation, upgrade, sample vault unlock and restore with synthetic credentials.
+- [ ] Sign the final artifacts. Attach a signed SHA-256 checksum manifest, software bill of materials and build provenance.
+- [ ] Draft release notes with supported architectures, changes, known issues, vault format compatibility and recovery instructions.
+- [ ] Require maintainer approval before publishing packages and the matching GitHub Release.
+- [ ] Verify a fresh download against the trusted signing identity and signed checksum manifest. Confirm container digests and package links.
+- [ ] Document how to withdraw a faulty release and issue a corrected version without overwriting published artifacts.
+
+Distribution references · [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) · [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+
+## Proposed technology stack
+
+| Area | Choice |
+|---|---|
+| Core and CLI | Rust, Clap |
+| Desktop | Tauri 2, React, TypeScript, Tailwind CSS |
+| Storage | SQLite with encrypted records |
+| Mobile | Kotlin and Swift with shared Rust core |
+| Backend | Axum, Tokio |
+| Local encryption | AES-256-GCM, Argon2id, HKDF |
+| Key establishment | ML-KEM-1024 and X25519 through a reviewed hybrid protocol |
+| Signatures | ML-DSA-87 |
+| Memory handling | Zeroize, Secrecy |
+| Authentication | FIDO2, WebAuthn |
+| AI integration | MCP Harbor |
+| Verification | Cargo test, Proptest, cargo-fuzz, GitHub Actions |
+
+## System architecture
+
+```mermaid
+flowchart TD
+    A[Desktop] --> F[Rust vault core]
+    B[Mobile] --> F
+    C[Browser extension] --> F
+    D[CLI] --> F
+    E[SDK] --> F
+    F --> G[Authentication]
+    F --> H[Cryptographic engine]
+    F --> I[Vault engine]
+    F --> J[Policy engine]
+    H --> K[Post-quantum key establishment and signatures]
+    H --> L[Symmetric encryption]
+    I --> M[Encrypted storage]
+    I --> N[Secrets manager]
+    M --> O[Sync engine]
+    M --> P[Backup and recovery]
+    O --> Q[Self-hosted server]
+    J --> R[Audit engine]
+    T[AI agents] --> S[MCP gateway] --> J
+```
+
+Local records use symmetric encryption. The post-quantum work covers recipient key establishment, device pairing, recovery packages and signatures. Keep vault decryption keys on authorized clients and document any metadata the sync server can observe.
+
+## Stage I — Foundation
+
+### Phase 0 — Research and specification
+
+- [ ] Study existing password managers
+- [ ] Review NIST post-quantum standards
+- [ ] Define product requirements
+- [ ] Write the threat model
+- [ ] Map trust boundaries
+- [ ] Design the cryptographic architecture
+- [ ] Define key lifecycles
+- [ ] Specify the vault file format
+- [ ] Set library selection criteria
+- [ ] Record architecture decisions
+
+### Phase 1 — Repository and engineering foundation
+
+- [ ] Initialize Rust workspace
+- [ ] Separate crates by responsibility
+- [ ] Configure rustfmt and Clippy
+- [ ] Configure GitHub Actions and dry-run the release workflow without publishing
+- [ ] Audit dependencies
+- [ ] Set up test fixtures
+- [ ] Write contribution guidelines
+- [ ] Publish a private vulnerability reporting process
+- [ ] Adopt semantic versioning
+- [ ] Generate documentation
+
+### Phase 2 — Cryptographic engine
+
+- [ ] Use OS-backed secure randomness
+- [ ] Derive keys with Argon2id
+- [ ] Authenticate and encrypt records with AES-256-GCM
+- [ ] Derive purpose-specific keys with HKDF
+- [ ] Wrap encryption keys
+- [ ] Zeroize sensitive buffers
+- [ ] Enforce nonce uniqueness per key
+- [ ] Version cryptographic formats
+- [ ] Isolate cryptographic library interfaces
+- [ ] Verify standard test vectors
+
+### Phase 3 — Post-quantum cryptography
+
+- [ ] Integrate ML-KEM-1024
+- [ ] Integrate ML-DSA-87
+- [ ] Integrate X25519
+- [ ] Select a reviewed hybrid key establishment protocol
+- [ ] Authenticate device identities
+- [ ] Sign encrypted exports
+- [ ] Encrypt for specific recipients
+- [ ] Version algorithm suites
+- [ ] Implement migration without silent downgrade
+- [ ] Test interoperability
+
+### Phase 4 — Key management system
+
+- [ ] Manage master passphrases
+- [ ] Generate random vault keys
+- [ ] Generate per-entry keys
+- [ ] Manage device-specific keys
+- [ ] Rotate keys
+- [ ] Revoke keys
+- [ ] Change the master passphrase
+- [ ] Manage recovery keys
+- [ ] Integrate hardware-backed key storage
+- [ ] Document and test key disposal
+
+## Stage II — Functional password manager
+
+### Phase 5 — Encrypted storage engine
+
+- [ ] Encrypt SQLite records
+- [ ] Encrypt sensitive metadata
+- [ ] Create a vault
+- [ ] Open and lock vaults
+- [ ] Manage transactions
+- [ ] Implement atomic writes
+- [ ] Detect corruption
+- [ ] Migrate schemas
+- [ ] Recover from interrupted writes
+- [ ] Isolate multiple vaults
+
+### Phase 6 — Password management
+
+- [ ] Add credentials
+- [ ] Edit credentials
+- [ ] Delete credentials
+- [ ] Generate passwords
+- [ ] Generate passphrases
+- [ ] Track password history
+- [ ] Search and filter
+- [ ] Organize with categories and tags
+- [ ] Mark favorites
+- [ ] Detect duplicates
+- [ ] Support custom fields
+- [ ] Restore deleted entries from a recycle bin
+
+### Phase 7 — Secure information storage
+
+- [ ] Secure notes
+- [ ] Payment cards
+- [ ] Identity documents
+- [ ] API keys
+- [ ] SSH keys
+- [ ] Database credentials
+- [ ] Recovery codes
+- [ ] Software licenses
+- [ ] Encrypted attachments
+- [ ] Custom secret types
+
+### Phase 8 — Authentication and session security
+
+- [ ] Authenticate master passphrases
+- [ ] Lock automatically
+- [ ] Expire sessions
+- [ ] Clear copied secrets from the clipboard
+- [ ] Mask sensitive fields
+- [ ] Throttle local unlock attempts
+- [ ] Detect operating system locks
+- [ ] Clear sensitive buffers on lock
+- [ ] Reject unauthorized requests
+
+### Phase 9 — CLI application
+
+- [ ] Initialize vaults
+- [ ] Authenticate with protected prompts
+- [ ] Manage credentials
+- [ ] Generate passwords
+- [ ] Search securely
+- [ ] Back up and restore
+- [ ] Manage configuration
+- [ ] Generate shell completions
+- [ ] Support scripting without placing secrets in command arguments
+
+Proposed commands
+
+```sh
+lvault init
+lvault unlock
+lvault add
+lvault list
+lvault get
+lvault generate
+lvault backup
+lvault restore
+lvault lock
+```
+
+## Stage III — User applications
+
+### Phase 10 — Desktop application
+
+- [ ] Build a Tauri shell
+- [ ] Guide onboarding
+- [ ] Create unlock screen
+- [ ] Build dashboard
+- [ ] Manage credentials
+- [ ] Add password generator
+- [ ] Edit secure notes
+- [ ] Display security dashboard
+- [ ] Configure settings
+- [ ] Offer light and dark themes
+- [ ] Support keyboard shortcuts
+- [ ] Test accessibility
+- [ ] Build for Windows, Linux and macOS
+
+### Phase 11 — Backup and recovery
+
+- [ ] Export encrypted vaults
+- [ ] Protect recovery packages with post-quantum key establishment
+- [ ] Automate encrypted backups
+- [ ] Verify backup integrity
+- [ ] Create recovery kits
+- [ ] Preview restores
+- [ ] Restore earlier versions
+- [ ] Run recovery simulations
+
+### Phase 12 — Import and migration
+
+- [ ] Import Bitwarden
+- [ ] Import KeePass
+- [ ] Import 1Password
+- [ ] Import Chrome passwords
+- [ ] Import Firefox passwords
+- [ ] Parse CSV
+- [ ] Resolve duplicates
+- [ ] Validate migrated records
+- [ ] Avoid plaintext temporary copies
+
+### Phase 13 — Browser extension
+
+- [ ] Support Chrome
+- [ ] Support Firefox
+- [ ] Support Edge
+- [ ] Authenticate native messaging
+- [ ] Require approval for autofill
+- [ ] Offer password capture
+- [ ] Generate passwords
+- [ ] Match domains
+- [ ] Validate origins before filling
+- [ ] Minimize extension permissions
+
+## Stage IV — Advanced security
+
+### Phase 14 — Password security intelligence
+
+- [ ] Estimate password strength
+- [ ] Detect reuse
+- [ ] Detect weak passwords
+- [ ] Monitor compromised credentials
+- [ ] Use privacy-preserving breach checks
+- [ ] Alert on expiring credentials
+- [ ] Recommend corrective actions
+- [ ] Show vault health
+
+### Phase 15 — Advanced authentication
+
+- [ ] FIDO2 security keys
+- [ ] WebAuthn
+- [ ] Passkeys
+- [ ] Windows Hello
+- [ ] Touch ID
+- [ ] Android biometrics
+- [ ] Hardware-backed unlock
+- [ ] Authentication recovery workflows
+
+### Phase 16 — Authenticator
+
+- [ ] Generate TOTP codes
+- [ ] Support HOTP
+- [ ] Enroll via QR code
+- [ ] Encrypt authenticator seeds
+- [ ] Manage recovery codes
+- [ ] Migrate authenticators
+- [ ] Offer separate storage for second factors
+
+### Phase 17 — Security hardening
+
+- [ ] Protect sensitive memory
+- [ ] Restrict application permissions
+- [ ] Limit clipboard exposure
+- [ ] Sanitize logs
+- [ ] Monitor dependencies
+- [ ] Verify updates
+- [ ] Sign releases
+- [ ] Protect the software supply chain
+- [ ] Run security regression tests
+
+## Stage V — Synchronization and sharing
+
+### Phase 18 — Zero-knowledge synchronization
+
+- [ ] Encrypt on the client
+- [ ] Build a self-hosted server
+- [ ] Specify encrypted sync messages
+- [ ] Queue offline changes
+- [ ] Resolve conflicts
+- [ ] Sync incrementally
+- [ ] Preserve version history
+- [ ] Reject replayed messages
+- [ ] Detect rollback against trusted local state
+- [ ] Minimize visible metadata
+
+### Phase 19 — Device management
+
+- [ ] Register devices
+- [ ] Pair devices using post-quantum key establishment
+- [ ] Support QR pairing
+- [ ] Manage trusted devices
+- [ ] Authorize devices
+- [ ] Revoke devices
+- [ ] Show device activity
+- [ ] Rotate affected keys after revocation
+
+### Phase 20 — Secure sharing
+
+- [ ] Share individual credentials
+- [ ] Encrypt for each recipient
+- [ ] Manage shared vaults
+- [ ] Expire access
+- [ ] Revoke future access
+- [ ] Manage permissions
+- [ ] Sign invitations
+- [ ] Audit sharing events
+- [ ] Provide emergency access
+
+### Phase 21 — Mobile applications
+
+- [ ] Build Android client
+- [ ] Build iOS client
+- [ ] Reuse Rust core
+- [ ] Integrate mobile autofill
+- [ ] Support biometric unlock
+- [ ] Synchronize encrypted data
+- [ ] Work offline
+- [ ] Pair mobile devices
+- [ ] Keep secrets out of notifications
+
+## Stage VI — Developer secrets platform
+
+### Phase 22 — Developer secrets manager
+
+- [ ] Manage environment variables
+- [ ] Store API keys
+- [ ] Manage database credentials
+- [ ] Manage SSH keys
+- [ ] Store cloud credentials
+- [ ] Support service accounts
+- [ ] Version secrets
+- [ ] Expire secrets
+- [ ] Isolate projects
+
+### Phase 23 — Developer integrations
+
+- [ ] VS Code
+- [ ] JetBrains
+- [ ] GitHub Actions
+- [ ] Docker
+- [ ] Kubernetes
+- [ ] SSH agent
+- [ ] Local development environments
+- [ ] Inject secrets only into authorized processes
+
+### Phase 24 — SDK and APIs
+
+- [ ] Rust SDK
+- [ ] Python SDK
+- [ ] TypeScript SDK
+- [ ] Go SDK
+- [ ] Authenticated local API
+- [ ] Scoped access tokens
+- [ ] Permission management
+- [ ] API reference
+- [ ] Integration examples
+
+## Stage VII — AI and MCP integration
+
+### Phase 25 — MCP server
+
+- [ ] Implement Model Context Protocol server
+- [ ] Connect MCP Harbor
+- [ ] Identify agents
+- [ ] Register tools
+- [ ] Scope operations by permission
+- [ ] Authenticate agents
+- [ ] Request human approval
+- [ ] Log redacted audit events
+- [ ] Deny raw secret retrieval by default
+
+### Phase 26 — Agent authorization engine
+
+- [ ] Role-based controls
+- [ ] Attribute-based controls
+- [ ] Capability-based permissions
+- [ ] Temporary authorization
+- [ ] Domain restrictions
+- [ ] Application restrictions
+- [ ] Operation restrictions
+- [ ] Approval expiry
+- [ ] Emergency kill switch
+
+### Phase 27 — Secretless AI operations
+
+- [ ] Scope API operations
+- [ ] Authenticate approved applications
+- [ ] Limit credential use to the authorized request
+- [ ] Sanitize responses
+- [ ] Prevent secret exposure
+- [ ] Test prompt injection resistance
+- [ ] Isolate agent sessions
+- [ ] Monitor agent activity
+
+```mermaid
+flowchart TD
+    A[AI agent] --> B[MCP Harbor] --> C[LorexisVault MCP]
+    C --> D[Policy engine]
+    D -->|Denied| F[Reject]
+    D -->|Approval needed| G{User approval}
+    G -->|Denied| F
+    G -->|Approved| H[Operation executor]
+    D -->|Allowed| H
+    H --> I[Vault core] --> J[Approved service]
+    J --> K[Sanitized result] --> A
+    H --> L[Redacted audit log]
+    F --> L
+```
+
+## Stage VIII — Enterprise capabilities
+
+### Phase 28 — Organization management
+
+- [ ] Organizations and teams
+- [ ] Shared organization vaults
+- [ ] Tenant isolation
+- [ ] Role-based permissions
+- [ ] Separation of duties
+- [ ] Administrative policies
+- [ ] Employee onboarding
+- [ ] Employee offboarding
+
+### Phase 29 — Enterprise identity
+
+- [ ] OpenID Connect
+- [ ] SAML SSO
+- [ ] SCIM provisioning
+- [ ] LDAP integration
+- [ ] Identity provider integration
+- [ ] Enterprise key management
+- [ ] Hardware security modules
+
+### Phase 30 — Governance and compliance
+
+- [ ] Tamper-evident audit logs
+- [ ] Access reviews
+- [ ] Security policy enforcement
+- [ ] Credential rotation policies
+- [ ] Approval workflows
+- [ ] Compliance evidence exports
+- [ ] Data retention controls
+- [ ] SIEM integration
+
+## Stage IX — Engineering assurance and stable release
+
+### Phase 31 — Testing and verification
+
+- [ ] Unit tests
+- [ ] Integration tests
+- [ ] End-to-end tests
+- [ ] Property-based tests
+- [ ] Fuzz tests
+- [ ] Mutation tests
+- [ ] Cryptographic known-answer tests
+- [ ] Cross-platform tests
+- [ ] Backup and recovery tests
+- [ ] Concurrency tests
+
+### Phase 32 — Performance engineering
+
+- [ ] Benchmark encryption
+- [ ] Benchmark decryption
+- [ ] Benchmark post-quantum operations
+- [ ] Profile memory
+- [ ] Measure unlock latency
+- [ ] Test large vaults
+- [ ] Benchmark synchronization
+- [ ] Monitor performance regressions
+
+### Phase 33 — Independent security assessment
+
+- [ ] Commission independent cryptographic design review
+- [ ] Arrange external code audit
+- [ ] Assess application security
+- [ ] Review dependencies
+- [ ] Validate threat model
+- [ ] Track remediation
+- [ ] Verify fixes independently
+- [ ] Publish assessment report
+
+### Phase 34 — Open-source ecosystem
+
+- [ ] Contributor documentation
+- [ ] Architecture documentation
+- [ ] Developer tutorials
+- [ ] Good first issues
+- [ ] Issue templates
+- [ ] Pull request templates
+- [ ] Community governance
+- [ ] Responsible disclosure program
+- [ ] Public benchmarks
+- [ ] Project website
+
+### Phase 35 — Stable packages and releases
+
+- [ ] Reproduce builds
+- [ ] Sign binaries
+- [ ] Generate software bill of materials
+- [ ] Verify secure update distribution
+- [ ] Package installers
+- [ ] Publish container images
+- [ ] Write release notes
+- [ ] Document migration
+- [ ] Document disaster recovery
+- [ ] Confirm independent review and resolution of release blockers
+
+## Proposed repository structure
+
+```text
+lorexis-vault/
+├── Cargo.toml
+├── crates/
+│   ├── vault-core/
+│   ├── vault-crypto/
+│   ├── vault-pqc/
+│   ├── vault-keys/
+│   ├── vault-storage/
+│   ├── vault-auth/
+│   ├── vault-generator/
+│   ├── vault-policy/
+│   ├── vault-sync/
+│   ├── vault-sharing/
+│   ├── vault-audit/
+│   └── vault-recovery/
+├── apps/
+│   ├── desktop/
+│   ├── cli/
+│   ├── android/
+│   ├── ios/
+│   └── browser-extension/
+├── services/
+│   ├── sync-server/
+│   ├── mcp-server/
+│   └── policy-server/
+├── sdk/
+│   ├── rust/
+│   ├── python/
+│   ├── typescript/
+│   └── go/
+├── integrations/
+├── security/
+├── benchmarks/
+├── fuzz/
+├── tests/
+├── docs/
+├── examples/
+├── deployment/
+├── .github/
+├── ARCHITECTURE.md
+├── THREAT_MODEL.md
+├── CRYPTOGRAPHY.md
+├── SECURITY.md
+├── CONTRIBUTING.md
+├── ROADMAP.md
+├── LICENSE
+└── README.md
+```
+
+## Engineering principles
+
+- Use established cryptographic libraries. Exclude custom primitives.
+- Keep plaintext secrets out of persistent storage, logs and telemetry.
+- Keep local vault operations independent of cloud services.
+- Restrict AI agents to authorized operations.
+- Reject silent cryptographic downgrades and unverified updates.
+- Begin security testing with the first implementation phase.
+- Record acceptance criteria and verification evidence for every phase.
+- Treat the project as experimental pending independent security review.
+
+## Development priorities
+
+| Priority | Scope |
+|---|---|
+| P0 | Rust cryptographic engine, post-quantum key establishment, encrypted storage, CLI, automated security tests |
+| P1 | Desktop application, encrypted backup and recovery, browser extension |
+| P2 | Synchronization, developer secrets, MCP Harbor integration |
+| P3 | Mobile applications and enterprise capabilities |
