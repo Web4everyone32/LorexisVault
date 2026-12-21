@@ -210,25 +210,27 @@ impl VaultStore {
         }
         temp.seal()?;
         temp.publish(path)?;
-        match Self::open_published(path, snapshot) {
-            Ok(store) => Ok(store),
-            Err(error) => {
-                // The file at `path` is the one this call just published.
-                let _ = fs::remove_file(path);
-                Err(error)
-            }
-        }
+        Self::open_published_or_remove(path, snapshot)
     }
 
-    /// Reopen a freshly published vault and require it to hold `snapshot`.
-    /// The store is dropped before an error is returned, so the caller can
-    /// remove the file.
-    fn open_published(path: &Path, snapshot: &VaultSnapshot) -> Result<Self, StorageError> {
-        let store = Self::open(path)?;
-        if !same_snapshot(&store.load()?, snapshot) {
-            return Err(StorageError::Format(FormatError::InvalidSnapshot));
+    /// Reopen the vault that `create` just published at `path` and require
+    /// it to hold `snapshot`. On any failure the file, which this call
+    /// created, is removed after the store is closed.
+    fn open_published_or_remove(
+        path: &Path,
+        snapshot: &VaultSnapshot,
+    ) -> Result<Self, StorageError> {
+        let checked = Self::open(path).and_then(|store| {
+            if same_snapshot(&store.load()?, snapshot) {
+                Ok(store)
+            } else {
+                Err(StorageError::Format(FormatError::InvalidSnapshot))
+            }
+        });
+        if checked.is_err() {
+            let _ = fs::remove_file(path);
         }
-        Ok(store)
+        checked
     }
 
     /// Open an existing vault for reading and writing.
@@ -890,32 +892,49 @@ fn link_unsupported_code(code: i32, destination: &Path) -> bool {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn link_unsupported_code(code: i32, _destination: &Path) -> bool {
-    // EPERM, EXDEV, EMLINK, and EOPNOTSUPP, which equals ENOTSUP.
-    matches!(code, 1 | 18 | 31 | 95)
-}
+/// `EPERM`, `EXDEV`, and `EMLINK` have these values on every supported Unix.
+#[cfg(unix)]
+const UNIX_LINK_CODES: [i32; 3] = [1, 18, 31];
 
+/// `EOPNOTSUPP` and `ENOTSUP`, which differ by system and, on Linux, by
+/// architecture. The values follow the system headers as mirrored by the
+/// `libc` crate.
 #[cfg(all(
-    unix,
+    any(target_os = "linux", target_os = "android"),
     any(
-        target_vendor = "apple",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "dragonfly"
+        target_arch = "mips",
+        target_arch = "mips32r6",
+        target_arch = "mips64",
+        target_arch = "mips64r6"
     )
 ))]
-fn link_unsupported_code(code: i32, _destination: &Path) -> bool {
-    // EPERM, EXDEV, EMLINK, ENOTSUP, and the Apple EOPNOTSUPP. On the BSDs
-    // EOPNOTSUPP and ENOTSUP are both 45.
-    match code {
-        1 | 18 | 31 | 45 => true,
-        102 => cfg!(target_vendor = "apple"),
-        _ => false,
-    }
-}
-
+const UNIX_UNSUPPORTED_CODES: &[i32] = &[122];
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    any(target_arch = "sparc", target_arch = "sparc64")
+))]
+const UNIX_UNSUPPORTED_CODES: &[i32] = &[45];
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    not(any(
+        target_arch = "mips",
+        target_arch = "mips32r6",
+        target_arch = "mips64",
+        target_arch = "mips64r6",
+        target_arch = "sparc",
+        target_arch = "sparc64"
+    ))
+))]
+const UNIX_UNSUPPORTED_CODES: &[i32] = &[95];
+#[cfg(target_vendor = "apple")]
+const UNIX_UNSUPPORTED_CODES: &[i32] = &[45, 102];
+#[cfg(any(target_os = "freebsd", target_os = "dragonfly"))]
+const UNIX_UNSUPPORTED_CODES: &[i32] = &[45];
+#[cfg(target_os = "netbsd")]
+const UNIX_UNSUPPORTED_CODES: &[i32] = &[45, 86];
+#[cfg(target_os = "openbsd")]
+const UNIX_UNSUPPORTED_CODES: &[i32] = &[45, 91];
+/// Other Unix systems rely on the error kind for an unsupported operation.
 #[cfg(all(
     unix,
     not(any(
@@ -923,15 +942,16 @@ fn link_unsupported_code(code: i32, _destination: &Path) -> bool {
         target_os = "android",
         target_vendor = "apple",
         target_os = "freebsd",
+        target_os = "dragonfly",
         target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "dragonfly"
+        target_os = "openbsd"
     ))
 ))]
+const UNIX_UNSUPPORTED_CODES: &[i32] = &[];
+
+#[cfg(unix)]
 fn link_unsupported_code(code: i32, _destination: &Path) -> bool {
-    // EPERM, EXDEV, and EMLINK share these values across Unix systems; the
-    // EOPNOTSUPP value differs, so only the error kind covers it here.
-    matches!(code, 1 | 18 | 31)
+    UNIX_LINK_CODES.contains(&code) || UNIX_UNSUPPORTED_CODES.contains(&code)
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -1019,8 +1039,9 @@ fn sync_parent(path: &Path) -> Result<(), StorageError> {
 
 #[cfg(not(unix))]
 fn sync_parent(_path: &Path) -> Result<(), StorageError> {
-    // Windows has no portable directory flush through the standard library.
-    // NTFS journals the link metadata.
+    // The standard library cannot flush a directory on Windows. NTFS journals
+    // the new directory entry; on FAT and exFAT the entry may reach the disk
+    // after this call returns, although the file contents were flushed.
     Ok(())
 }
 
@@ -1091,7 +1112,7 @@ mod tests {
                 ));
             }
         }
-        #[cfg(any(target_os = "linux", target_os = "android"))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         {
             for code in [1, 18, 31, 95] {
                 assert!(links_unsupported(
@@ -1146,6 +1167,89 @@ mod tests {
         assert!(!same_contents(&temp, &other).unwrap());
         fs::write(&other, &bytes[..1000]).unwrap();
         assert!(!same_contents(&temp, &other).unwrap());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn synthetic_snapshot() -> VaultSnapshot {
+        let staged = vault_core::UnlockedVault::create(
+            b"synthetic unit passphrase 2e8a",
+            vault_core::KdfProfile::V1_MINIMUM,
+        )
+        .unwrap();
+        staged
+            .session
+            .insert_record(&staged.snapshot, b"synthetic unit record")
+            .unwrap()
+            .1
+            .snapshot
+    }
+
+    #[test]
+    fn failed_load_back_removes_the_published_vault() {
+        let dir = scratch("load-back");
+        let path = dir.join("vault.lvault");
+        let snapshot = synthetic_snapshot();
+        drop(VaultStore::create(&path, &snapshot).unwrap());
+
+        // A matching snapshot keeps the file.
+        drop(VaultStore::open_published_or_remove(&path, &snapshot).unwrap());
+        assert!(path.exists());
+
+        // A mismatch, as if the published file did not hold the snapshot,
+        // removes the file this call published.
+        let mut other = snapshot.clone();
+        other.records.clear();
+        assert_eq!(
+            VaultStore::open_published_or_remove(&path, &other).unwrap_err(),
+            StorageError::Format(FormatError::InvalidSnapshot)
+        );
+        assert!(!path.exists());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn publishing_never_replaces_an_existing_destination() {
+        let dir = scratch("publish-new");
+        let temp = dir.join("temp.bin");
+        let occupied = dir.join("occupied.bin");
+        fs::write(&temp, b"synthetic new contents").unwrap();
+        fs::write(&occupied, b"synthetic unrelated file").unwrap();
+
+        // A hard link that finds the destination reports it without falling
+        // back to the copy.
+        assert_eq!(
+            publish_new(&temp, &occupied).unwrap_err(),
+            StorageError::AlreadyExists
+        );
+        assert_eq!(fs::read(&occupied).unwrap(), b"synthetic unrelated file");
+
+        // The copy fallback refuses it too and leaves it in place.
+        set_hard_links_disabled_for_tests(true);
+        let refused = publish_new(&temp, &occupied);
+        let fresh = dir.join("fresh.bin");
+        let copied = publish_new(&temp, &fresh);
+        set_hard_links_disabled_for_tests(false);
+        assert_eq!(refused.unwrap_err(), StorageError::AlreadyExists);
+        assert_eq!(fs::read(&occupied).unwrap(), b"synthetic unrelated file");
+        copied.unwrap();
+        assert_eq!(fs::read(&fresh).unwrap(), b"synthetic new contents");
+        fs::remove_file(&fresh).unwrap();
+        fs::remove_file(&temp).unwrap();
+
+        // A refused publish removes the temporary file.
+        let staged = TempFile::new(&occupied).unwrap();
+        fs::write(staged.path(), b"synthetic staged contents").unwrap();
+        set_hard_links_disabled_for_tests(true);
+        let result = staged.publish(&occupied);
+        set_hard_links_disabled_for_tests(false);
+        assert_eq!(result.unwrap_err(), StorageError::AlreadyExists);
+        let names: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["occupied.bin"]);
+        assert_eq!(fs::read(&occupied).unwrap(), b"synthetic unrelated file");
         fs::remove_dir_all(&dir).unwrap();
     }
 
