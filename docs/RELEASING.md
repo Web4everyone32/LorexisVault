@@ -60,6 +60,6 @@ If a release is faulty, withdraw the affected distribution where supported, publ
 
 ## Dependency checks
 
-Run `cargo audit` against the committed lockfile and `cargo deny check` against the repository policy when approved audited tools and the RustSec database are available. Track tool versions, sources and scan or advisory evidence in the dependency register.
+CI runs `cargo audit` against the committed lockfile and `cargo deny check` against the repository policy. Track tool versions and advisory evidence in the dependency register.
 
-The [Dependabot configuration draft](examples/dependabot.yml) schedules Cargo updates. Bot activation depends on the required extension review and authorization to change the GitHub default branch. Apply it as `.github/dependabot.yml` after those gates are met. Review dependency updates before merging.
+[Dependabot](../.github/dependabot.yml) opens weekly Cargo and GitHub Actions update pull requests. Review each dependency update against the register before merging.
