@@ -10,7 +10,9 @@ publish.workspace = true
 
 [dependencies]
 age = { version = "=0.13.0", default-features = false }
+vault-core = { path = "../vault-core" }
 vault-format = { path = "../vault-format" }
+vault-storage = { path = "../vault-storage" }
 
 [lints]
 workspace = true

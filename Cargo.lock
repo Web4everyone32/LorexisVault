@@ -873,6 +873,13 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "lvault"
 version = "0.0.0"
+dependencies = [
+ "rpassword",
+ "vault-core",
+ "vault-recovery",
+ "vault-storage",
+ "zeroize",
+]
 
 [[package]]
 name = "memchr"
@@ -1169,6 +1176,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
 dependencies = [
  "bitflags",
+]
+
+[[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a1efe12a1469752d0e6ff5ebec0b6ef4924cc5c4c71046b0ec730040535819d"
+dependencies = [
+ "libc",
+ "windows-sys",
 ]
 
 [[package]]
@@ -1607,7 +1635,9 @@ name = "vault-recovery"
 version = "0.0.0"
 dependencies = [
  "age",
+ "vault-core",
  "vault-format",
+ "vault-storage",
 ]
 
 [[package]]

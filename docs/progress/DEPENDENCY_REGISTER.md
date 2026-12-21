@@ -47,6 +47,14 @@ The lock delta against `a105042`'s parent has 125 new registry packages. A revie
 
 The integrated lock SHA-256 at `a105042` is `db1109e1ba2078bee427d89a71692956073bdee933adaf58656084de1aa33b24`. This review covers integrity, licensing, declared metadata, build-time behavior, and known advisories. It is not an audit of the source.
 
+## CLI passphrase input review
+
+| Direct dependency | Version and features | Purpose | Declared MSRV |
+| --- | --- | --- | --- |
+| [rpassword](https://docs.rs/crate/rpassword/7.5.5) | 7.5.5, defaults | Reads a passphrase from the terminal without echo, for `lvault` | 1.85 |
+
+It adds two registry packages, `rpassword` 7.5.5 and `rtoolbox` 0.0.6, both Apache-2.0 by Conrad Kleinespel, with lockfile checksums `1fa2c5d9…0464` and `9a1efe12…819d`. Neither has a build script or procedural macro. Their platform dependencies, `libc` 0.2 on Unix and `windows-sys` 0.61 on Windows, were already in the lockfile. OSV `/v1/querybatch` returned no advisories for either exact version on 2026-12-22. The CLI also takes the existing exact `zeroize` 1.9.2 to clear passphrase buffers.
+
 ## Exact graph review
 
 Before compilation, staged archives were compared to the recorded registry SHA-256 checksums and their normalized Cargo manifests were inspected for declared license, source, and MSRV. The review covered the 29-package base graph plus the one-package AES-KW delta. OSV returned no advisory IDs for the exact queried package versions, including RustSec data exposed through OSV. The three detected build scripts were read as source before build. The integrated lock matches the two reviewed inputs and all 30 staged checksums. Its SHA-256 is `42502e981110cb2e4f9de07a0e7c3305525e15ab9f8fb26def9f25d02ee5df7c`. [RustSec database](https://github.com/RustSec/advisory-db) · [OSV API](https://google.github.io/osv.dev/api/)
