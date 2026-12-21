@@ -2,6 +2,21 @@
 
 Use [GitHub Issues](https://github.com/Web4everyone32/LorexisVault/issues) for ordinary bugs and feature proposals. Describe the behavior and context, and use synthetic data in examples. Follow the [security policy](SECURITY.md) for suspected vulnerabilities.
 
+## Bug report format
+
+Use the [bug report template](.github/ISSUE_TEMPLATE/bug_report.md).
+
+1. **What happened?** Describe the observed behavior and what you expected.
+2. **Steps to reproduce** — Include a minimal example using synthetic data.
+3. **Environment** — Include the commit or version, operating system, and Rust version if relevant.
+
+## Feature request format
+
+Use the [feature request template](.github/ISSUE_TEMPLATE/feature_request.md).
+
+1. **Problem** — Describe the workflow and what you are trying to accomplish.
+2. **Proposed change** — Describe the behavior you would like to see.
+
 ## Local checks
 
 Install stable Rust with Cargo, rustfmt, and Clippy, then run the checks from the repository root.
