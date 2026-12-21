@@ -100,12 +100,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Workspace MSRV for every crate except the SQLite and recovery crates.
-          - rust: 1.88.0
-            packages: --workspace --exclude vault-storage --exclude vault-recovery
-          # rusqlite 0.44.0 (bundled SQLite 3.54+) requires Rust 1.89.
+          # rusqlite 0.44.0 (bundled SQLite 3.54+) requires Rust 1.89; see ADR 0006.
           - rust: 1.89.0
-            packages: -p vault-storage -p vault-recovery
+            packages: --workspace
     defaults:
       run:
         shell: bash

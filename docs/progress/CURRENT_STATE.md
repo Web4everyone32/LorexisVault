@@ -1,6 +1,6 @@
 # Current state
 
-`main` is 22 commits ahead of `origin/main`; the same commits are pushed as `integrate/storage-recovery` for [pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1). Rust 2024 uses stable Rust for development. The MSRV is Rust 1.88.0 for `vault-core`, `vault-crypto`, `vault-format`, and the CLI, and Rust 1.89 for `vault-storage` and `vault-recovery` ([ADR 0006](../decisions/ADR-0006-sqlite-binding.md)). The CLI still supports only help and version.
+`main` is 22 commits ahead of `origin/main`; the same commits are pushed as `integrate/storage-recovery` for [pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1). Rust 2024 uses stable Rust for development. The workspace MSRV is Rust 1.89 ([ADR 0006](../decisions/ADR-0006-sqlite-binding.md)). The CLI still supports only help and version.
 
 ## Implemented
 

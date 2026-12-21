@@ -8,10 +8,10 @@
 
 ## Decision
 
-Use `rusqlite` 0.44.0 with `libsqlite3-sys` 0.41.0 and its bundled SQLite 3.55.0. Enable only the `bundled`, `backup`, and `limits` features. Declare `rust-version = "1.89"` in `vault-storage` and in `vault-recovery`, which depends on it. All other members keep the workspace MSRV of Rust 1.88. CI checks Rust 1.88 for the other members and Rust 1.89 for these two.
+Use `rusqlite` 0.44.0 with `libsqlite3-sys` 0.41.0 and its bundled SQLite 3.55.0. Enable only the `bundled`, `backup`, and `limits` features. Raise the workspace MSRV from Rust 1.88 to Rust 1.89. An interim split, with Rust 1.89 only for `vault-storage` and `vault-recovery`, was replaced on 2026-12-22 because the CLI vault commands depend on storage, so every shipped binary needs Rust 1.89 anyway. The library crates `vault-core`, `vault-crypto`, and `vault-format` still built and passed their tests on Rust 1.88 at that point, but that is not a supported configuration. CI checks the workspace on Rust 1.89.
 
 The bundled build compiles SQLite with `SQLITE_ENABLE_LOAD_EXTENSION`. The storage layer never enables extension loading, enables defensive mode, and disables trusted schema on every connection.
 
 ## Consequences
 
-Building the workspace requires a C compiler. A client that links storage, including the future CLI vault commands, requires Rust 1.89. The 11 SQLite-side packages are recorded in the [dependency register](../progress/DEPENDENCY_REGISTER.md#phase-4-dependency-review).
+Building the workspace requires a C compiler. Every workspace member requires Rust 1.89. The 11 SQLite-side packages are recorded in the [dependency register](../progress/DEPENDENCY_REGISTER.md#phase-4-dependency-review).

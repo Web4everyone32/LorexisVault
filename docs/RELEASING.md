@@ -27,16 +27,13 @@ python crates/vault-format/tests/cose_fixture.py --verify-rust target/tmp/rust-v
 python crates/vault-format/tests/age_fixture.py
 ```
 
-`target/tmp/rust-v1-vault.json` is written by the `vault-core` interoperability tests. A pending step will verify a Rust-written recovery package at `target/tmp/rust-recovery.age` with `age_fixture.py --verify-rust`; until that package is produced it only emits a notice. Linux also checks the SQLite format fixtures with `sqlite_schema.py`.
+`target/tmp/rust-v1-vault.json` is written by the `vault-core` interoperability tests, and `target/tmp/rust-recovery.age` by the `vault-recovery` tests; `age_fixture.py --verify-rust` decrypts the latter independently. Linux also checks the SQLite format fixtures with `sqlite_schema.py` and runs the ignored 1 GiB recovery input test in release.
 
-The minimum supported Rust version is split. Rust 1.88 covers the workspace except `vault-storage` and `vault-recovery`, which require Rust 1.89 because `rusqlite` 0.44.0, needed for the bundled SQLite 3.54 security fix, requires it. CI builds and tests each set on Linux with its own toolchain:
+The minimum supported Rust version is 1.89 for the whole workspace, because `rusqlite` 0.44.0, needed for the bundled SQLite 3.54 security fix, requires it ([ADR 0006](decisions/ADR-0006-sqlite-binding.md)). CI builds and tests it on Linux:
 
 ```sh
-cargo +1.88.0 test --workspace --exclude vault-storage --exclude vault-recovery --locked
-cargo +1.89.0 test -p vault-storage -p vault-recovery --locked
+cargo +1.89.0 test --workspace --locked
 ```
-
-A crate that depends on `vault-storage` or `vault-recovery` inherits the Rust 1.89 requirement and must move to the second set.
 
 ## Hosted rehearsal
 

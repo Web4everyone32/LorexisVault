@@ -14,7 +14,7 @@ Use `age` 0.13.0 with default features disabled, only in `vault-recovery`. `vaul
 
 - Every new archive matched its lockfile SHA-256. Every package offers a license alternative within [the policy](../../deny.toml). OSV returned 125 results for the 125 new exact versions. [Dependency register](../progress/DEPENDENCY_REGISTER.md#phase-4-dependency-review)
 - The only advisory is RUSTSEC-2026-0374, an unmaintained notice for `basic-toml` 0.1.10. It is reached only through the `i18n-embed-fl` and `i18n-embed-impl` procedural macros, which parse age's own localization configuration at compile time. No vault data reaches it. The notice is accepted and recorded for re-review when age updates its localization stack.
-- `cargo +1.88 build -p age --locked --offline` passed. `vault-recovery` itself declares Rust 1.89 because restore orchestration depends on `vault-storage` ([ADR 0006](ADR-0006-sqlite-binding.md)).
+- `cargo +1.88 build -p age --locked --offline` passed. The workspace requires Rust 1.89 for `vault-storage` ([ADR 0006](ADR-0006-sqlite-binding.md)).
 - The cross-implementation check decrypts the synthetic package written by an independent Python implementation of the age specification, and the Python checker decrypts packages written by the Rust library.
 
 ## Consequences

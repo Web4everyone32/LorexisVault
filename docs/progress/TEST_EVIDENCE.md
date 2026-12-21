@@ -100,6 +100,6 @@ Integrated on `main` (pull request 1) on 2026-12-22, Windows 11, stable Rust 1.1
 | `scripts/release-dry-run.ps1 -ExpectedTag v0.0.0 -Offline` under Windows PowerShell 5.1 | PASSED | Run by the CI subagent at `a105042`: `lvault-0.0.0-x86_64-pc-windows-msvc.zip`, SHA-256 `8fcece5ddecf745193f50413ec443cb41984eea6071074ed3e852be019b8f2fa`; `v9.9.9` rejected |
 | `git diff --check` | PASSED | |
 | Hosted CI on Linux, Windows, and macOS | PENDING | [Pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1) |
-| Recovery decryption of a file on a FAT32 or exFAT volume, rollback detection | NOT APPLICABLE | Hard-link fallback and freshness are not implemented |
+| Publishing on FAT32 or exFAT volumes, rollback detection | NOT RUN | Hard-link fallback and freshness checks are not implemented yet |
 
 Storage tests cover persistence of passphrase changes and rotation, compare-and-swap conflicts with two stores and four threads, a held write lock reported as busy, an aborted writer process recovered from its hot journal, schema deviations through both open paths, corrupt files, and absence of a plaintext marker and passphrase in the database and sidecars. Recovery tests cover the Python package, chunk-boundary round trips, wrong passphrases, altered salt, MAC, nonce, and payload, truncation at a chunk boundary, unsupported headers rejected before derivation in under a second, binding of the stream to the preflighted prefix and length, and passphrase validation without normalization.

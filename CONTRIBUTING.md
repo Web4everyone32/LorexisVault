@@ -19,7 +19,7 @@ Use the [feature request template](.github/ISSUE_TEMPLATE/feature_request.md).
 
 ## Local checks
 
-Install Rust through rustup. The repository selects stable Cargo, rustfmt, and Clippy. The workspace supports Rust 1.88.0 and newer. Run the checks from the repository root.
+Install Rust through rustup. The repository selects stable Cargo, rustfmt, and Clippy. The workspace supports Rust 1.89.0 and newer, and building it needs a C compiler for the bundled SQLite. Run the checks from the repository root.
 
 ```sh
 rustup component add rustfmt clippy --toolchain stable
