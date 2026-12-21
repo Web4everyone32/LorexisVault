@@ -81,18 +81,13 @@ jobs:
       - name: Check the age recovery fixture independently
         run: '"$INTEROP_PYTHON" crates/vault-format/tests/age_fixture.py'
 
-      # PLACEHOLDER, to be enabled once age_fixture.py gains --verify-rust and a Rust
-      # test writes target/tmp/rust-recovery.age. Until that file exists the step
-      # only emits a notice. After both land, remove the guard so a missing
-      # package fails the job.
-      - name: Verify the Rust-written recovery package independently (pending)
-        run: |
-          package=target/tmp/rust-recovery.age
-          if [ -f "$package" ]; then
-            "$INTEROP_PYTHON" crates/vault-format/tests/age_fixture.py --verify-rust "$package"
-          else
-            echo "::notice::$package was not produced; Rust recovery interoperability check is not enabled yet"
-          fi
+      # Written by crates/vault-recovery/tests/package.rs during `cargo test`.
+      - name: Verify the Rust-written recovery package independently
+        run: '"$INTEROP_PYTHON" crates/vault-format/tests/age_fixture.py --verify-rust target/tmp/rust-recovery.age'
+
+      - name: Check the 1 GiB recovery input limit
+        if: runner.os == 'Linux'
+        run: cargo +stable test -p vault-recovery --release --locked --test package -- --ignored
 
       - name: Build documentation
         run: cargo +stable doc --workspace --no-deps --locked
@@ -143,3 +138,37 @@ jobs:
         env:
           MSRV: ${{ matrix.rust }}
           PACKAGES: ${{ matrix.packages }}
+
+  supply-chain:
+    name: Dependency advisories and policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the workflow commit
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Install pinned audit tools from crates.io
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable install --locked cargo-audit --version 0.23.0
+          cargo +stable install --locked cargo-deny --version "$CARGO_DENY_VERSION"
+        env:
+          CARGO_DENY_VERSION: 0.22.3
+
+      - name: Check RustSec advisories
+        run: cargo +stable audit --deny warnings --ignore RUSTSEC-2026-0374
+
+      - name: Check licenses, sources, and bans
+        run: cargo +stable deny --locked check

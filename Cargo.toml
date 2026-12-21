@@ -19,3 +19,27 @@ publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Recovery tests run scrypt at the production work factor 18. Optimizing these
+# dependencies in debug builds keeps one derivation under a second without
+# changing any parameter.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+[profile.dev.package.cipher]
+opt-level = 3
+[profile.dev.package.universal-hash]
+opt-level = 3
