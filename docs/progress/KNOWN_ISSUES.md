@@ -2,15 +2,17 @@
 
 | Area | Status | Resolution evidence |
 | --- | --- | --- |
-| Durable vault storage | Open | The COSE codec and in-memory lifecycle are verified. SQLite I/O, durable atomic commit, interrupted writes, and the rotation interruption policy remain. [Vault format](../security/VAULT_FORMAT.md) |
-| Recovery decryption | Blocked | Awaits the age implementation decision. The synthetic package has been checked only by its own Python generator. [Recovery model](../security/RECOVERY_MODEL.md) |
+| Durable vault storage | Resolved locally | [`vault-storage`](../../crates/vault-storage/src/lib.rs) with 21 tests on Windows; hosted Linux and macOS runs pending in [pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1). |
+| Recovery decryption | Resolved locally | [`vault-recovery`](../../crates/vault-recovery/src/package.rs) interoperates in both directions with the independent Python implementation. Export and restore orchestration remain. |
 | Whole-snapshot replay | Accepted limitation | A complete older v1 snapshot still unlocks, as tested. Detection needs an independent trusted freshness reference. |
-| Release rehearsal tooling | Environment | PowerShell 7 was unavailable in this session, so the Windows packaging rehearsal was not repeated. |
-| Hybrid key establishment | Open | Reviewed protocol and maintained interoperable implementation for the intended algorithm pairing and each intended use. [Cryptography design](../security/CRYPTOGRAPHY.md) |
-| Cargo advisory and policy tooling | Blocked | The exact library dependency graph received a static archive, license, MSRV, and OSV review. Approve eligible coverage separately for automated Cargo extensions. [Dependency register](DEPENDENCY_REGISTER.md) |
-| Dependabot | Blocked | Obtain a decision on hosted service coverage and authorization for the configuration that activates updates. [Dormant configuration](../examples/dependabot.yml) |
-| Private vulnerability reports | Blocked | The published policy exists. GitHub's private vulnerability reporting endpoint returned `enabled: false`. Enabling it is a remote setting change that requires explicit authorization. [Security policy](../../SECURITY.md) |
+| Release rehearsal tooling | Resolved | The dry run supports Windows PowerShell 5.1 and PowerShell 7 and passed locally under 5.1. |
+| Hybrid key establishment | Decided, not implemented | [ADR 0004](../decisions/ADR-0004-post-quantum-protocols.md) selects published protocols per use. Evidence rows in the ADR remain open. |
+| Cargo advisory and policy tooling | Resolved | cargo-audit and cargo-deny run locally and in CI. [Dependency register](DEPENDENCY_REGISTER.md) |
+| Dependabot | Resolved | [Configuration](../../.github/dependabot.yml) |
+| Private vulnerability reports | Resolved | Enabled on 2026-12-22. [Security policy](../../SECURITY.md) |
 | Hosted release dry run | Pending | Run the local-only release workflow on GitHub runners using an authorized branch push and dispatch. Verify checks and artifact contents on each platform. [Release guide](../RELEASING.md) |
 | External security review | Pending | Record an independent review and resulting remediation before claiming the stable release gate. |
+| Hard-link publishing | Open | `create` and `backup_to` publish by hard link and fail on file systems without links, such as FAT32, exFAT, and some network shares. |
+| Plaintext copy buffers in recovery | Accepted for now | Streaming buffers are freed, not explicitly zeroized. Records inside the snapshot stay COSE-encrypted. |
 
-See [pending authorization](AUTHORIZATION.md) for the remote action and extension coverage decisions.
+See [authorization](AUTHORIZATION.md) for the standing maintainer decision.

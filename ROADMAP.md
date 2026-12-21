@@ -115,7 +115,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Audit dependencies
 - [x] Set up test fixtures
 - [x] Write contribution guidelines
-- [ ] Publish a private vulnerability reporting process
+- [x] Publish a private vulnerability reporting process
 - [x] Adopt semantic versioning
 - [x] Generate documentation
 
@@ -151,9 +151,9 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Generate random vault keys
 - [ ] Generate per-entry keys
 - [ ] Manage device-specific keys
-- [ ] Rotate keys
+- [x] Rotate keys
 - [ ] Revoke keys
-- [ ] Change the master passphrase
+- [x] Change the master passphrase
 - [ ] Manage recovery keys
 - [ ] Integrate hardware-backed key storage
 - [ ] Document and test key disposal
@@ -162,15 +162,15 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 5 — Encrypted storage engine
 
-- [ ] Encrypt SQLite records
+- [x] Encrypt SQLite records
 - [ ] Encrypt sensitive metadata
-- [ ] Create a vault
-- [ ] Open and lock vaults
-- [ ] Manage transactions
-- [ ] Implement atomic writes
-- [ ] Detect corruption
+- [x] Create a vault
+- [x] Open and lock vaults
+- [x] Manage transactions
+- [x] Implement atomic writes
+- [x] Detect corruption
 - [ ] Migrate schemas
-- [ ] Recover from interrupted writes
+- [x] Recover from interrupted writes
 - [ ] Isolate multiple vaults
 
 ### Phase 6 — Password management

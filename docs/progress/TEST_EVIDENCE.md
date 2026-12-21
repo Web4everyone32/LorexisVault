@@ -80,3 +80,26 @@ A separate read-only reviewer examined the codec, recovery preflight, lifecycle,
 | Informational: a tampered manifest costs one AES-GCM pass more than a wrong passphrase | Accepted. Only observable by a holder of the correct passphrase. |
 
 After these fixes, formatting, strict Clippy on stable and Rust 1.88, documentation, `git diff --check`, all 73 tests on both toolchains, and both COSE Python checks passed again.
+
+## Storage and recovery milestone
+
+Integrated on `main` (pull request 1) on 2026-12-22, Windows 11, stable Rust 1.100.1, with the process-local Cargo home `target/phase4-review/registry` and `--offline`.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| `cargo +stable fmt --all -- --check` | PASSED | Workspace |
+| `cargo +stable clippy --workspace --all-targets --locked --offline -- -D warnings` | PASSED | Workspace |
+| `cargo +stable test --workspace --locked --offline` | PASSED | 111 passed, 1 ignored (the 1 GiB recovery input test, run in release), 0 failed; 1 m 34 s |
+| `cargo +stable test -p vault-recovery --release --test package -- --ignored` | PASSED | Run by the recovery implementer on Windows; 1 GiB input refused in 1.74 s |
+| `cargo +1.88 test --workspace --exclude vault-storage --exclude vault-recovery --locked --offline` | PASSED | 74 passed |
+| `cargo +1.89 test -p vault-storage -p vault-recovery --locked --offline` | PASSED | 37 passed |
+| `RUSTDOCFLAGS="-D warnings" cargo +stable doc --workspace --no-deps --locked --offline` | PASSED | Workspace |
+| `cose_fixture.py`, `cose_fixture.py --verify-rust`, `age_fixture.py`, `age_fixture.py --verify-rust target/tmp/rust-recovery.age`, `sqlite_schema.py` | PASSED | Python 3.11.9 with cryptography 49.0.0 |
+| `cargo audit` (0.23.0) | PASSED | 177 lock entries; only RUSTSEC-2026-0374, accepted in ADR 0005 |
+| `cargo deny --locked check` (0.22.3) | PASSED | advisories, bans, licenses, sources ok |
+| `scripts/release-dry-run.ps1 -ExpectedTag v0.0.0 -Offline` under Windows PowerShell 5.1 | PASSED | Run by the CI subagent at `a105042`: `lvault-0.0.0-x86_64-pc-windows-msvc.zip`, SHA-256 `8fcece5ddecf745193f50413ec443cb41984eea6071074ed3e852be019b8f2fa`; `v9.9.9` rejected |
+| `git diff --check` | PASSED | |
+| Hosted CI on Linux, Windows, and macOS | PENDING | [Pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1) |
+| Recovery decryption of a file on a FAT32 or exFAT volume, rollback detection | NOT APPLICABLE | Hard-link fallback and freshness are not implemented |
+
+Storage tests cover persistence of passphrase changes and rotation, compare-and-swap conflicts with two stores and four threads, a held write lock reported as busy, an aborted writer process recovered from its hot journal, schema deviations through both open paths, corrupt files, and absence of a plaintext marker and passphrase in the database and sidecars. Recovery tests cover the Python package, chunk-boundary round trips, wrong passphrases, altered salt, MAC, nonce, and payload, truncation at a chunk boundary, unsupported headers rejected before derivation in under a second, binding of the stream to the preflighted prefix and length, and passphrase validation without normalization.

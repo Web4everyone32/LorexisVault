@@ -1,6 +1,6 @@
 # Vault file format v1
 
-The v1 vault is a SQLite 3 database containing encrypted objects. Its SQLite layout and its cryptographic profile are specified here. The Rust code preflights standalone snapshot headers. [`vault-format`](../../crates/vault-format/src/v1.rs) encodes and strictly decodes the COSE objects, contexts, and manifest using `coset`. [`vault-core`](../../crates/vault-core/src/vault.rs) authenticates and transitions complete row sets in memory. SQLite reading and writing, durable atomic commit, and migration belong to the storage layer and are not implemented.
+The v1 vault is a SQLite 3 database containing encrypted objects. Its SQLite layout and its cryptographic profile are specified here. The Rust code preflights standalone snapshot headers. [`vault-format`](../../crates/vault-format/src/v1.rs) encodes and strictly decodes the COSE objects, contexts, and manifest using `coset`. [`vault-core`](../../crates/vault-core/src/vault.rs) authenticates and transitions complete row sets in memory. [`vault-storage`](../../crates/vault-storage/src/lib.rs) reads and writes the rows, verifies the exact schema and `user_version`, and commits staged snapshots atomically with compare-and-swap. Migration to a later version is not implemented; other versions are rejected.
 
 ## Container and limits
 
