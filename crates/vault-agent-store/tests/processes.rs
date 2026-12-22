@@ -8,10 +8,12 @@ use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use common::*;
 use vault_agent_auth::{Capability, Decision, Limits, ReasonCode, Request};
-use vault_agent_store::{AgentStore, CallError, StoreError, request_disable};
+use vault_agent_store::{AgentStore, CallError, StoreError, request_disable, system_clock};
+use vault_storage::StorageError;
 
 const ROLE: &str = "LVAULT_AGENT_STORE_ROLE";
 const STATE: &str = "LVAULT_AGENT_STORE_STATE";
@@ -29,6 +31,10 @@ fn child_process() {
         let store = server(path, Box::new(|| std::process::abort()));
         let _ = store.decide(&status());
         unreachable!("the clock aborts");
+    }
+    if role == "flood" {
+        flood(&server(path, system_clock()));
+        return;
     }
     let store = server(path, fixed(1));
     say("ready");
@@ -59,6 +65,30 @@ fn child_process() {
         }
         other => panic!("unknown role {other}"),
     }
+}
+
+/// Decides without pause, ignoring a busy lock, until agents are disabled. The
+/// clock moves, so every decision writes, denied ones included.
+fn flood(store: &AgentStore) {
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut decided = 0;
+    while Instant::now() < end {
+        match store.decide(&status()) {
+            Ok(outcome) => match outcome.decision.deny_reason() {
+                Some(ReasonCode::KillSwitchEngaged) => return say("stopped"),
+                Some(ReasonCode::RateLimit) => {
+                    decided += 1;
+                    if decided == 5 {
+                        say("flooding");
+                    }
+                }
+                other => assert_eq!(other, Some(ReasonCode::NoGrant)),
+            },
+            Err(StoreError::Storage(StorageError::Busy)) => {}
+            Err(error) => panic!("{error}"),
+        }
+    }
+    say("never stopped");
 }
 
 fn say(line: &str) {
@@ -168,6 +198,14 @@ fn roomy() -> Limits {
     }
 }
 
+/// Room for any number of calls at once, but few per window.
+fn roomy_rate(max_calls_per_window: u32) -> Limits {
+    Limits {
+        max_calls_per_window,
+        ..roomy()
+    }
+}
+
 #[test]
 fn a_use_limit_holds_across_processes() {
     let dir = TestDir::new("race-uses");
@@ -191,11 +229,7 @@ fn a_use_limit_holds_across_processes() {
 fn a_rate_limit_holds_across_processes() {
     let dir = TestDir::new("race-rate");
     let path = dir.state();
-    let limits = Limits {
-        max_calls_per_window: 11,
-        ..roomy()
-    };
-    let admin = admin(&path, limits, fixed(0));
+    let admin = admin(&path, roomy_rate(11), fixed(0));
     grant(&admin, Capability::VaultStatus, hour());
     let reports = race_all("use", &path);
     assert_eq!(count(&reports, "allow"), 11);
@@ -295,6 +329,25 @@ fn changes_in_one_process_stop_calls_in_another() {
         }),
         ReasonCode::IdentityRevoked.audit_code()
     );
+}
+
+#[test]
+fn agents_that_flood_the_lock_can_still_be_disabled() {
+    let dir = TestDir::new("flood");
+    let path = dir.state();
+    drop(admin(&path, roomy_rate(5), fixed(0)));
+    let mut processes: Vec<Process> = (0..PROCESSES)
+        .map(|_| Process::start("flood", &path))
+        .collect();
+    for process in &mut processes {
+        assert_eq!(process.hear(), "flooding");
+    }
+    let start = Instant::now();
+    request_disable(&path).unwrap();
+    println!("disabled after {:?}", start.elapsed());
+    for process in processes {
+        assert_eq!(process.finish(), (true, vec!["stopped".to_owned()]));
+    }
 }
 
 #[test]

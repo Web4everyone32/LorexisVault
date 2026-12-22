@@ -607,15 +607,21 @@ impl Policy {
         now: Timestamp,
     ) -> Result<(), ReasonCode> {
         let now = self.observe(now);
-        let record = self
-            .calls
-            .get(&call.seq)
-            .filter(|record| {
-                call.instance == self.instance
-                    && record.instance == call.instance
-                    && record.agent == agent
-            })
-            .ok_or(ReasonCode::CallUnknown)?;
+        if call.instance != self.instance {
+            return Err(ReasonCode::CallUnknown);
+        }
+        let Some(record) = self.calls.get(&call.seq) else {
+            // Finishing a call consumes its only token, so an issued call that
+            // is gone was removed because its lease ended.
+            return Err(if call.seq < self.next_call {
+                ReasonCode::CallExpired
+            } else {
+                ReasonCode::CallUnknown
+            });
+        };
+        if record.instance != call.instance || record.agent != agent {
+            return Err(ReasonCode::CallUnknown);
+        }
         if self.kill_switch {
             return Err(ReasonCode::KillSwitchEngaged);
         }

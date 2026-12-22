@@ -103,20 +103,21 @@ fn create_never_replaces_and_nothing_is_created_implicitly() {
 }
 
 #[test]
-fn a_held_lock_blocks_every_operation() {
+fn a_held_lock_blocks_updates_and_delays_a_disable_request() {
     let dir = TestDir::new("agent-busy");
     let file = created(&dir);
     let holder = Connection::open(file.path()).unwrap();
     holder.execute_batch("BEGIN IMMEDIATE").unwrap();
-    // Both wait out the busy timeout, so wait at the same time.
+    // A disable request outlasts the busy timeout that ends other operations.
     let disable = {
         let file = file.clone();
         std::thread::spawn(move || file.request_disable())
     };
     assert_eq!(read(&file), Err(StorageError::Busy));
-    assert_eq!(disable.join().unwrap(), Err(StorageError::Busy));
+    assert!(!disable.is_finished());
     holder.execute_batch("ROLLBACK").unwrap();
-    assert_eq!(read(&file), Ok(row()));
+    assert_eq!(disable.join().unwrap(), Ok(()));
+    assert!(read(&file).unwrap().disable_requested);
 }
 
 #[test]

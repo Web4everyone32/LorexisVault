@@ -184,7 +184,7 @@ fn a_clock_that_jumps_ahead_and_returns_stays_closed_until_reset() {
     // The excursion ended the call's lease, so the reset cannot revive it.
     assert_eq!(
         p.gate(agent(1)).revalidate(&call, at(3)),
-        Err(ReasonCode::CallUnknown)
+        Err(ReasonCode::CallExpired)
     );
     finish(&mut p, 1, call);
     assert_eq!(check(&mut p, 1, &status(), at(4)), Allow(g));
@@ -221,7 +221,11 @@ fn a_lease_ends_exactly_at_the_call_timeout() {
     assert_eq!(p.in_flight(&agent(1)), 0);
     // The freed slot goes to a new call; the old one can never continue.
     let next = start(&mut p, 1, &status(), at(10_001));
-    assert!(p.gate(agent(1)).revalidate(&call, at(10_001)).is_err());
+    assert_eq!(
+        p.gate(agent(1)).revalidate(&call, at(10_001)),
+        Err(ReasonCode::CallExpired),
+        "also after the record is gone"
+    );
     // Finishing the old call does not release the new call's slot.
     finish(&mut p, 1, call);
     assert_eq!(p.in_flight(&agent(1)), 1);

@@ -206,6 +206,30 @@ fn disabling_needs_no_key_and_interrupts_calls() {
 }
 
 #[test]
+fn a_call_past_its_lease_reports_a_timeout() {
+    let dir = TestDir::new("lease");
+    let path = dir.state();
+    let hand = Hand::new(0);
+    let admin = admin(&path, Limits::default(), hand.clock());
+    grant(&admin, Capability::VaultStatus, hour());
+    let server = server(&path, hand.clock());
+    let call = server
+        .decide(&status())
+        .unwrap()
+        .decision
+        .into_call()
+        .unwrap();
+    hand.set(9_999);
+    assert_eq!(server.revalidate(&call), Ok(()));
+    hand.set(10_000);
+    let expired = CallError::Denied(ReasonCode::CallExpired);
+    assert_eq!(server.revalidate(&call), Err(expired));
+    assert_eq!(server.revalidate(&call), Err(expired));
+    assert_eq!(expired.to_string(), "limit_exceeded");
+    server.finish_call(call).unwrap();
+}
+
+#[test]
 fn a_disable_request_survives_a_refused_change() {
     let dir = TestDir::new("disable-refused");
     let path = dir.state();

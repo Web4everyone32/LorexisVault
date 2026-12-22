@@ -46,7 +46,7 @@
 //!
 //! # Persistence
 //!
-//! Serialization is not implemented. [`Policy::export_state`] and
+//! This crate does not serialize or store anything. [`Policy::export_state`] and
 //! [`Policy::restore`] convert to and from [`PolicyState`], plain owned data
 //! that a persistence layer such as `vault-agent-store` can store. All collections are ordered
 //! (`BTreeMap`, `BTreeSet`), so iteration is deterministic.

@@ -5,20 +5,25 @@
 //! authenticates the state. See ADR 0010.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use vault_format::FormatError;
 use vault_format::v1::{AgentStateId, VaultId};
 
 use crate::{
-    PAGE_SIZE, StorageError, TempFile, canonical_schema, close, fixed, open_connection,
-    refuse_existing, refuse_wal_sidecars, schema_entries,
+    PAGE_SIZE, SchemaEntry, StorageError, TempFile, canonical_schema, close, fixed,
+    open_connection, refuse_existing, refuse_wal_sidecars, schema_entries,
 };
 
 const SCHEMA: &str = include_str!("../schema/agent_state.sql");
 /// ASCII `LVAS`.
 const APPLICATION_ID: i64 = 0x4c56_4153;
 const USER_VERSION: i64 = 1;
+
+/// How many busy timeouts a disable request waits through. SQLite's lock is
+/// not fair, and the agents to be stopped may be the ones holding it.
+const DISABLE_ATTEMPTS: u32 = 6;
 
 /// Largest sealed state object.
 pub const MAX_AGENT_STATE_BYTES: usize = 1024 * 1024;
@@ -142,12 +147,23 @@ impl AgentStateFile {
 
     /// Records the user's request to disable agents. It needs no key and works
     /// whatever the sealed state holds. The next authenticated update applies
-    /// it.
+    /// it. It waits up to 30 seconds for the lock, longer than any other
+    /// operation, so that busy agents cannot easily keep it out.
     ///
     /// # Errors
     ///
     /// Returns the storage errors of [`Self::update`].
     pub fn request_disable(&self) -> Result<(), StorageError> {
+        let mut attempt = 1;
+        loop {
+            match self.try_request_disable() {
+                Err(StorageError::Busy) if attempt < DISABLE_ATTEMPTS => attempt += 1,
+                result => return result,
+            }
+        }
+    }
+
+    fn try_request_disable(&self) -> Result<(), StorageError> {
         let mut conn = self.connect()?;
         let tx = begin(&mut conn)?;
         let changed = tx.execute(
@@ -180,9 +196,20 @@ fn script() -> String {
     SCHEMA.replace("\r\n", "\n")
 }
 
+/// The exact schema, computed once so that no transaction waits for it.
+fn expected_schema() -> Result<&'static [SchemaEntry], StorageError> {
+    static EXPECTED: OnceLock<Vec<SchemaEntry>> = OnceLock::new();
+    if let Some(entries) = EXPECTED.get() {
+        return Ok(entries);
+    }
+    let entries = canonical_schema(&script())?;
+    Ok(EXPECTED.get_or_init(|| entries))
+}
+
 /// Takes the write lock, which also recovers a hot journal, then checks the
 /// file identity, version, and exact schema under it.
 fn begin(conn: &mut Connection) -> Result<Transaction<'_>, StorageError> {
+    let expected = expected_schema()?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let pragma = |name: &str| -> Result<i64, StorageError> {
         Ok(tx.pragma_query_value(None, name, |row| row.get(0))?)
@@ -196,7 +223,7 @@ fn begin(conn: &mut Connection) -> Result<Transaction<'_>, StorageError> {
     let mode: String = tx.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
     if pragma("page_size")? != PAGE_SIZE
         || !mode.eq_ignore_ascii_case("delete")
-        || schema_entries(&tx)? != canonical_schema(&script())?
+        || schema_entries(&tx)? != expected
     {
         return Err(StorageError::InvalidSchema);
     }

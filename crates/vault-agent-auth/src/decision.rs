@@ -223,8 +223,8 @@ reason_codes! {
     /// An approval exists for this digest but for a different operation or
     /// description.
     ApprovalMismatch => "approval_mismatch", "denied";
-    /// A call token is unknown to this policy instance, or its call was already
-    /// finished or removed after its lease ended.
+    /// A call token belongs to another policy instance or identity, or was
+    /// never issued from this state.
     CallUnknown => "call_unknown", "denied";
     /// The kill switch was set after the call began.
     CallInterrupted => "call_interrupted", "denied";
