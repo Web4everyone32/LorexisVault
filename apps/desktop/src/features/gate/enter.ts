@@ -1,0 +1,32 @@
+import { api, type SessionView, toAppError } from "@/lib/contract";
+import { useSession } from "@/state/session";
+
+/**
+ * Run a command that changes the session and store its answer. If Rust locked
+ * while the command ran, its answer may describe a session that has already
+ * ended, so ask again instead of trusting it. Returns the session that is now
+ * current, or null if the user cancelled.
+ */
+export async function enter(work: () => Promise<SessionView | null>): Promise<SessionView | null> {
+  const before = useSession.getState().session;
+  try {
+    const view = await work();
+    if (!view) return null;
+    if (useSession.getState().session === before) {
+      useSession.getState().setSession(view);
+      return view;
+    }
+  } catch (error) {
+    if (toAppError(error).code !== "locked") throw error;
+    await refresh();
+    throw error;
+  }
+  return refresh();
+}
+
+/** Take the session from Rust, keeping the reason for the last lock. */
+async function refresh(): Promise<SessionView> {
+  const session = await api.session();
+  useSession.setState({ session });
+  return session;
+}
