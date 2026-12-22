@@ -23,6 +23,16 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// Report a skipped check on the real standard error, which the test
+/// harness does not capture, so a skip is visible in normal test output and
+/// is never mistaken for a pass.
+macro_rules! not_run {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 const PASSPHRASE: &str = "synthetic-tty-passphrase-93";
 const WRONG: &str = "synthetic-tty-wrong-passphrase";
 const ENTRY_PASSWORD: &str = "synthetic-tty-entry-password";
@@ -206,7 +216,7 @@ fn assert_not_echoed(text: &str, secret: &str) {
 #[test]
 fn hidden_prompts_work_through_a_terminal_without_echo() {
     if let Some(reason) = not_run_reason() {
-        eprintln!("NOT RUN: {reason}");
+        not_run!("NOT RUN: {reason}");
         return;
     }
     let dir = sandbox("prompts");
@@ -269,7 +279,7 @@ fn hidden_prompts_work_through_a_terminal_without_echo() {
 #[test]
 fn terminal_confirmation_mismatch_and_refusal() {
     if let Some(reason) = not_run_reason() {
-        eprintln!("NOT RUN: {reason}");
+        not_run!("NOT RUN: {reason}");
         return;
     }
     let dir = sandbox("confirm");

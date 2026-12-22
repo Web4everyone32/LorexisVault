@@ -8,6 +8,16 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+/// Report a skipped check on the real standard error, which the test
+/// harness does not capture, so a skip is visible in normal test output and
+/// is never mistaken for a pass.
+macro_rules! not_run {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 const COMMANDS: [&str; 21] = [
     "init",
     "unlock",
@@ -76,7 +86,7 @@ fn check(program: &str, args: &[&std::ffi::OsStr]) -> Option<Output> {
 fn expect_parses(shell: &str, program: &str, flag: &str, extension: &str) {
     let path = script_file(shell, extension);
     match check(program, &[flag.as_ref(), path.as_os_str()]) {
-        None => eprintln!("NOT RUN: {program} is not installed; {shell} syntax unchecked"),
+        None => not_run!("NOT RUN: {program} is not installed; {shell} syntax unchecked"),
         Some(output) => assert!(
             output.status.success(),
             "{program} {flag} failed: {}",
@@ -184,7 +194,7 @@ fn powershell_script_parses_and_completes() {
     {
         Ok(output) => output,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("NOT RUN: {program} is not installed; PowerShell script unchecked");
+            not_run!("NOT RUN: {program} is not installed; PowerShell script unchecked");
             return;
         }
         Err(error) => panic!("run {program}: {error}"),
