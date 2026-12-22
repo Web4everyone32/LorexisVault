@@ -46,6 +46,12 @@ jobs:
       - name: Set up stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 
+      - name: Install the webview libraries for the desktop application
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+
       - name: Check formatting
         run: cargo +stable fmt --all -- --check
 
@@ -130,8 +136,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # rusqlite 0.44.0 (bundled SQLite 3.54+) requires Rust 1.89; see ADR 0006.
-          - rust: 1.89.0
+          # Tauri 2.13 requires Rust 1.92; see ADR 0011.
+          - rust: 1.92.0
             packages: --workspace
     defaults:
       run:
@@ -153,6 +159,12 @@ jobs:
         run: rustup toolchain install "$MSRV" --profile minimal
         env:
           MSRV: ${{ matrix.rust }}
+
+      - name: Install the webview libraries for the desktop application
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
 
       - name: Build with the minimum supported Rust
         run: cargo "+$MSRV" build $PACKAGES --locked
@@ -199,3 +211,63 @@ jobs:
 
       - name: Check licenses, sources, and bans
         run: cargo +stable deny --locked check
+
+  desktop:
+    name: Desktop interface and bundle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            bundles: deb,rpm,appimage
+          - os: windows-latest
+            bundles: nsis,msi
+          - os: macos-latest
+            bundles: app,dmg
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the workflow commit
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up stable Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install the webview libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev rpm
+
+      - name: Install the locked interface dependencies
+        working-directory: apps/desktop
+        run: |
+          node --version
+          npm ci
+          npm audit --audit-level=low
+
+      - name: Check, test and build the interface
+        working-directory: apps/desktop
+        run: |
+          npm run check
+          npm test
+          npm run build
+
+      - name: Build the application packages
+        working-directory: apps/desktop
+        run: npm run tauri -- build --bundles ${{ matrix.bundles }} -- --locked
+
+      - name: List the packages
+        run: find target/release/bundle -maxdepth 2 -type f -exec ls -l {} +

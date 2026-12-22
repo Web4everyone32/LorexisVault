@@ -1,5 +1,7 @@
 # ADR 0006 — SQLite binding and storage MSRV
 
+> The workspace minimum has since moved to Rust 1.92; see [ADR 0011](ADR-0011-desktop-application.md).
+
 **Status** Accepted. Implementation is in progress in `crates/vault-storage`.
 
 ## Context

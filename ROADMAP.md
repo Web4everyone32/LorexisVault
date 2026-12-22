@@ -1,6 +1,8 @@
 # LorexisVault — Master development roadmap
 
-An open-source, offline-first password and secrets manager built in Rust for individuals, developers, organizations and AI agents.
+An open-source, offline-first desktop password and secrets manager built on a Rust core for individuals, developers, organizations and AI agents.
+
+**Desktop first.** The primary deliverable is an installable application for Windows, macOS and Linux. The `lvault` CLI is the developer interface. MCP, Code Mode and MCP Harbor are optional integrations. Desktop work runs in parallel with remaining backend work ([ADR 0011](docs/decisions/ADR-0011-desktop-application.md)).
 
 **Repository** `lorexis-vault` · **CLI** `lvault` · **Proposed license** Apache 2.0
 
@@ -28,7 +30,7 @@ Each milestone can ship independently once its checks pass. Mark experimental bu
 | First target | Distribution channel | Planned downloads or packages |
 |---|---|---|
 | v0.0.2 | GitHub Releases | Standalone `lvault` CLI archives for Windows, macOS and Linux |
-| v0.1.0 | GitHub Releases | Windows MSI, macOS DMG, Linux AppImage and DEB |
+| v0.1.0 | GitHub Releases | Windows EXE and MSI, macOS DMG, Linux AppImage, DEB and RPM. Experimental pre-releases may ship earlier |
 | v0.1.0 | Browser stores | Browser extension builds with links from the release notes |
 | v0.3.0 | GitHub Packages via GHCR | Self-hosted sync server image with version tag and immutable digest |
 | v0.3.0 | Mobile distribution | Android and iOS builds through their respective testing channels |
@@ -53,7 +55,7 @@ Distribution references · [GitHub Releases](https://docs.github.com/en/reposito
 | Area | Choice |
 |---|---|
 | Core and CLI | Rust, Clap |
-| Desktop | Tauri 2, React, TypeScript, Tailwind CSS |
+| Desktop | Tauri 2, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide, Zustand |
 | Storage | SQLite with encrypted records |
 | Mobile | Kotlin and Swift with shared Rust core |
 | Backend | Axum, Tokio |

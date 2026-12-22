@@ -29,10 +29,10 @@ python crates/vault-format/tests/age_fixture.py
 
 `target/tmp/rust-v1-vault.json` is written by the `vault-core` interoperability tests, and `target/tmp/rust-recovery.age` by the `vault-recovery` tests; `age_fixture.py --verify-rust` decrypts the latter independently. Linux also checks the SQLite format fixtures with `sqlite_schema.py` and runs the ignored 1 GiB recovery input test in release.
 
-The minimum supported Rust version is 1.89 for the whole workspace, because `rusqlite` 0.44.0, needed for the bundled SQLite 3.54 security fix, requires it ([ADR 0006](decisions/ADR-0006-sqlite-binding.md)). CI builds and tests it on Linux:
+The minimum supported Rust version is 1.92 for the whole workspace, because Tauri 2.13 requires it ([ADR 0011](decisions/ADR-0011-desktop-application.md)). CI builds and tests it on Linux:
 
 ```sh
-cargo +1.89.0 test --workspace --locked
+cargo +1.92.0 test --workspace --locked
 ```
 
 ## Hosted rehearsal

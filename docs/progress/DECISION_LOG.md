@@ -17,3 +17,4 @@
 | Use `rusqlite` 0.44.0 with bundled SQLite 3.55.0 and Rust 1.89 for storage and recovery | [ADR 0006](../decisions/ADR-0006-sqlite-binding.md) |
 | Raise the workspace MSRV to Rust 1.89, replacing the interim 1.88/1.89 split, because the CLI depends on storage | [ADR 0006](../decisions/ADR-0006-sqlite-binding.md) |
 | Keep agent authorization state in its own sealed SQLite file, one locked transaction per operation, under a subkey of the vault key | [ADR 0010](../decisions/ADR-0010-agent-state-store.md) |
+| Make LorexisVault desktop first on Tauri 2 and React, keep the CLI as the developer interface, and raise the minimum to Rust 1.92 | [ADR 0011](../decisions/ADR-0011-desktop-application.md) |
