@@ -211,7 +211,8 @@ export function answerDialog(title, path) {
           path,
         ],
       ];
-  const { status, stderr } = spawnSync(command, args, { encoding: "utf8", timeout: 60_000 });
+  const { status, stdout, stderr } = spawnSync(command, args, { encoding: "utf8", timeout: 60_000 });
+  if (process.env.LOREXIS_E2E_VERBOSE) console.log(stdout);
   if (status !== 0) throw new Error(`the dialog "${title}" was not answered: ${status} ${stderr}`);
 }
 

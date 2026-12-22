@@ -32,31 +32,46 @@ public static class Dialog {
         }, IntPtr.Zero);
         return found;
     }
-    public static bool Fill(IntPtr box, string text) {
+    public static string Read(IntPtr box) {
         IntPtr result;
-        SendMessageTimeout(box, 0x000C, IntPtr.Zero, text, 2, 5000, out result);
         var now = new StringBuilder(1024);
         SendMessageTimeout(box, 0x000D, new IntPtr(now.Capacity), now, 2, 5000, out result);
-        return now.ToString() == text;
+        return now.ToString();
     }
+    public static void Fill(IntPtr box, string text) {
+        IntPtr result;
+        SendMessageTimeout(box, 0x000C, IntPtr.Zero, text, 2, 5000, out result);
+        // EN_CHANGE, as typing would send it.
+        PostMessage(GetParent(box), 0x0111, new IntPtr((0x0300 << 16) | GetDlgCtrlID(box)), box);
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
 }
 '@
-$end = (Get-Date).AddSeconds(40)
+$clock = [Diagnostics.Stopwatch]::StartNew()
 $answered = $false
-while ((Get-Date) -lt $end) {
+$steady = 0
+while ($clock.Elapsed.TotalSeconds -lt 45) {
     $dialog = [Dialog]::FindWindow('#32770', $Title)
     if ($dialog -eq [IntPtr]::Zero) {
         if ($answered) { exit 0 }
     } elseif ([Dialog]::IsWindowVisible($dialog)) {
         $box = [Dialog]::NameBox($dialog)
-        # Let the dialog finish its own start, which also sets the name.
-        Start-Sleep -Milliseconds 700
-        if ($box -ne [IntPtr]::Zero -and [Dialog]::Fill($box, $Path)) {
-            # WM_COMMAND with IDOK.
-            $answered = [Dialog]::PostMessage($dialog, 0x0111, [IntPtr]1, [IntPtr]::Zero)
+        if ($box -ne [IntPtr]::Zero) {
+            # On its first use the dialog can put its own name back late, so
+            # answer only after the path has stayed for two seconds.
+            $now = [Dialog]::Read($box)
+            Write-Output "$($clock.ElapsedMilliseconds) ms: '$now'"
+            if ($now -cne $Path) {
+                $steady = 0
+                [Dialog]::Fill($box, $Path)
+            } elseif (++$steady -ge 5) {
+                # WM_COMMAND with IDOK.
+                $answered = [Dialog]::PostMessage($dialog, 0x0111, [IntPtr]1, [IntPtr]::Zero)
+                $steady = 0
+            }
         }
     }
-    Start-Sleep -Milliseconds 300
+    Start-Sleep -Milliseconds 400
 }
-Write-Error "not answered (seen: $answered)"
+Write-Error "not answered (pressed: $answered)"
 exit 4
