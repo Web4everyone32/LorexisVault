@@ -105,6 +105,11 @@ jobs:
       - name: Decrypt the Rust-written package with the reference age binary
         if: runner.os != 'Windows'
         run: |
+          # The macOS runner image has no Go.
+          if ! command -v go >/dev/null; then
+            brew install --quiet go
+          fi
+          go version
           go install filippo.io/age/cmd/age@v1.2.1
           "$INTEROP_PYTHON" crates/vault-format/tests/age_binary_interop.py --age "$(go env GOPATH)/bin/age" target/tmp/rust-recovery.age
 
