@@ -1,6 +1,6 @@
 # Master progress
 
-The [roadmap](../../ROADMAP.md) has 337 checklist items, including the eight release workflow steps. Fifty-nine are complete and 278 remain. The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. The previous update had 55 complete overall and 33 in the foundation; a recount matched those totals before this update.
+The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight release workflow steps. Fifty-nine are complete and 294 remain. Sixteen items were added on 2026-12-22 to Phases 25 to 27 for the MCP and Code Mode architecture ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)). The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. The previous update had 55 complete overall and 33 in the foundation; a recount matched those totals before this update.
 
 ## Foundation gates
 
@@ -47,9 +47,9 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 | 22 | 0 | 9 |
 | 23 | 0 | 8 |
 | 24 | 0 | 9 |
-| 25 | 0 | 9 |
-| 26 | 0 | 9 |
-| 27 | 0 | 8 |
+| 25 | 0 | 16 |
+| 26 | 0 | 14 |
+| 27 | 0 | 12 |
 | 28 | 0 | 8 |
 | 29 | 0 | 7 |
 | 30 | 0 | 8 |

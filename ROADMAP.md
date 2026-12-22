@@ -86,10 +86,10 @@ flowchart TD
     M --> P[Backup and recovery]
     O --> Q[Self-hosted server]
     J --> R[Audit engine]
-    T[AI agents] --> S[MCP gateway] --> J
+    T[AI agents and code-execution clients] --> S[Optional lvault-mcp server, stdio] --> U[Agent authorization engine] --> J
 ```
 
-Local records use symmetric encryption. The post-quantum work covers recipient key establishment, device pairing, recovery packages and signatures. Keep vault decryption keys on authorized clients and document any metadata the sync server can observe.
+Local records use symmetric encryption. The post-quantum work covers recipient key establishment, device pairing, recovery packages and signatures. Keep vault decryption keys on authorized clients and document any metadata the sync server can observe. The MCP server is optional and separate from the vault core, which has no dependency on MCP, an LLM, a cloud service, or an API key. Generated code always runs in the client, never in LorexisVault ([ADR 0009](docs/decisions/ADR-0009-mcp-and-code-mode.md), [MCP architecture](docs/architecture/MCP_ARCHITECTURE.md)).
 
 ## Stage I — Foundation
 
@@ -439,6 +439,13 @@ lvault lock
 - [ ] Request human approval
 - [ ] Log redacted audit events
 - [ ] Deny raw secret retrieval by default
+- [ ] Ship `lvault-mcp` as a standalone, optional stdio server with no network listener
+- [ ] Declare typed input and output schemas for every tool and validate results against them before sending
+- [ ] Provide progressive tool discovery through `search_tools`, limited to tools the identity may use
+- [ ] Keep tools composable and safe for code-execution clients (Code Mode) as well as ordinary MCP clients
+- [ ] Return minimum structured results with pagination and size caps
+- [ ] Enforce per-identity concurrency, rate, timeout, and result-size limits
+- [ ] Benchmark token use, latency, tool-call counts, and reliability against ordinary MCP workflows before claiming any improvement
 
 ### Phase 26 — Agent authorization engine
 
@@ -451,6 +458,11 @@ lvault lock
 - [ ] Operation restrictions
 - [ ] Approval expiry
 - [ ] Emergency kill switch
+- [ ] Implement the engine as a pure library with no I/O, clock, or MCP dependency
+- [ ] Decide every call from server-side state and validated parameters, ignoring tool annotations and client permission modes
+- [ ] Bind approvals to an operation digest, one use, and an expiry, granted only outside the MCP client
+- [ ] Revoke identities and grants with effect on the next decision
+- [ ] Reject unknown capabilities and constraints instead of ignoring them
 
 ### Phase 27 — Secretless AI operations
 
@@ -462,6 +474,10 @@ lvault lock
 - [ ] Test prompt injection resistance
 - [ ] Isolate agent sessions
 - [ ] Monitor agent activity
+- [ ] Treat all model-generated code as untrusted and never execute it in LorexisVault
+- [ ] Use credentials in server-side operations for allowlisted destinations without returning them
+- [ ] Assume every returned value can leave the machine through client code
+- [ ] Use opaque per-session entry handles instead of record identifiers
 
 ```mermaid
 flowchart TD
