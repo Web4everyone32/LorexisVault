@@ -70,7 +70,14 @@ pub fn file_path() -> Result<PathBuf, CliError> {
 
 fn file_path_with(env: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, CliError> {
     if let Some(path) = env("LVAULT_CONFIG").filter(|path| !path.is_empty()) {
-        return Ok(PathBuf::from(path));
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            return Err(CliError::new(
+                USAGE,
+                "LVAULT_CONFIG must be an absolute path",
+            ));
+        }
+        return Ok(path);
     }
     default_file(&env).ok_or_else(|| {
         CliError::runtime(
@@ -592,8 +599,16 @@ mod tests {
 
     #[test]
     fn file_location_prefers_lvault_config() {
-        let env = |name: &str| (name == "LVAULT_CONFIG").then(|| OsString::from("custom.conf"));
-        assert_eq!(file_path_with(env).unwrap(), PathBuf::from("custom.conf"));
+        let absolute = format!("{ABSOLUTE}.conf");
+        let env = |name: &str| (name == "LVAULT_CONFIG").then(|| OsString::from(&absolute));
+        assert_eq!(file_path_with(env).unwrap(), PathBuf::from(&absolute));
+        // A relative value is refused rather than resolved against the
+        // working directory.
+        let relative =
+            |name: &str| (name == "LVAULT_CONFIG").then(|| OsString::from("custom.conf"));
+        let error = file_path_with(relative).unwrap_err();
+        assert_eq!(error.code, USAGE);
+        assert!(error.message.contains("absolute"));
         let none = |_: &str| None;
         assert!(file_path_with(none).is_err());
     }

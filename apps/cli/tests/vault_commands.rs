@@ -676,6 +676,19 @@ fn lock_version_and_config_need_no_passphrase() {
     expect(&output, 0);
     assert!(stdout(&output).contains("LVAULT_VAULT environment variable"));
     assert!(stdout(&output).contains(&format!("vault: {}", vault.display())));
+
+    // A relative LVAULT_CONFIG is refused, never resolved against the
+    // working directory.
+    let output = Command::new(env!("CARGO_BIN_EXE_lvault"))
+        .args(["config", "path"])
+        .env("LVAULT_CONFIG", "relative-config")
+        .current_dir(&sandbox.dir)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    expect(&output, 2);
+    assert!(stderr(&output).contains("LVAULT_CONFIG must be an absolute path"));
+    assert!(!sandbox.dir.join("relative-config").exists());
 }
 
 #[test]
