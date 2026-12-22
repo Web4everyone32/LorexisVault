@@ -460,30 +460,52 @@ fn rekey_creates_an_independent_vault_with_the_same_records() {
     assert_eq!(fresh.header.active_generation.get(), 1);
     assert_ne!(fresh.slot.salt, snapshot.slot.salt);
     assert_eq!(next.record_ids().count(), 2);
+    // The new vault shares no record identifier with the source.
+    for row in &fresh.records {
+        assert!(row.record_id != first && row.record_id != second);
+    }
+    assert_ne!(fresh.records[0].record_id, fresh.records[1].record_id);
+    // Row i of the new vault holds the contents of source row i.
     let reopened = UnlockedVault::unlock(&fresh, PASSPHRASE).unwrap();
-    assert_eq!(
-        reopened
-            .read_record(&fresh, &first)
-            .unwrap()
-            .expose_secret(),
-        b"synthetic alpha"
-    );
-    assert_eq!(
-        reopened
-            .read_record(&fresh, &second)
-            .unwrap()
-            .expose_secret(),
-        b"synthetic beta"
-    );
-    // Records from the source vault do not authenticate in the new one.
-    let mut mixed = fresh.clone();
-    mixed.records[0].envelope = snapshot
+    reopened.verify_all(&fresh).unwrap();
+    let source = UnlockedVault::unlock(&snapshot, PASSPHRASE).unwrap();
+    for (old, new) in snapshot.records.iter().zip(&fresh.records) {
+        assert_eq!(
+            reopened
+                .read_record(&fresh, &new.record_id)
+                .unwrap()
+                .expose_secret(),
+            source
+                .read_record(&snapshot, &old.record_id)
+                .unwrap()
+                .expose_secret()
+        );
+    }
+    let mut contents: Vec<Vec<u8>> = fresh
         .records
         .iter()
-        .find(|row| row.record_id == mixed.records[0].record_id)
-        .unwrap()
-        .envelope
-        .clone();
+        .map(|row| {
+            reopened
+                .read_record(&fresh, &row.record_id)
+                .unwrap()
+                .expose_secret()
+                .to_vec()
+        })
+        .collect();
+    contents.sort();
+    assert_eq!(
+        contents,
+        [b"synthetic alpha".to_vec(), b"synthetic beta".to_vec()]
+    );
+    // Source identifiers are unknown in the new vault.
+    assert_eq!(
+        reopened.read_record(&fresh, &first).map(drop),
+        Err(VaultError::RecordNotFound)
+    );
+    // Records from the source vault do not authenticate in the new one, even
+    // under the identifier the new vault expects.
+    let mut mixed = fresh.clone();
+    mixed.records[0].envelope = snapshot.records[0].envelope.clone();
     assert_eq!(
         unlock_error(&mixed, PASSPHRASE),
         VaultError::IntegrityFailure

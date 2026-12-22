@@ -97,6 +97,38 @@ fn read_all(path: &Path, passphrase: &[u8], ids: &[RecordId]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// Unlock the vault at `path` and return every record's contents, sorted,
+/// with the sorted record identifiers.
+fn read_every(path: &Path, passphrase: &[u8]) -> (Vec<Vec<u8>>, Vec<RecordId>) {
+    let snapshot = VaultStore::open(path).unwrap().load().unwrap();
+    let session = UnlockedVault::unlock(&snapshot, passphrase).unwrap();
+    session.verify_all(&snapshot).unwrap();
+    let mut ids: Vec<RecordId> = snapshot.records.iter().map(|row| row.record_id).collect();
+    ids.sort();
+    let mut contents: Vec<Vec<u8>> = ids
+        .iter()
+        .map(|id| {
+            session
+                .read_record(&snapshot, id)
+                .unwrap()
+                .expose_secret()
+                .to_vec()
+        })
+        .collect();
+    contents.sort();
+    (contents, ids)
+}
+
+/// The sorted contents of the synthetic records.
+fn sorted_contents(records: &[(RecordId, Vec<u8>)]) -> Vec<Vec<u8>> {
+    let mut contents: Vec<Vec<u8>> = records
+        .iter()
+        .map(|(_, contents)| contents.clone())
+        .collect();
+    contents.sort();
+    contents
+}
+
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack
         .windows(needle.len())
@@ -161,8 +193,15 @@ fn export_verify_and_restore_round_trip() {
         .iter()
         .map(|(_, contents)| contents.clone())
         .collect();
-    assert_eq!(read_all(&restored, VAULT_PASSPHRASE, &ids), expected);
     assert_eq!(read_all(&vault, VAULT_PASSPHRASE, &ids), expected);
+    // The restored vault holds the same contents under fresh record
+    // identifiers, none shared with the source.
+    let (contents, new_ids) = read_every(&restored, VAULT_PASSPHRASE);
+    assert_eq!(contents, sorted_contents(&records));
+    assert_eq!(new_ids.len(), 3);
+    for id in &new_ids {
+        assert!(!ids.contains(id), "a source record identifier was reused");
+    }
     let new = VaultStore::open(&restored).unwrap().load().unwrap();
     assert_eq!(new.header.vault_id, summary.vault_id);
     assert_ne!(new.slot, source.slot);
@@ -444,12 +483,10 @@ fn restored_vault_survives_a_committed_passphrase_change() {
             .unwrap();
         store.commit(&base, &staged.snapshot).unwrap();
     }
-    let ids: Vec<RecordId> = records.iter().map(|(id, _)| *id).collect();
-    let expected: Vec<Vec<u8>> = records
-        .iter()
-        .map(|(_, contents)| contents.clone())
-        .collect();
-    assert_eq!(read_all(&restored, NEW_VAULT_PASSPHRASE, &ids), expected);
+    assert_eq!(
+        read_every(&restored, NEW_VAULT_PASSPHRASE).0,
+        sorted_contents(&records)
+    );
     let snapshot = VaultStore::open(&restored).unwrap().load().unwrap();
     assert_eq!(
         UnlockedVault::unlock(&snapshot, VAULT_PASSPHRASE).map(drop),

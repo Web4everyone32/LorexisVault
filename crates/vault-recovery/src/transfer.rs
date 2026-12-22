@@ -14,7 +14,7 @@
 //! # Why restore re-keys
 //!
 //! A restored vault receives a fresh vault identifier, vault key, initial key
-//! generation, and passphrase slot through
+//! generation, fresh record identifiers, and passphrase slot through
 //! [`vault_core::UnlockedVault::rekey_into_new_vault`]. A package is a
 //! point-in-time copy that may be old. Re-keying ensures that a restored copy
 //! can never continue, overwrite, or impersonate the identity and key lineage
