@@ -85,9 +85,11 @@ jobs:
       - name: Verify the Rust-written recovery package independently
         run: '"$INTEROP_PYTHON" crates/vault-format/tests/age_fixture.py --verify-rust target/tmp/rust-recovery.age'
 
-      - name: Check the 1 GiB recovery input limit
+      - name: Check the 1 GiB recovery input and vault file limits
         if: runner.os == 'Linux'
-        run: cargo +stable test -p vault-recovery --release --locked --test package -- --ignored
+        run: |
+          cargo +stable test -p vault-recovery --release --locked --test package -- --ignored
+          cargo +stable test -p vault-storage --release --locked --test lifecycle -- --ignored
 
       - name: Build documentation
         run: cargo +stable doc --workspace --no-deps --locked

@@ -335,12 +335,78 @@ fn backup_is_a_standalone_snapshot() {
     fs::write(dir.join("backup.lvault-wal"), b"").unwrap();
     assert_eq!(
         VaultStore::open_untrusted_snapshot(&backup).unwrap_err(),
-        StorageError::Format(FormatError::InvalidSnapshot)
+        StorageError::UnexpectedSidecar
     );
     assert_eq!(
         VaultStore::open(&backup).unwrap_err(),
-        StorageError::Format(FormatError::InvalidSnapshot)
+        StorageError::UnexpectedSidecar
     );
+}
+
+/// A destination named like a sidecar of an existing vault would be deleted
+/// or would block the vault the next time SQLite opens it, so it is refused.
+#[test]
+fn sidecar_named_destinations_are_refused() {
+    let fixture = fixture();
+    let dir = TestDir::new("reserved-names");
+    let path = dir.join("v.lvault");
+    let store = VaultStore::create(&path, &fixture.snapshot).unwrap();
+    for name in [
+        "v.lvault-journal",
+        "v.lvault-wal",
+        "v.lvault-shm",
+        "copy-JOURNAL",
+    ] {
+        let target = dir.join(name);
+        assert_eq!(
+            store.backup_to(&target).unwrap_err(),
+            StorageError::ReservedName
+        );
+        assert_eq!(
+            VaultStore::create(&target, &fixture.snapshot).unwrap_err(),
+            StorageError::ReservedName
+        );
+        assert!(!target.exists(), "{name}");
+    }
+    drop(store);
+    assert_eq!(dir.files(), ["v.lvault"]);
+    assert_eq!(
+        VaultStore::open(&path).unwrap().load().unwrap(),
+        fixture.snapshot
+    );
+}
+
+/// A commit that would grow the vault past the 1 GiB v1 file limit fails
+/// with `TooLarge` and leaves the stored vault unchanged. It writes about
+/// 1 GiB, so it runs in release builds with `--ignored`.
+#[test]
+#[ignore = "writes about 1 GiB; run with --release -- --ignored"]
+fn commits_past_the_file_limit_are_refused() {
+    use vault_format::v1::{RecordId, RecordRow};
+
+    let fixture = fixture();
+    let dir = TestDir::new("too-large");
+    let path = dir.join("vault.lvault");
+    let mut store = VaultStore::create(&path, &fixture.snapshot).unwrap();
+    let base = store.load().unwrap();
+    let mut next = base.clone();
+    for index in 1..=70_u32 {
+        let mut id = [0x51_u8; 16];
+        id[12..].copy_from_slice(&index.to_be_bytes());
+        next.records.push(RecordRow {
+            record_id: RecordId::new(id).unwrap(),
+            generation: base.header.active_generation,
+            envelope: vec![0xa5; 16 * 1024 * 1024],
+        });
+    }
+    assert_eq!(
+        store.commit(&base, &next).unwrap_err(),
+        StorageError::TooLarge
+    );
+    assert_eq!(store.load().unwrap(), base);
+    drop(store);
+    assert!(fs::metadata(&path).unwrap().len() < 1024 * 1024 * 1024);
+    assert_eq!(VaultStore::open(&path).unwrap().load().unwrap(), base);
 }
 
 #[test]

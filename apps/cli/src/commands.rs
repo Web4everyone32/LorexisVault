@@ -274,6 +274,9 @@ fn new_passphrase(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError
 }
 
 fn refuse_existing(path: &Path) -> Result<(), CliError> {
+    if vault_storage::has_reserved_suffix(path) {
+        return Err(vault_storage::StorageError::ReservedName.into());
+    }
     let mut journal = path.as_os_str().to_owned();
     journal.push("-journal");
     if path.exists() || Path::new(&journal).exists() {

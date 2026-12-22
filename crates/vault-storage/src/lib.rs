@@ -99,6 +99,15 @@ pub enum StorageError {
     Io(io::ErrorKind),
     /// SQLite failed with this extended result code.
     Sqlite(i32),
+    /// The destination name ends in `-journal`, `-wal`, or `-shm`, so SQLite
+    /// could treat it as a sidecar of another database and delete it.
+    ReservedName,
+    /// A `-wal` or `-shm` file sits next to the vault. v1 vaults never use
+    /// write-ahead logging, so the file is not the vault's and is not removed.
+    UnexpectedSidecar,
+    /// The change would grow the vault past the 1 GiB v1 file limit. Nothing
+    /// was written.
+    TooLarge,
 }
 
 impl fmt::Display for StorageError {
@@ -114,6 +123,11 @@ impl fmt::Display for StorageError {
             Self::Format(error) => write!(f, "vault format error: {error}"),
             Self::Io(kind) => write!(f, "file system error: {kind}"),
             Self::Sqlite(code) => write!(f, "SQLite error code {code}"),
+            Self::ReservedName => f.write_str("destination name ends in -journal, -wal, or -shm"),
+            Self::UnexpectedSidecar => {
+                f.write_str("unexpected -wal or -shm file next to the vault")
+            }
+            Self::TooLarge => f.write_str("change would exceed the 1 GiB vault file limit"),
         }
     }
 }
@@ -144,6 +158,7 @@ impl From<rusqlite::Error> for StorageError {
                 match code & 0xff {
                     ffi::SQLITE_BUSY | ffi::SQLITE_LOCKED => Self::Busy,
                     ffi::SQLITE_NOTADB => Self::WrongFormat,
+                    ffi::SQLITE_FULL => Self::TooLarge,
                     ffi::SQLITE_CANTOPEN if code == ffi::SQLITE_CANTOPEN => Self::NotFound,
                     _ => Self::Sqlite(code),
                 }
@@ -227,7 +242,10 @@ impl VaultStore {
                 Err(StorageError::Format(FormatError::InvalidSnapshot))
             }
         });
-        if checked.is_err() {
+        // Another process may have opened the new file already; only remove it
+        // when this call could read it and found other contents, or could not
+        // open it at all for a reason other than a lock.
+        if matches!(&checked, Err(error) if *error != StorageError::Busy) {
             let _ = fs::remove_file(path);
         }
         checked
@@ -434,8 +452,8 @@ fn schema_script() -> String {
     SCHEMA_V1.replace("\r\n", "\n")
 }
 
-/// One `sqlite_schema` entry without its root page.
-type SchemaEntry = (String, String, String, Option<String>);
+/// One `sqlite_schema` entry, including its root page.
+type SchemaEntry = (String, String, String, i64, Option<String>);
 
 /// The `sqlite_schema` entries that the canonical script produces, read from
 /// a fresh in-memory database so implicit indexes are included exactly.
@@ -448,20 +466,27 @@ fn canonical_schema() -> Result<Vec<SchemaEntry>, StorageError> {
 
 fn schema_entries(conn: &Connection) -> Result<Vec<SchemaEntry>, StorageError> {
     let mut statement = conn.prepare(
-        "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name LIMIT 64",
+        "SELECT type, name, tbl_name, rootpage, sql FROM sqlite_schema ORDER BY type, name LIMIT 64",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
-            row.get::<_, Option<String>>(3)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, Option<String>>(4)?,
         ))
     })?;
     let mut entries = Vec::new();
     for row in rows {
-        let (kind, name, table, sql) = row.map_err(|_| StorageError::InvalidSchema)?;
-        entries.push((kind, name, table, sql.map(|sql| sql.replace("\r\n", "\n"))));
+        let (kind, name, table, root, sql) = row.map_err(|_| StorageError::InvalidSchema)?;
+        entries.push((
+            kind,
+            name,
+            table,
+            root,
+            sql.map(|sql| sql.replace("\r\n", "\n")),
+        ));
     }
     Ok(entries)
 }
@@ -514,7 +539,8 @@ fn configure(conn: &Connection) -> Result<(), StorageError> {
         "PRAGMA trusted_schema = OFF;
          PRAGMA synchronous = FULL;
          PRAGMA secure_delete = ON;
-         PRAGMA cell_size_check = ON;",
+         PRAGMA cell_size_check = ON;
+         PRAGMA max_page_count = 262144;",
     )?;
     Ok(())
 }
@@ -728,6 +754,9 @@ fn exists(path: &Path) -> Result<bool, StorageError> {
 /// Refuse a destination that exists or has a journal that SQLite could
 /// later apply to a new file at that path.
 fn refuse_existing(path: &Path) -> Result<(), StorageError> {
+    if has_reserved_suffix(path) {
+        return Err(StorageError::ReservedName);
+    }
     for candidate in [
         path.to_path_buf(),
         sidecar(path, "-journal"),
@@ -741,10 +770,26 @@ fn refuse_existing(path: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// Whether the file name ends like a SQLite sidecar. A new file with such a
+/// name next to a database of the stem's name would be treated as that
+/// database's journal or log and deleted or rejected when it is next opened.
+#[doc(hidden)]
+#[must_use]
+pub fn has_reserved_suffix(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            let name = name.to_ascii_lowercase();
+            ["-journal", "-wal", "-shm"]
+                .iter()
+                .any(|suffix| name.ends_with(suffix))
+        })
+}
+
 fn refuse_wal_sidecars(path: &Path) -> Result<(), StorageError> {
     for suffix in ["-wal", "-shm"] {
         if exists(&sidecar(path, suffix))? {
-            return Err(StorageError::Format(FormatError::InvalidSnapshot));
+            return Err(StorageError::UnexpectedSidecar);
         }
     }
     Ok(())
@@ -1072,7 +1117,7 @@ mod tests {
         assert_eq!(tables, ["passphrase_slot", "vault_header", "vault_record"]);
         // WITHOUT ROWID primary keys are the table b-trees themselves, so any
         // other entry must be an implicit index without SQL.
-        for (kind, name, _, sql) in &entries {
+        for (kind, name, _, _, sql) in &entries {
             if kind != "table" {
                 assert_eq!(kind, "index");
                 assert!(name.starts_with("sqlite_autoindex_"), "{name}");

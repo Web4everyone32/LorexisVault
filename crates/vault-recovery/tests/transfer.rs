@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use vault_core::{KdfProfile, UnlockedVault, VaultError};
 use vault_format::FormatError;
@@ -193,12 +193,21 @@ fn export_refuses_an_existing_package() {
     let package = dir.join("backup.age");
     source_vault(&vault);
     fs::write(&package, b"existing synthetic file").unwrap();
-    let start = Instant::now();
     assert_eq!(
         export_vault(&vault, VAULT_PASSPHRASE, RECOVERY_PASSPHRASE, &package),
         Err(TransferError::AlreadyExists)
     );
-    assert!(start.elapsed() < Duration::from_secs(1));
+    // With no vault at all the result is still AlreadyExists, so the refusal
+    // comes before the vault is opened or any key is derived.
+    assert_eq!(
+        export_vault(
+            &dir.join("missing.lvault"),
+            VAULT_PASSPHRASE,
+            RECOVERY_PASSPHRASE,
+            &package
+        ),
+        Err(TransferError::AlreadyExists)
+    );
     assert_eq!(fs::read(&package).unwrap(), b"existing synthetic file");
 
     let journal_target = dir.join("other.age");
@@ -253,7 +262,6 @@ fn restore_refuses_an_existing_destination_before_derivation() {
     fs::write(&package, FIXTURE).unwrap();
     let destination = dir.join("restored.lvault");
     fs::write(&destination, b"existing synthetic file").unwrap();
-    let start = Instant::now();
     let result = restore_vault(
         &package,
         FIXTURE_PASSPHRASE,
@@ -261,17 +269,26 @@ fn restore_refuses_an_existing_destination_before_derivation() {
         &destination,
         PROFILE,
     );
-    let elapsed = start.elapsed();
     assert_eq!(result, Err(TransferError::AlreadyExists));
-    assert!(elapsed < Duration::from_secs(1), "took {elapsed:?}");
+    // A missing package still yields AlreadyExists: the destination is
+    // refused before the package is read or any key is derived.
+    assert_eq!(
+        restore_vault(
+            &dir.join("missing.age"),
+            FIXTURE_PASSPHRASE,
+            VAULT_PASSPHRASE,
+            &destination,
+            PROFILE,
+        ),
+        Err(TransferError::AlreadyExists)
+    );
     assert_eq!(fs::read(&destination).unwrap(), b"existing synthetic file");
 
     let sidecar_only = dir.join("other.lvault");
     fs::write(dir.join("other.lvault-wal"), b"synthetic sidecar").unwrap();
-    let start = Instant::now();
     assert_eq!(
         restore_vault(
-            &package,
+            &dir.join("missing.age"),
             FIXTURE_PASSPHRASE,
             VAULT_PASSPHRASE,
             &sidecar_only,
@@ -279,7 +296,6 @@ fn restore_refuses_an_existing_destination_before_derivation() {
         ),
         Err(TransferError::AlreadyExists)
     );
-    assert!(start.elapsed() < Duration::from_secs(1));
     assert_eq!(
         listing(&dir),
         names(&["fixture.age", "restored.lvault", "other.lvault-wal"])
@@ -454,4 +470,56 @@ fn restored_vault_survives_a_committed_passphrase_change() {
         verify_package(&second, RECOVERY_PASSPHRASE, NEW_VAULT_PASSPHRASE),
         Ok(summary)
     );
+}
+
+#[test]
+fn sidecar_named_destinations_are_refused_before_any_work() {
+    let dir = test_dir("reserved-names");
+    let missing_vault = dir.join("missing.lvault");
+    let missing_package = dir.join("missing.age");
+    for name in ["v.lvault-journal", "v.lvault-wal", "v.lvault-shm"] {
+        let target = dir.join(name);
+        assert_eq!(
+            export_vault(
+                &missing_vault,
+                VAULT_PASSPHRASE,
+                RECOVERY_PASSPHRASE,
+                &target
+            ),
+            Err(TransferError::Storage(StorageError::ReservedName))
+        );
+        assert_eq!(
+            restore_vault(
+                &missing_package,
+                FIXTURE_PASSPHRASE,
+                VAULT_PASSPHRASE,
+                &target,
+                PROFILE,
+            ),
+            Err(TransferError::Storage(StorageError::ReservedName))
+        );
+    }
+    assert_eq!(listing(&dir), names(&[]));
+}
+
+#[test]
+fn restore_rejects_an_invalid_profile_before_reading_the_package() {
+    let dir = test_dir("restore-profile");
+    let invalid = KdfProfile {
+        memory_kib: 1024,
+        passes: 1,
+        lanes: 1,
+    };
+    let result = restore_vault(
+        &dir.join("missing.age"),
+        FIXTURE_PASSPHRASE,
+        VAULT_PASSPHRASE,
+        &dir.join("restored.lvault"),
+        invalid,
+    );
+    assert!(
+        matches!(result, Err(TransferError::Vault(VaultError::Format(_)))),
+        "{result:?}"
+    );
+    assert_eq!(listing(&dir), names(&[]));
 }

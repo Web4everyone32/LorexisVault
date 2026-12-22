@@ -106,6 +106,15 @@ impl From<StorageError> for CliError {
             StorageError::Format(_) => Self::runtime("the vault file is malformed"),
             StorageError::Io(kind) => Self::runtime(format!("file system error: {kind}")),
             StorageError::Sqlite(code) => Self::runtime(format!("storage engine error {code}")),
+            StorageError::ReservedName => {
+                Self::usage("the destination name must not end in -journal, -wal, or -shm")
+            }
+            StorageError::UnexpectedSidecar => Self::runtime(
+                "a -wal or -shm file sits next to the vault; move it away after checking what created it",
+            ),
+            StorageError::TooLarge => Self::runtime(
+                "the change would make the vault larger than 1 GiB; nothing was written",
+            ),
             _ => Self::runtime("storage operation failed"),
         }
     }

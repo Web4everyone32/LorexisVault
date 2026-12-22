@@ -34,7 +34,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vault_core::{KdfProfile, UnlockedVault, VaultError};
 use vault_format::MAX_RECOVERY_HEADER_BYTES;
-use vault_format::v1::{VaultId, VaultSnapshot};
+use vault_format::v1::{VaultId, VaultSnapshot, validate_argon2id};
 use vault_storage::{StorageError, VaultStore};
 
 use crate::{RecoveryError, decrypt_package, encrypt_package};
@@ -255,6 +255,9 @@ pub fn restore_vault(
     profile: KdfProfile,
 ) -> Result<PackageSummary, TransferError> {
     refuse_existing(destination)?;
+    // Reject an invalid profile before the scrypt and Argon2id work.
+    validate_argon2id(profile.memory_kib, profile.passes, profile.lanes)
+        .map_err(|error| TransferError::Vault(VaultError::Format(error)))?;
     let opened = open_package(package_path, recovery_passphrase, vault_passphrase)?;
     let staged =
         opened
@@ -505,6 +508,9 @@ fn exists(path: &Path) -> Result<bool, TransferError> {
 /// Refuse a path that exists or has a SQLite sidecar that could later apply
 /// to a new file at that path.
 fn refuse_existing(path: &Path) -> Result<(), TransferError> {
+    if vault_storage::has_reserved_suffix(path) {
+        return Err(TransferError::Storage(StorageError::ReservedName));
+    }
     if exists(path)? {
         return Err(TransferError::AlreadyExists);
     }
