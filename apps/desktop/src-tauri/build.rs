@@ -46,16 +46,29 @@ const PLACEHOLDER: &str = "<!doctype html><title>LorexisVault</title>\
 
 fn main() {
     let index = Path::new("../dist/index.html");
-    // Lets `cargo test` and `cargo clippy` run without Node.js. A release
-    // build without the real interface fails instead.
-    if !index.exists() && env::var("PROFILE").as_deref() == Ok("debug") {
-        fs::create_dir_all("../dist").expect("create the placeholder directory");
-        fs::write(index, PLACEHOLDER).expect("write the placeholder page");
+    println!("cargo:rerun-if-changed={}", index.display());
+    if env::var("PROFILE").as_deref() == Ok("debug") {
+        // Lets `cargo test` and `cargo clippy` run without Node.js.
+        if !index.exists() {
+            fs::create_dir_all("../dist").expect("create the placeholder directory");
+            fs::write(index, PLACEHOLDER).expect("write the placeholder page");
+        }
+    } else {
+        // Without the `custom-protocol` feature of `tauri`, the window trusts the
+        // development server on localhost, where any local program could serve a
+        // false interface and receive the passphrase. The Tauri CLI sets the
+        // feature on `tauri` itself, so ask Tauri and not this crate's features.
+        assert!(
+            !tauri_build::is_dev(),
+            "this release build would load its interface from the development server; \
+             use `npm run tauri -- build` in apps/desktop"
+        );
+        let page = fs::read_to_string(index).unwrap_or_default();
+        assert!(
+            !page.is_empty() && page != PLACEHOLDER,
+            "the interface has not been built; use `npm run tauri -- build` in apps/desktop"
+        );
     }
-    assert!(
-        index.exists(),
-        "build the interface first: npm run build in apps/desktop"
-    );
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("prepare the Tauri build");
