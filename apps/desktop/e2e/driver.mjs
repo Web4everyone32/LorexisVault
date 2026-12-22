@@ -29,9 +29,26 @@ async function startWindows(binary, env, port) {
     stdio: "ignore",
   });
   const exited = new Promise((resolve) => child.once("exit", resolve));
-  const page = await until("the debugging port", async () => {
-    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    return pages.find((page) => page.type === "page" && page.url.startsWith("http://tauri.localhost"));
+  const kill = () => {
+    if (child.exitCode === null) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"]);
+  };
+  let found;
+  const page = await until(
+    "the debugging port",
+    async () => {
+      found = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      return found.find((page) => page.type === "page" && page.url.startsWith("http://tauri.localhost"));
+    },
+    120,
+  ).catch((error) => {
+    console.error("pages:", found, "exit code:", child.exitCode);
+    const query = `Get-CimInstance Win32_Process |
+      Where-Object { $_.Name -match 'lorexis|msedgewebview2' } |
+      ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }
+      Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Out-String`;
+    console.error(spawnSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" }).stdout);
+    kill();
+    throw error;
   });
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -78,9 +95,7 @@ async function startWindows(binary, env, port) {
       const code = await Promise.race([exited, sleep(15_000, "still running", { ref: false })]);
       if (code !== 0) throw new Error(`closing the window: ${code}`);
     },
-    kill() {
-      if (child.exitCode === null) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"]);
-    },
+    kill,
   };
 }
 
