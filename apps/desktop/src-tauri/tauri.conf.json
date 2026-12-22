@@ -74,19 +74,23 @@
     "macOS": {
       "minimumSystemVersion": "13.3",
       "signingIdentity": "-",
-      "hardenedRuntime": true
+      "hardenedRuntime": true,
+      "files": { "Resources/third-party-notices.txt": "../src/generated/third-party-notices.txt" }
     },
     "linux": {
       "deb": {
         "section": "utils",
         "depends": ["libwebkit2gtk-4.1-0 (>= 2.40)"],
-        "files": { "/usr/share/doc/lorexis-vault/copyright": "../../../LICENSE" }
+        "files": { "/usr/share/doc/lorexis-vault/copyright": "../src/generated/third-party-notices.txt" }
       },
       "rpm": {
-        "files": { "/usr/share/licenses/lorexis-vault/LICENSE": "../../../LICENSE" }
+        "files": {
+          "/usr/share/licenses/lorexis-vault/LICENSE": "../../../LICENSE",
+          "/usr/share/licenses/lorexis-vault/third-party-notices.txt": "../src/generated/third-party-notices.txt"
+        }
       },
       "appimage": {
-        "files": { "/usr/share/doc/lorexis-vault/copyright": "../../../LICENSE" }
+        "files": { "/usr/share/doc/lorexis-vault/copyright": "../src/generated/third-party-notices.txt" }
       }
     }
   }

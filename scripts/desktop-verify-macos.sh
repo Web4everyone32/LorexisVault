@@ -3,10 +3,15 @@
 # starts it, ends it and cleans up. For CI runners: nothing goes to /Applications.
 #
 #   scripts/desktop-verify-macos.sh <file.dmg> <version>
+#
+# There is no test driver for the system webview, so it captures the window and
+# checks the image for the colors of the interface. LOREXIS_IMAGES names a folder
+# that keeps the images. Needs Node.js.
 set -euo pipefail
 
 dmg=${1:?usage: desktop-verify-macos.sh <file.dmg> <version>}
 version=${2:?usage: desktop-verify-macos.sh <file.dmg> <version>}
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 identifier=io.github.web4everyone32.lorexisvault
 
 if [ "${CI:-}" != true ] && [ "${LOREXIS_VERIFY_OUTSIDE_CI:-}" != 1 ]; then
@@ -20,8 +25,9 @@ fail() {
   exit 1
 }
 
+support="$HOME/Library/Application Support/$identifier"
 for trace in /Applications/LorexisVault.app "$HOME/Applications/LorexisVault.app" \
-  "$HOME/Library/Application Support/$identifier"; do
+  "$support"; do
   [ ! -e "$trace" ] || fail "LorexisVault is or was installed here ($trace); nothing was changed"
 done
 
@@ -33,7 +39,8 @@ cleanup() {
   status=$?
   [ -z "$pid" ] || kill -KILL "$pid" 2>/dev/null || true
   [ -z "$mounted" ] || hdiutil detach "$work/mount" -force || true
-  rm -f -- "$vault"
+  rm -f -- "$vault" "$support/settings.json"
+  rmdir -- "$support" 2>/dev/null || true
   rm -rf -- "$work"
   exit "$status"
 }
@@ -41,6 +48,11 @@ trap cleanup EXIT
 mkdir -p "$HOME/Documents" "$work/mount"
 echo "synthetic vault stand-in" >"$vault"
 cp "$vault" "$work/expected"
+images=${LOREXIS_IMAGES:-$work}
+mkdir -p "$images"
+# The window is hidden from screen capture by default. The dark theme has fixed colors.
+mkdir -p "$support"
+echo '{ "theme": "dark", "hideFromCapture": false }' >"$support/settings.json"
 
 hdiutil verify "$dmg"
 mounted=1
@@ -72,10 +84,13 @@ plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Contents/Info.plist"; }
 executable=$app/Contents/MacOS/$(plist CFBundleExecutable)
 lipo "$executable" -verify_arch arm64 x86_64 || fail "the application is not universal"
 ok "the metadata matches and both architectures are present"
+cmp "$app/Contents/Resources/third-party-notices.txt" "$root/apps/desktop/src/generated/third-party-notices.txt" ||
+  fail "the third-party notices are missing or differ"
+ok "the third-party notices are installed"
 
-# Counts on-screen windows of a process that have the size of the main window. The
+# Prints the number of the on-screen window of a process that has the size of the main window. The
 # message box of a failed start is smaller.
-cat >"$work/windows.swift" <<'SWIFT'
+cat >"$work/window.swift" <<'SWIFT'
 import CoreGraphics
 import Foundation
 let pid = Int(CommandLine.arguments[1])!
@@ -83,27 +98,42 @@ let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as
 func side(_ window: [String: Any], _ name: String) -> Double {
     ((window["kCGWindowBounds"] as? [String: Any])?[name] as? NSNumber)?.doubleValue ?? 0
 }
-print(list.filter {
+let window = list.first {
     ($0["kCGWindowOwnerPID"] as? Int) == pid && ($0["kCGWindowLayer"] as? Int) == 0
         && side($0, "Width") >= 720 && side($0, "Height") >= 520
-}.count)
+}
+print((window?["kCGWindowNumber"] as? Int) ?? 0)
 SWIFT
-swiftc -o "$work/windows" "$work/windows.swift"
+swiftc -o "$work/window" "$work/window.swift"
 
 start_and_check() { # <architecture>
   arch "-$1" "$executable" &
   pid=$!
-  count=0
+  window=0
   for _ in $(seq 60); do
     kill -0 "$pid" 2>/dev/null || fail "the application exited ($1)"
-    count=$("$work/windows" "$pid")
-    [ "$count" = 0 ] || break
+    window=$("$work/window" "$pid")
+    [ "$window" = 0 ] || break
     sleep 1
   done
-  [ "$count" != 0 ] || fail "the application opens no window ($1)"
+  [ "$window" != 0 ] || fail "the application opens no window ($1)"
+  image=$images/window-$1.png
+  shown=
+  for _ in $(seq 30); do
+    if screencapture -x -o -l "$window" "$image" &&
+      sips --matchTo '/System/Library/ColorSync/Profiles/sRGB Profile.icc' "$image" >/dev/null &&
+      node "$root/scripts/desktop-check-image.mjs" "$image"; then
+      shown=1
+      break
+    fi
+    kill -0 "$pid" 2>/dev/null || fail "the application exited ($1)"
+    sleep 1
+  done
+  [ -n "$shown" ] || fail "the window does not show the interface ($1); see $image"
+  ok "the window shows the interface ($1)"
   sleep 8
   kill -0 "$pid" 2>/dev/null || fail "the application did not stay open ($1)"
-  [ "$("$work/windows" "$pid")" != 0 ] || fail "the window did not stay open ($1)"
+  [ "$("$work/window" "$pid")" != 0 ] || fail "the window did not stay open ($1)"
   kill -TERM "$pid"
   wait "$pid" 2>/dev/null || true
   pid=

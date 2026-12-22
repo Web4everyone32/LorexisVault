@@ -4,6 +4,9 @@
 #
 #   scripts/desktop-verify-windows.ps1 -Installer <setup.exe or .msi> -ExpectedVersion <version>
 #
+# With -EndToEnd it also drives the installed application through its interface,
+# which needs Node.js and `npm ci` in apps/desktop.
+#
 # It stops before changing anything if it finds a trace of LorexisVault, and it
 # deletes only files it created. Runs under Windows PowerShell 5.1 and PowerShell 7.
 # Keep this file ASCII: 5.1 reads files without a byte order mark as ANSI.
@@ -11,6 +14,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
     [Parameter(Mandatory = $true)][string]$ExpectedVersion,
+    [switch]$EndToEnd,
     # Needed outside CI, because the script really installs and uninstalls.
     [switch]$AllowOutsideCI
 )
@@ -28,6 +32,7 @@ if ($env:CI -ne 'true' -and -not $AllowOutsideCI) {
     throw 'This script installs software. Run it in CI, or pass -AllowOutsideCI on a disposable machine.'
 }
 
+$root = Split-Path -Parent $PSScriptRoot
 $installerPath = (Resolve-Path -LiteralPath $Installer).ProviderPath
 $kind = [IO.Path]::GetExtension($installerPath).ToLowerInvariant()
 if ($kind -ne '.exe' -and $kind -ne '.msi') { throw "Not an EXE or MSI: $installerPath" }
@@ -146,8 +151,6 @@ function Invoke-Uninstall {
 try {
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($vault)) | Out-Null
     [IO.File]::WriteAllText($vault, $vaultText)
-    [IO.Directory]::CreateDirectory($settingsDir) | Out-Null
-    [IO.File]::WriteAllText($marker, $vaultText)
 
     $signature = Get-AuthenticodeSignature -LiteralPath $installerPath
     Write-Output "Installer signature: $($signature.Status)"
@@ -164,6 +167,10 @@ try {
 
     $executable = Join-Path $installDir $binary
     Assert-True (Test-Path -LiteralPath $executable) 'the application file is installed'
+    $notices = [IO.File]::ReadAllText((Join-Path $root 'apps\desktop\src\generated\third-party-notices.txt'))
+    $installedNotices = Join-Path $installDir 'third-party-notices.txt'
+    Assert-True ((Test-Path -LiteralPath $installedNotices) -and [IO.File]::ReadAllText($installedNotices) -ceq $notices) `
+        'the third-party notices are installed'
     $fileVersion = (Get-Item -LiteralPath $executable).VersionInfo.ProductVersion
     Assert-True ($fileVersion -eq $ExpectedVersion) "the application reports version $ExpectedVersion (found '$fileVersion')"
 
@@ -178,8 +185,11 @@ try {
     $displayVersion = $entry.GetValue('DisplayVersion')
     if ($kind -eq '.msi') {
         Assert-True ($entry.Name -like 'HKEY_LOCAL_MACHINE*') 'the MSI registers for all users'
-        $numbers = $ExpectedVersion.Split('-')[0]
-        Assert-True ($displayVersion -like "$numbers.*") "the registered version '$displayVersion' belongs to $numbers"
+        # desktop-version.mjs checks that this value matches the application version.
+        $config = Get-Content -Raw -LiteralPath (Join-Path $root 'apps\desktop\src-tauri\tauri.conf.json') | ConvertFrom-Json
+        $msiVersion = $config.bundle.windows.wix.version
+        Assert-True ($msiVersion -match '^\d+\.\d+\.\d+\.\d+$') "the MSI version '$msiVersion' has four fields"
+        Assert-True ($displayVersion -ceq $msiVersion) "the registered version is $msiVersion (found '$displayVersion')"
         $startMenu = Join-Path $commonPrograms "$product\$product.lnk"
     } else {
         Assert-True ($entry.Name -like 'HKEY_CURRENT_USER*') 'the EXE registers for the current user only'
@@ -192,6 +202,20 @@ try {
     if ($kind -eq '.exe') {
         Assert-True ($target -eq $executable) 'the start menu entry opens the installed application'
     }
+
+    if ($EndToEnd) {
+        # Before the settings stand-in exists: the test refuses a machine with
+        # settings, and removes the ones it made.
+        & node (Join-Path $root 'apps\desktop\e2e\run.mjs') $executable
+        Assert-True ($LASTEXITCODE -eq 0) 'the installed application passes the end-to-end test'
+        Assert-True (-not (Test-Path -LiteralPath $settingsDir)) 'the end-to-end test removed its settings'
+        if ($env:GITHUB_ACTIONS -eq 'true') {
+            # The test opened a debugging port through this policy on the runner.
+            Remove-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Name $binary
+        }
+    }
+    [IO.Directory]::CreateDirectory($settingsDir) | Out-Null
+    [IO.File]::WriteAllText($marker, $vaultText)
 
     # Not from the installation folder: a WebView2 process that ends late would hold it.
     $app = Start-Process -FilePath $executable -WorkingDirectory $env:SystemRoot -PassThru

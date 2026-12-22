@@ -3,8 +3,10 @@ ignore = []
 
 [licenses]
 allow = ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
-# Desktop only (ADR 0011). MPL-2.0 covers changes to these crates' own files,
-# which this project does not modify. BSL-1.0 asks nothing of binary releases.
+# Desktop only (ADR 0011). MPL-2.0 applies to these crates' own files, which
+# this project uses unchanged. It asks for a pointer to their source, which
+# third-party-notices.txt gives. BSL-1.0 asks nothing of binary releases. Every
+# package installs the notices; see scripts/desktop-notices.mjs.
 exceptions = [
     { crate = "clipboard-win", allow = ["BSL-1.0"] },
     { crate = "cssparser", allow = ["MPL-2.0"] },

@@ -10,6 +10,7 @@ This is an experimental prerelease of the LorexisVault desktop application, an o
 - The Windows and macOS files are **not signed** by a certificate authority or notarized by Apple. Your system will warn you. The Linux packages are not signed either.
 - [Download and install](https://github.com/Web4everyone32/LorexisVault/blob/{{tag}}/docs/DESKTOP_DOWNLOAD.md) explains which file to choose, what the warnings mean, and how to check a file.
 - The application does not check for updates.
+- {{Offline installation: "Installing on Windows without WebView2 and without a network was tested on ..." or "... has not been tested."}}
 
 ## Supported systems
 
@@ -42,7 +43,9 @@ Make an encrypted backup before you install a new version. {{Exact restore steps
 `SHA256SUMS` lists every file. Each file in it has a GitHub build attestation for commit {{full commit hash}}, built by {{workflow run URL}}:
 
 ```sh
-gh attestation verify <file> --repo Web4everyone32/LorexisVault
+gh attestation verify <file> --repo Web4everyone32/LorexisVault \
+  --signer-workflow Web4everyone32/LorexisVault/.github/workflows/desktop-release.yml \
+  --source-ref refs/tags/{{tag}}
 ```
 
-`LorexisVault_{{version}}_sbom.cdx.json` lists the Rust crates and npm packages in CycloneDX format. It does not list the system libraries inside the AppImage.
+`LorexisVault_{{version}}_sbom.cdx.json` lists the Rust crates and npm packages in CycloneDX format. It does not list the system libraries inside the AppImage, the AppImage runtime, or the code that NSIS and WiX add to the Windows installers. The application shows the license notices of its third-party code, and every package contains them as a file.
