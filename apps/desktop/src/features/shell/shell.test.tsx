@@ -2,7 +2,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { jobDone, useVaultJob } from "@/components/form/vault-job";
 import { useSession } from "@/state/session";
-
 import { stored } from "@/test/fake-vault";
 import { deferred, expectAccessible, expectNowhere, openWorkspace } from "@/test/workspace";
 

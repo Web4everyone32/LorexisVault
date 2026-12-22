@@ -21,7 +21,7 @@ function scrolling(label: string, Content: ComponentType) {
     return (
       <main
         aria-label={label}
-        className="min-h-0 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]"
+        className="relative min-h-0 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]"
       >
         <Content />
       </main>

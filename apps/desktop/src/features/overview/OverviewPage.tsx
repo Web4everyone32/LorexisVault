@@ -197,7 +197,7 @@ export function OverviewPage() {
   return (
     <main
       aria-label="Overview"
-      className="@container min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] bg-surface"
+      className="@container relative min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] bg-surface"
     >
       <div className="mx-auto max-w-5xl px-6 pt-8 pb-20 @3xl:px-10">
         <h1 className="mb-3 font-semibold text-2xl tracking-tight">Overview</h1>

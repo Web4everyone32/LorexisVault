@@ -374,7 +374,7 @@ export function EntryDetailPane() {
           </div>
         )}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]">
         {entry && <Detail key={`${entry.id}/${entry.revision}`} entry={entry} />}
         {!entry && !error && (
           <div

@@ -145,7 +145,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
     <nav
       aria-label="Workspace"
       className={cn(
-        "flex min-h-0 shrink-0 flex-col border-r bg-sidebar [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] [@media(max-height:420px)]:overflow-y-auto",
+        "relative flex min-h-0 shrink-0 flex-col border-r bg-sidebar [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] [@media(max-height:420px)]:overflow-y-auto",
         collapsed ? "w-14" : "w-58",
       )}
     >
@@ -166,7 +166,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
         </IconButton>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto [@media(max-height:420px)]:flex-none [@media(max-height:420px)]:overflow-visible [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] px-2 py-2">
+      <div className="relative min-h-0 flex-1 overflow-y-auto [@media(max-height:420px)]:flex-none [@media(max-height:420px)]:overflow-visible [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] px-2 py-2">
         <Group title="Vault" collapsed={collapsed}>
           {pageItem("overview", "Overview", GaugeIcon)}
           {views.map(([view, icon]) => (

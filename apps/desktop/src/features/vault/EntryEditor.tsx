@@ -760,7 +760,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
       </div>
       <div
         inert={saving}
-        className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]"
+        className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]"
       >
         <div className="mx-auto max-w-2xl space-y-5 px-6 pt-5 pb-20">
           {(problems.form || blocked) && (

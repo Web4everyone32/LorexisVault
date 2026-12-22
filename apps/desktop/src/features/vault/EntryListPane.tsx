@@ -426,7 +426,7 @@ export function EntryListPane() {
       )}
       {!error && list && !empty && <EntryListbox entries={list.entries} label={viewNames[query.view]} />}
       {!error && empty && (
-        <div className="flex min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]">
+        <div className="relative flex min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]">
           <NothingHere />
         </div>
       )}

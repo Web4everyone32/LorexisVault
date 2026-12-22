@@ -75,7 +75,7 @@ export function GeneratorPage() {
   return (
     <main
       aria-label="Generator"
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] bg-surface"
+      className="relative min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] bg-surface"
     >
       <div className="mx-auto max-w-2xl px-6 pt-8 pb-20">
         <h1 className="font-semibold text-2xl tracking-tight">Password generator</h1>
