@@ -107,7 +107,7 @@ The release workflow runs it with `--check` and stops if the file is stale. A pa
 - Linux is checked on Ubuntu 22.04, the newest hosted Ubuntu, and Fedora 44. Debian is not checked.
 
 - The SBOM is CycloneDX 1.5. `scripts/desktop-sbom.mjs` writes it from `cargo tree`, `cargo metadata`, `Cargo.lock` and `npm sbom`, so it needs no extra tool. It also lists the bundled SQLite source, Tailwind CSS and the embedded WebView2 installer. It does not list the system libraries inside the AppImage, the AppImage runtime, or the code that NSIS and WiX add to the installers. The document names these gaps.
-- The AppImage is built and tested but withheld from the release, because the notices of some system libraries in it are missing. To offer it, collect every notice, say where the source of the LGPL libraries is, and undo the step in `desktop-release.yml` and `desktop-assemble.sh`.
+- The AppImage is built and tested but withheld from the release, because the notices of some system libraries in it are missing. To offer it, collect every notice, say where the source of the LGPL libraries is, and add it to the released files in `desktop-release.yml` and `desktop-assemble.sh`.
 - Tauri downloads the WebView2 installer, NSIS, WiX and the AppImage tools during the build. The workflow checks Microsoft's signature on the WebView2 installer. It does not check the other tools itself.
 - Hosted Windows runners already have WebView2, so installing offline on a computer without it is untested. Test it on a machine without WebView2 and without a network.
 - The Windows and macOS packages have no trusted signature. That needs a Windows code signing certificate and an Apple Developer ID.

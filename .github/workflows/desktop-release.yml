@@ -98,7 +98,7 @@ jobs:
             fi
             # ci.yml has the only functional test on Linux.
             passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)
-            if [ "$passed" -eq 0 ]; then
+            if ! [ "$passed" -ge 1 ]; then
               echo "::error::No complete, successful CI run on $DEFAULT_BRANCH for this commit"
               exit 1
             fi
@@ -275,12 +275,26 @@ jobs:
           case $RUNNER_OS in
             Linux)
               scripts/desktop-repack-deb.sh "$bundle/deb/LorexisVault_${VERSION}_amd64.deb" "$VERSION"
-              cp "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm "$bundle"/appimage/*.AppImage stage/
+              cp "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm stage/
+              mkdir withheld
+              cp "$bundle"/appimage/*.AppImage withheld/
               ;;
             Windows) cp "$bundle"/nsis/*.exe "$bundle"/msi/*.msi stage/ ;;
             macOS) cp "$bundle"/dmg/*.dmg stage/ ;;
           esac
           ls -l stage
+
+      # Tested but not released: the notices of some system libraries in it are
+      # missing. See docs/RELEASING.md.
+      - name: Keep the AppImage for its test only
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-withheld-appimage
+          path: withheld/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
       - name: Check and record the embedded WebView2 installer
         if: runner.os == 'Windows'
@@ -442,7 +456,7 @@ jobs:
       - name: Download the packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: desktop-package-linux
+          name: ${{ matrix.kind == 'appimage' && 'desktop-withheld-appimage' || 'desktop-package-linux' }}
           path: packages
 
       - name: Make the folder for the image
@@ -522,12 +536,6 @@ jobs:
         with:
           name: desktop-webview2
           path: webview2
-
-      # It carries system libraries, and the notices of some of them are missing.
-      - name: Withhold the AppImage
-        run: |
-          mkdir withheld
-          mv release/*.AppImage withheld/
 
       - name: Write the SBOM and the checksums
         env:

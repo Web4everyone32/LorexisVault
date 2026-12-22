@@ -273,11 +273,11 @@ const document = {
       ),
       property(
         "gap",
-        "The AppImage also carries GTK, WebKitGTK and other system libraries copied from the Ubuntu 22.04 build machine. They are not listed.",
+        "The AppImage, which is not part of the release, also carries GTK, WebKitGTK and other system libraries copied from the Ubuntu 22.04 build machine. They are not listed.",
       ),
       property(
         "gap",
-        "The AppImage runtime at the start of the AppImage, and the NSIS stub and plugins and the WiX custom actions in the Windows installers, are not listed. The Tauri CLI downloads them.",
+        "The runtime at the start of the AppImage, and the NSIS stub and plugins and the WiX custom actions in the Windows installers, are not listed. The Tauri CLI downloads them.",
       ),
       property("gap", "The Rust standard library and the Microsoft C runtime linked into the application are not listed."),
     ],

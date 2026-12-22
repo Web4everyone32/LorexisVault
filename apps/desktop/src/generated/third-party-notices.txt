@@ -11,8 +11,8 @@ The lists cover every supported system. Some packages are used on one only.
 
 This file does not cover:
 - Programs that only build the application.
-- System libraries inside the AppImage, such as GTK and WebKitGTK. They come from
-  Ubuntu 22.04. The build tool copies the notices it finds for them into
+- System libraries inside the AppImage, which is built for testing and not released,
+  such as GTK and WebKitGTK. They come from Ubuntu 22.04. The build tool copies the notices it finds for them into
   usr/share/doc of the AppImage, and some are missing. The license texts they
   refer to are in usr/share/common-licenses. Run the AppImage with
   --appimage-extract to read them.
