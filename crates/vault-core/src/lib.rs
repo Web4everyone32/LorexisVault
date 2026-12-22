@@ -16,8 +16,8 @@ pub use entry::{
     EntryError, EntryField, LEGACY_ENTRY_VERSION, MAX_CATEGORY_BYTES, MAX_CUSTOM_FIELD_NAME_CHARS,
     MAX_CUSTOM_FIELD_VALUE_BYTES, MAX_CUSTOM_FIELDS, MAX_ENTRY_BYTES, MAX_NOTES_BYTES,
     MAX_PASSWORD_BYTES, MAX_PASSWORD_HISTORY, MAX_TAG_BYTES, MAX_TAGS, MAX_TITLE_CHARS,
-    MAX_URL_BYTES, MAX_USERNAME_BYTES, PasswordHistoryItem, duplicate_groups, normalized_host,
-    padded_len,
+    MAX_URL_BYTES, MAX_USERNAME_BYTES, PasswordChange, PasswordHistoryItem, duplicate_groups,
+    normalized_host, padded_len,
 };
 pub use key_generation::{KeyGeneration, KeyGenerationError};
 pub use passphrase::{

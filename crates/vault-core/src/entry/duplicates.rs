@@ -68,6 +68,11 @@ fn group<'a, Id: Clone + 'a, K: Eq + Hash>(
 /// and a leading `www.` are dropped, and IPv6 literals lose their brackets.
 /// A value without `://` is read as starting at the host. Returns `None` if
 /// no host remains or it holds whitespace or control characters.
+///
+/// This is a heuristic for grouping entries only. It does not follow the
+/// WHATWG URL parser that browsers use (for example around `\@`,
+/// percent-encoding, and internationalized names), so never use it for
+/// autofill, origin matching, or any security decision.
 pub fn normalized_host(url: &str) -> Option<String> {
     let url = url.trim();
     let rest = match url.split_once("://") {

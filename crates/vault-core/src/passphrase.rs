@@ -4,7 +4,9 @@
 //! list. Words are drawn uniformly and independently with rejection sampling
 //! over 32-bit values from the operating system's random number generator,
 //! so the entropy is exactly `words × log2(wordlist length)` bits, given by
-//! [`passphrase_entropy_bits`].
+//! [`passphrase_entropy_bits`]. That holds because the words are distinct
+//! and none contains any character of the separator, so every passphrase
+//! comes from exactly one sequence of draws.
 
 use std::fmt;
 
@@ -142,7 +144,12 @@ fn check_wordlist(wordlist: &[&str], separator: &str) -> Result<(), PassphraseEr
         return Err(PassphraseError::InvalidWordlist);
     }
     if wordlist.iter().any(|word| {
-        word.is_empty() || word.chars().any(char::is_control) || word.contains(separator)
+        // No word may contain any character of the separator, so the joined
+        // passphrase splits back into exactly one sequence of words and
+        // distinct draws give distinct passphrases.
+        word.is_empty()
+            || word.chars().any(char::is_control)
+            || word.chars().any(|c| separator.contains(c))
     }) {
         return Err(PassphraseError::InvalidWordlist);
     }
@@ -268,6 +275,16 @@ mod tests {
         for count in counts {
             assert!((340..=660).contains(&count), "{counts:?}");
         }
+    }
+
+    #[test]
+    fn words_sharing_separator_characters_are_rejected() {
+        // "a-" + "--" + "b" and "a" + "--" + "-b" would both give "a---b".
+        assert_eq!(
+            check_wordlist(&["a", "a-", "b", "-b"], "--"),
+            Err(PassphraseError::InvalidWordlist)
+        );
+        assert_eq!(check_wordlist(&["a", "b", "c", "d"], "--"), Ok(()));
     }
 
     #[test]

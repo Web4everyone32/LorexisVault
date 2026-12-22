@@ -1032,3 +1032,38 @@ fn hosts_are_normalized() {
         assert_eq!(normalized_host(url).as_deref(), expected, "{url}");
     }
 }
+
+#[test]
+fn labels_reject_invisible_and_blank_text() {
+    for bad in [
+        "\u{202E}gpj.exe",
+        "a\u{200B}b",
+        "line\u{2028}sep",
+        "\u{FEFF}bom",
+        "soft\u{00AD}",
+        " ",
+        "  \t",
+    ] {
+        assert!(Entry::new(bad, 0).is_err(), "{bad:?}");
+        let mut entry = Entry::new("ok", 0).unwrap();
+        assert!(entry.set_tags([bad]).is_err(), "{bad:?}");
+        assert!(entry.set_category(Some(bad)).is_err(), "{bad:?}");
+        assert!(
+            entry
+                .set_custom_field(bad, Zeroizing::new(String::new()), CustomFieldKind::Text)
+                .is_err(),
+            "{bad:?}"
+        );
+    }
+    assert!(Entry::new("Café · Mail", 0).is_ok());
+}
+
+#[test]
+fn debug_redacts_username_and_url() {
+    let mut entry = Entry::new("Mail", 0).unwrap();
+    entry.set_username("synthetic-user@example.test").unwrap();
+    entry.set_url("https://mail.example.test/").unwrap();
+    let shown = format!("{entry:?}");
+    assert!(!shown.contains("synthetic-user"));
+    assert!(!shown.contains("mail.example.test"));
+}

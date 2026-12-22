@@ -337,13 +337,25 @@ pub struct Entry {
     custom_fields: Vec<CustomField>,
 }
 
+/// What [`Entry::change_password`] did with the previous password.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasswordChange {
+    /// The previous password was appended to the history.
+    Recorded,
+    /// Nothing was recorded: the previous password was empty or unchanged.
+    NotRecorded,
+    /// The previous password did not fit, so the whole history, including
+    /// it, was dropped.
+    HistoryDropped,
+}
+
 impl fmt::Debug for Entry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Entry")
             .field("title", &self.title)
-            .field("username", &self.username)
+            .field("username", &"[redacted]")
             .field("password", &"[redacted]")
-            .field("url", &self.url)
+            .field("url", &"[redacted]")
             .field("notes", &"[redacted]")
             .field("favorite", &self.favorite)
             .field("tags", &self.tags)
@@ -496,8 +508,11 @@ impl Entry {
     ///
     /// The history keeps at most [`MAX_PASSWORD_HISTORY`] items. The oldest
     /// items are evicted first, both to respect that count and, if needed, to
-    /// keep the entry within [`MAX_ENTRY_BYTES`]. The modification time is
-    /// not changed.
+    /// keep the entry within [`MAX_ENTRY_BYTES`]. If the previous password
+    /// does not fit even after every older item is evicted, the history is
+    /// emptied and the previous password is not recorded; the result says
+    /// so with [`PasswordChange::HistoryDropped`] so the caller can tell the
+    /// user. The modification time is not changed.
     ///
     /// # Errors
     ///
@@ -509,10 +524,11 @@ impl Entry {
         &mut self,
         password: Zeroizing<String>,
         now: u64,
-    ) -> Result<(), EntryError> {
+    ) -> Result<PasswordChange, EntryError> {
         check_len(&password, MAX_PASSWORD_BYTES, EntryField::Password)?;
         if self.password.is_empty() || *self.password == *password {
-            return self.set_password(password);
+            self.set_password(password)?;
+            return Ok(PasswordChange::NotRecorded);
         }
         let item = PasswordHistoryItem {
             password: Zeroizing::new(String::new()),
@@ -532,7 +548,7 @@ impl Entry {
                 }
                 self.password_history.clear();
                 self.password = password;
-                return Ok(());
+                return Ok(PasswordChange::HistoryDropped);
             }
             base -= self.password_history[evict].encoded_len();
             evict += 1;
@@ -544,7 +560,7 @@ impl Entry {
             password: previous,
             replaced_at: now,
         });
-        Ok(())
+        Ok(PasswordChange::Recorded)
     }
 
     /// Remove every former password. The values are wiped.
@@ -1023,9 +1039,31 @@ fn utf8(bytes: &[u8]) -> Result<&str, EntryError> {
     std::str::from_utf8(bytes).map_err(|_| EntryError::InvalidUtf8)
 }
 
+/// Characters a label may not contain: control characters (Unicode
+/// category Cc) and format or separator characters that reorder or hide
+/// text (bidirectional controls, zero-width characters, line and paragraph
+/// separators, the soft hyphen, and the byte order mark).
+fn is_forbidden_label_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+        )
+}
+
+fn bad_label(value: &str) -> bool {
+    value.trim().is_empty() || value.chars().any(is_forbidden_label_char)
+}
+
 fn check_label(value: &str, max_chars: usize, field: EntryField) -> Result<(), EntryError> {
-    if value.is_empty() || value.chars().count() > max_chars || value.chars().any(char::is_control)
-    {
+    if bad_label(value) || value.chars().count() > max_chars {
         return Err(EntryError::InvalidField(field));
     }
     Ok(())
@@ -1044,7 +1082,7 @@ fn check_custom_name(name: &str) -> Result<(), EntryError> {
 }
 
 fn check_short_label(value: &str, max: usize, field: EntryField) -> Result<(), EntryError> {
-    if value.is_empty() || value.len() > max || value.chars().any(char::is_control) {
+    if bad_label(value) || value.len() > max {
         return Err(EntryError::InvalidField(field));
     }
     Ok(())
@@ -1108,9 +1146,12 @@ mod tests {
         // so the whole history including the new item is dropped.
         let mut entry = near_limit(&"o".repeat(3000), &"h".repeat(1100), 0);
         let next = "n".repeat(MAX_PASSWORD_BYTES);
-        entry
-            .change_password(Zeroizing::new(next.clone()), 2)
-            .unwrap();
+        assert_eq!(
+            entry
+                .change_password(Zeroizing::new(next.clone()), 2)
+                .unwrap(),
+            PasswordChange::HistoryDropped
+        );
         assert_eq!(entry.password(), next);
         assert!(entry.password_history().is_empty());
         assert!(entry.budget_len() <= MAX_ENTRY_BYTES);
