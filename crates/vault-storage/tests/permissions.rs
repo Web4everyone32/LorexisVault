@@ -157,7 +157,11 @@ mod windows {
         // SDDL writes well-known accounts by alias: the built-in
         // Administrator (relative identifier 500), which hosted runners use,
         // appears as `LA` rather than its full SID.
-        let owner = if sid.ends_with("-500") { "LA" } else { sid.as_str() };
+        let owner = if sid.ends_with("-500") {
+            "LA"
+        } else {
+            sid.as_str()
+        };
         assert_eq!(acl, format!("D:AI(A;ID;FA;;;{owner})"));
         assert_eq!(broad_access_warning(&path).unwrap(), None);
 
