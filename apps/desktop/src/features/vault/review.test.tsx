@@ -177,7 +177,7 @@ describe("clipboard", () => {
   test("shows a failure until it is resolved, whatever else is announced", async () => {
     const { vault, user } = await copied();
     act(() => vault.emit("clipboard-clear", "failed"));
-    expect(screen.getByRole("alert")).toHaveTextContent("The copied value may still be there.");
+    expect(screen.getByRole("alert")).toHaveTextContent("the copied value may still be there.");
     await expectAccessible();
     await user.click(button("Remove from favorites"));
     await waitFor(() => expect(notifications()).toHaveTextContent("Removed from favorites."));
