@@ -99,7 +99,21 @@ Integrated on `main` (pull request 1) on 2026-12-22, Windows 11, stable Rust 1.1
 | `cargo deny --locked check` (0.22.3) | PASSED | advisories, bans, licenses, sources ok |
 | `scripts/release-dry-run.ps1 -ExpectedTag v0.0.0 -Offline` under Windows PowerShell 5.1 | PASSED | Run by the CI subagent at `a105042`: `lvault-0.0.0-x86_64-pc-windows-msvc.zip`, SHA-256 `8fcece5ddecf745193f50413ec443cb41984eea6071074ed3e852be019b8f2fa`; `v9.9.9` rejected |
 | `git diff --check` | PASSED | |
-| Hosted CI on Linux, Windows, and macOS | PENDING | [Pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1) |
-| Publishing on FAT32 or exFAT volumes, rollback detection | NOT RUN | Hard-link fallback and freshness checks are not implemented yet |
+| Hosted CI on Linux, Windows, and macOS | PASSED | [Pull request 1 run](https://github.com/Web4everyone32/LorexisVault/actions/runs/50926894414) at `88eae91` |
+| Publishing on FAT32 or exFAT volumes, rollback detection | NOT RUN | The copy fallback is implemented and unit-tested; no real FAT or exFAT volume was tested, and freshness checks are not implemented |
 
 Storage tests cover persistence of passphrase changes and rotation, compare-and-swap conflicts with two stores and four threads, a held write lock reported as busy, an aborted writer process recovered from its hot journal, schema deviations through both open paths, corrupt files, and absence of a plaintext marker and passphrase in the database and sidecars. Recovery tests cover the Python package, chunk-boundary round trips, wrong passphrases, altered salt, MAC, nonce, and payload, truncation at a chunk boundary, unsupported headers rejected before derivation in under a second, binding of the stream to the preflighted prefix and length, and passphrase validation without normalization.
+
+## CLI, export, and restore milestone
+
+Pull request 2, 2026-12-22, Windows 11, stable Rust 1.100.1.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| `cargo +stable clippy --workspace --all-targets --locked -- -D warnings` | PASSED | Workspace at `6216e48` |
+| `cargo +stable test --workspace --locked --no-fail-fast` | PASSED | 191 passed, 0 failed, 2 ignored (the two 1 GiB tests) |
+| `cargo +stable test -p vault-storage --release --locked --test lifecycle -- --ignored` | PASSED | A commit past 1 GiB is refused with `TooLarge`, base unchanged, 11.65 s; CI runs it on Linux |
+| Hosted release dry run | PASSED | [Run 50931229239](https://github.com/Web4everyone32/LorexisVault/actions/runs/50931229239): macOS, Ubuntu, and Windows under PowerShell 7 and 5.1 |
+| Independent review (AI subagent, not an external audit) | PASSED after fixes | Storage, transfer, and CLI. Fixed: sidecar-named destinations including Windows trailing dots and spaces, the 1 GiB bound, stray sidecar reporting, schema root pages, late profile validation, timing-based tests, terminal escapes in `get --field` and invisible format characters, cleanup while busy, decode error mapping, and id-prefix shadowing. Deferred items are in [known issues](KNOWN_ISSUES.md) |
+| Interactive terminal prompts | NOT RUN | Only the `--passphrase-stdin` path is tested |
+| Interrupted restore | NOT RUN | No crash-injection test for restore yet |

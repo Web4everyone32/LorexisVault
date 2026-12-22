@@ -1,0 +1,1062 @@
+//! Command implementations. Each command that needs vault contents asks for
+//! the passphrase and authenticates on its own; no session outlives a command.
+
+use std::ffi::OsString;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use vault_core::{Entry, KdfProfile, UnlockedVault};
+use vault_format::v1::{FORMAT_VERSION, RecordId, VaultSnapshot};
+use vault_storage::VaultStore;
+use zeroize::Zeroizing;
+
+use crate::args::{Opt, Parsed, flag, parse, repeated, value};
+use crate::error::{CliError, OK};
+use crate::generate::{self, Classes, DEFAULT_LENGTH};
+use crate::help;
+use crate::paths::{self, Source};
+use crate::prompt::Prompter;
+
+/// Options for the global flags given before the command name.
+pub struct Globals {
+    pub vault: Option<OsString>,
+    pub passphrase_stdin: bool,
+}
+
+/// Run one command and return its exit code.
+pub fn run(command: &str, args: &[OsString], globals: Globals) -> Result<u8, CliError> {
+    let spec = help::command(command).ok_or_else(CliError::unsupported)?;
+    let parsed = parse(args, spec.options, spec.positionals)?;
+    if parsed.has("--help") {
+        if args.len() != 1 {
+            return Err(CliError::usage("--help takes no other arguments"));
+        }
+        println!("{}", spec.help);
+        return Ok(OK);
+    }
+    let mut ctx = Context::new(&parsed, globals);
+    match spec.name {
+        "init" => init(&mut ctx, &parsed),
+        "unlock" => unlock(&mut ctx),
+        "lock" => lock(),
+        "status" => status(&ctx),
+        "add" => add(&mut ctx, &parsed),
+        "get" => get(&mut ctx, &parsed),
+        "list" => list(&mut ctx, &parsed),
+        "search" => search(&mut ctx, &parsed),
+        "edit" => edit(&mut ctx, &parsed),
+        "remove" => remove(&mut ctx, &parsed),
+        "generate" => generate_command(&parsed),
+        "backup" => backup(&mut ctx, &parsed),
+        "export" => export(&mut ctx, &parsed),
+        "verify-package" => verify_package_command(&mut ctx, &parsed),
+        "restore" => restore(&mut ctx, &parsed),
+        "change-password" => change_password(&mut ctx, &parsed),
+        "rotate-key" => rotate_key(&mut ctx),
+        "config" => config(&ctx),
+        "doctor" => doctor(&ctx),
+        "version" => {
+            println!("lvault {}", env!("CARGO_PKG_VERSION"));
+            Ok(OK)
+        }
+        _ => Err(CliError::unsupported()),
+    }
+}
+
+/// Generator options shared by `add`, `edit`, and `generate`.
+pub const GENERATOR_OPTIONS: [Opt; 5] = [
+    value("--length"),
+    flag("--no-lowercase"),
+    flag("--no-uppercase"),
+    flag("--no-digits"),
+    flag("--no-symbols"),
+];
+
+pub const INIT_OPTIONS: [Opt; 1] = [value("--kdf-profile")];
+pub const ADD_OPTIONS: [Opt; 12] = [
+    value("--title"),
+    value("--username"),
+    value("--url"),
+    repeated("--tag"),
+    flag("--favorite"),
+    flag("--notes"),
+    flag("--generate"),
+    GENERATOR_OPTIONS[0],
+    GENERATOR_OPTIONS[1],
+    GENERATOR_OPTIONS[2],
+    GENERATOR_OPTIONS[3],
+    GENERATOR_OPTIONS[4],
+];
+pub const GET_OPTIONS: [Opt; 2] = [flag("--show-password"), value("--field")];
+pub const LIST_OPTIONS: [Opt; 2] = [value("--tag"), flag("--favorites")];
+pub const EDIT_OPTIONS: [Opt; 17] = [
+    value("--title"),
+    value("--username"),
+    value("--url"),
+    flag("--password"),
+    flag("--generate"),
+    flag("--notes"),
+    flag("--clear-notes"),
+    flag("--favorite"),
+    flag("--no-favorite"),
+    repeated("--tag"),
+    repeated("--remove-tag"),
+    flag("--clear-tags"),
+    GENERATOR_OPTIONS[0],
+    GENERATOR_OPTIONS[1],
+    GENERATOR_OPTIONS[2],
+    GENERATOR_OPTIONS[3],
+    GENERATOR_OPTIONS[4],
+];
+pub const REMOVE_OPTIONS: [Opt; 1] = [flag("--yes")];
+pub const CHANGE_PASSWORD_OPTIONS: [Opt; 1] = [value("--kdf-profile")];
+pub const RESTORE_OPTIONS: [Opt; 1] = [value("--kdf-profile")];
+
+struct Context {
+    vault_flag: Option<OsString>,
+    prompter: Prompter,
+}
+
+impl Context {
+    fn new(parsed: &Parsed, globals: Globals) -> Self {
+        let vault_flag = parsed
+            .os_value("--vault")
+            .map(OsString::from)
+            .or(globals.vault);
+        let stdin = globals.passphrase_stdin || parsed.has("--passphrase-stdin");
+        Self {
+            vault_flag,
+            prompter: Prompter::new(stdin),
+        }
+    }
+
+    fn vault_path(&self) -> Result<(PathBuf, Source), CliError> {
+        paths::resolve(self.vault_flag.as_deref())
+    }
+
+    /// Open the configured vault and load its rows. A missing file exits 5.
+    fn open(&self) -> Result<Opened, CliError> {
+        let (path, _) = self.vault_path()?;
+        if !path.exists() {
+            return Err(CliError::not_found(
+                "no vault at the configured path; run lvault init to create one",
+            ));
+        }
+        let store = VaultStore::open(&path)?;
+        let snapshot = store.load()?;
+        Ok(Opened { store, snapshot })
+    }
+
+    fn passphrase(&mut self) -> Result<Zeroizing<String>, CliError> {
+        self.prompter
+            .secret("Vault passphrase: ", "vault passphrase")
+    }
+
+    /// Open, ask for the passphrase, and authenticate.
+    fn unlock(&mut self) -> Result<Unlocked, CliError> {
+        self.prompter.ensure_available()?;
+        let opened = self.open()?;
+        let passphrase = self.passphrase()?;
+        let session = UnlockedVault::unlock(&opened.snapshot, passphrase.as_bytes())?;
+        Ok(Unlocked {
+            opened,
+            session,
+            passphrase,
+        })
+    }
+}
+
+struct Opened {
+    store: VaultStore,
+    snapshot: VaultSnapshot,
+}
+
+struct Unlocked {
+    opened: Opened,
+    session: UnlockedVault,
+    passphrase: Zeroizing<String>,
+}
+
+impl Unlocked {
+    /// Decrypt and decode every entry, sorted by title and then identifier.
+    fn entries(&self) -> Result<Vec<(RecordId, Entry)>, CliError> {
+        decode_entries(&self.session, &self.opened.snapshot)
+    }
+
+    /// Commit a staged snapshot against the snapshot this command loaded.
+    fn commit(&mut self, next: &VaultSnapshot) -> Result<(), CliError> {
+        self.opened.store.commit(&self.opened.snapshot, next)?;
+        Ok(())
+    }
+}
+
+fn decode_entries(
+    session: &UnlockedVault,
+    snapshot: &VaultSnapshot,
+) -> Result<Vec<(RecordId, Entry)>, CliError> {
+    let mut entries = Vec::new();
+    for id in session.record_ids() {
+        let contents = session.read_record(snapshot, id)?;
+        // A stored entry that fails to decode is damaged data, not a usage
+        // mistake: report it as a runtime error that names the record.
+        let entry = Entry::decode(contents.expose_secret()).map_err(|_| {
+            CliError::runtime(format!("stored entry {} could not be decoded", hex(id)))
+        })?;
+        entries.push((*id, entry));
+    }
+    entries.sort_by(|(a_id, a), (b_id, b)| {
+        a.title()
+            .to_lowercase()
+            .cmp(&b.title().to_lowercase())
+            .then_with(|| a.title().cmp(b.title()))
+            .then_with(|| a_id.cmp(b_id))
+    });
+    Ok(entries)
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+fn hex(id: &RecordId) -> String {
+    id.as_bytes()
+        .iter()
+        .fold(String::with_capacity(32), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
+}
+
+fn short_id(id: &RecordId) -> String {
+    hex(id)[..8].to_owned()
+}
+
+/// Escape control characters in a stored value before showing it on a
+/// terminal, so stored data cannot emit terminal control sequences.
+fn display(text: &str) -> String {
+    escape(text, false)
+}
+
+/// Like [`display`], but keeps tabs and line breaks for multi-line notes.
+fn display_lines(text: &str) -> String {
+    escape(text, true)
+}
+
+fn escape(text: &str, keep_lines: bool) -> String {
+    text.chars()
+        .flat_map(|c| {
+            if keep_lines && matches!(c, '\n' | '\t') {
+                vec![c]
+            } else if c.is_control() || is_invisible_format(c) {
+                c.escape_default().collect::<Vec<_>>()
+            } else {
+                vec![c]
+            }
+        })
+        .collect()
+}
+
+/// Format characters that reorder or hide text: bidirectional controls,
+/// zero-width characters, line and paragraph separators, and the byte order
+/// mark. Escaping them keeps a title from being shown as something else.
+fn is_invisible_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+    )
+}
+
+fn kdf_profile(parsed: &Parsed) -> Result<KdfProfile, CliError> {
+    match parsed.str_value("--kdf-profile")? {
+        None | Some("default") => Ok(KdfProfile::V1_DEFAULT),
+        Some("minimum") => {
+            eprintln!(
+                "warning: --kdf-profile minimum is for automated tests only and weakens passphrase protection"
+            );
+            Ok(KdfProfile::V1_MINIMUM)
+        }
+        Some(_) => Err(CliError::usage("--kdf-profile must be default or minimum")),
+    }
+}
+
+fn check_new_passphrase(passphrase: &str) -> Result<(), CliError> {
+    if passphrase.is_empty() || passphrase.len() > 1024 {
+        return Err(CliError::runtime("the passphrase must be 1 to 1024 bytes"));
+    }
+    Ok(())
+}
+
+fn new_passphrase(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError> {
+    let passphrase = prompter.new_secret(
+        "New vault passphrase: ",
+        "Confirm new vault passphrase: ",
+        "new vault passphrase",
+    )?;
+    check_new_passphrase(&passphrase)?;
+    Ok(passphrase)
+}
+
+fn refuse_existing(path: &Path) -> Result<(), CliError> {
+    if vault_storage::has_reserved_suffix(path) {
+        return Err(vault_storage::StorageError::ReservedName.into());
+    }
+    let mut journal = path.as_os_str().to_owned();
+    journal.push("-journal");
+    if path.exists() || Path::new(&journal).exists() {
+        return Err(CliError::conflict(
+            "a file already exists at the destination",
+        ));
+    }
+    Ok(())
+}
+
+fn init(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let profile = kdf_profile(parsed)?;
+    let (path, _) = ctx.vault_path()?;
+    refuse_existing(&path)?;
+    ctx.prompter.ensure_available()?;
+    let passphrase = new_passphrase(&mut ctx.prompter)?;
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent).map_err(|error| {
+            CliError::runtime(format!(
+                "could not create the vault directory: {}",
+                error.kind()
+            ))
+        })?;
+    }
+    let staged = UnlockedVault::create(passphrase.as_bytes(), profile)?;
+    VaultStore::create(&path, &staged.snapshot)?;
+    println!("Created an empty vault at {}", path.display());
+    Ok(OK)
+}
+
+fn unlock(ctx: &mut Context) -> Result<u8, CliError> {
+    let unlocked = ctx.unlock()?;
+    let entries = unlocked.entries()?;
+    println!("Unlocked the vault and verified {} entries.", entries.len());
+    println!(
+        "lvault keeps no session: each command asks for the passphrase, authenticates on its own, and wipes its keys on exit."
+    );
+    Ok(OK)
+}
+
+fn lock() -> Result<u8, CliError> {
+    println!(
+        "lvault holds no unlocked session, so there is nothing to lock. Each command authenticates on its own and wipes its keys on exit."
+    );
+    Ok(OK)
+}
+
+fn status(ctx: &Context) -> Result<u8, CliError> {
+    let (path, _) = ctx.vault_path()?;
+    println!("vault: {}", path.display());
+    if !path.exists() {
+        println!("exists: no");
+        return Err(CliError::not_found("no vault at the configured path"));
+    }
+    let opened = ctx.open()?;
+    println!("exists: yes");
+    println!("format version: {FORMAT_VERSION}");
+    println!(
+        "key generation: {} (from the public header; not authenticated)",
+        opened.snapshot.header.active_generation
+    );
+    println!(
+        "records: {} (stored row count; not authenticated)",
+        opened.snapshot.records.len()
+    );
+    Ok(OK)
+}
+
+fn generator_classes(parsed: &Parsed) -> Classes {
+    Classes {
+        lowercase: !parsed.has("--no-lowercase"),
+        uppercase: !parsed.has("--no-uppercase"),
+        digits: !parsed.has("--no-digits"),
+        symbols: !parsed.has("--no-symbols"),
+    }
+}
+
+fn generator_length(parsed: &Parsed) -> Result<usize, CliError> {
+    match parsed.str_value("--length")? {
+        None => Ok(DEFAULT_LENGTH),
+        Some(text) => text
+            .parse::<usize>()
+            .ok()
+            .filter(|length| (generate::MIN_LENGTH..=generate::MAX_LENGTH).contains(length))
+            .ok_or_else(|| {
+                CliError::usage(format!(
+                    "--length must be {} to {}",
+                    generate::MIN_LENGTH,
+                    generate::MAX_LENGTH
+                ))
+            }),
+    }
+}
+
+fn uses_generator_options(parsed: &Parsed) -> bool {
+    GENERATOR_OPTIONS
+        .iter()
+        .any(|option| parsed.has(option.name))
+}
+
+fn generate_command(parsed: &Parsed) -> Result<u8, CliError> {
+    let password = generate::generate(generator_length(parsed)?, generator_classes(parsed))?;
+    println!("{}", *password);
+    Ok(OK)
+}
+
+/// Read a new entry password, or generate one.
+fn entry_password(prompter: &mut Prompter, parsed: &Parsed) -> Result<Zeroizing<String>, CliError> {
+    if parsed.has("--generate") {
+        return generate::generate(generator_length(parsed)?, generator_classes(parsed));
+    }
+    prompter.new_secret(
+        "Entry password (empty for none): ",
+        "Confirm entry password: ",
+        "entry password",
+    )
+}
+
+fn entry_notes(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError> {
+    prompter.secret("Entry notes (one line): ", "entry notes")
+}
+
+fn add(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let title = match (
+        parsed.str_value("--title")?,
+        parsed.positional_str(0, "title")?,
+    ) {
+        (Some(_), Some(_)) => return Err(CliError::usage("give the title once")),
+        (Some(title), None) | (None, Some(title)) => title,
+        (None, None) => return Err(CliError::usage("add needs a title")),
+    };
+    if uses_generator_options(parsed) && !parsed.has("--generate") {
+        return Err(CliError::usage("generator options need --generate"));
+    }
+    let time = now();
+    let mut entry = Entry::new(title, time)?;
+    if let Some(username) = parsed.str_value("--username")? {
+        entry.set_username(username)?;
+    }
+    if let Some(url) = parsed.str_value("--url")? {
+        entry.set_url(url)?;
+    }
+    entry.set_tags(parsed.str_values("--tag")?)?;
+    entry.set_favorite(parsed.has("--favorite"));
+    if parsed.has("--generate") {
+        // Validate generator options before asking for any secret.
+        generator_length(parsed)?;
+    }
+
+    let mut unlocked = ctx.unlock()?;
+    let entries = unlocked.entries()?;
+    if entries
+        .iter()
+        .any(|(_, existing)| existing.title() == entry.title())
+    {
+        return Err(CliError::conflict(
+            "an entry with this title already exists",
+        ));
+    }
+    entry.set_password(entry_password(&mut ctx.prompter, parsed)?)?;
+    if parsed.has("--notes") {
+        entry.set_notes(entry_notes(&mut ctx.prompter)?)?;
+    }
+    let encoded = entry.encode()?;
+    let (id, staged) = unlocked
+        .session
+        .insert_record(&unlocked.opened.snapshot, &encoded)?;
+    unlocked.commit(&staged.snapshot)?;
+    println!("Added entry {} ({})", short_id(&id), display(entry.title()));
+    if parsed.has("--generate") {
+        println!("A generated password was stored. Show it with lvault get --field password.");
+    }
+    Ok(OK)
+}
+
+/// Find one entry by full or unique-prefix identifier (at least eight hex
+/// digits), exact title, or unique case-insensitive title.
+fn select(entries: &[(RecordId, Entry)], selector: &str) -> Result<usize, CliError> {
+    let ambiguous =
+        || CliError::usage("the selector matches more than one entry; use the entry id");
+    let lower = selector.to_ascii_lowercase();
+    if (8..=32).contains(&lower.len()) && lower.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let matches: Vec<usize> = (0..entries.len())
+            .filter(|&i| hex(&entries[i].0).starts_with(&lower))
+            .collect();
+        match matches.as_slice() {
+            // An id match wins only when no other entry has that exact title.
+            [index] => {
+                if (0..entries.len()).any(|i| i != *index && entries[i].1.title() == selector) {
+                    return Err(ambiguous());
+                }
+                return Ok(*index);
+            }
+            [] => {}
+            _ => return Err(ambiguous()),
+        }
+    }
+    for exact in [true, false] {
+        let matches: Vec<usize> = (0..entries.len())
+            .filter(|&i| {
+                let title = entries[i].1.title();
+                if exact {
+                    title == selector
+                } else {
+                    title.to_lowercase() == selector.to_lowercase()
+                }
+            })
+            .collect();
+        match matches.as_slice() {
+            [index] => return Ok(*index),
+            [] => {}
+            _ => return Err(ambiguous()),
+        }
+    }
+    Err(CliError::not_found("entry not found"))
+}
+
+fn selector<'a>(parsed: &'a Parsed, command: &str) -> Result<&'a str, CliError> {
+    parsed
+        .positional_str(0, "entry selector")?
+        .ok_or_else(|| CliError::usage(format!("{command} needs an entry id or title")))
+}
+
+fn get(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let selector = selector(parsed, "get")?;
+    let field = parsed.str_value("--field")?;
+    if let Some(field) = field
+        && !matches!(
+            field,
+            "id" | "title" | "username" | "password" | "url" | "notes"
+        )
+    {
+        return Err(CliError::usage(
+            "--field must be id, title, username, password, url, or notes",
+        ));
+    }
+    parsed.exclusive("--field", "--show-password")?;
+    let unlocked = ctx.unlock()?;
+    let entries = unlocked.entries()?;
+    let (id, entry) = &entries[select(&entries, selector)?];
+    if let Some(field) = field {
+        let value: Zeroizing<String> = Zeroizing::new(match field {
+            "id" => hex(id),
+            "title" => display(entry.title()),
+            "username" => display(entry.username()),
+            // The password is printed exactly, so scripts can use it.
+            "password" => entry.password().to_owned(),
+            "url" => display(entry.url()),
+            _ => display_lines(entry.notes()),
+        });
+        println!("{}", *value);
+        return Ok(OK);
+    }
+    let mut out = Zeroizing::new(String::new());
+    let _ = writeln!(out, "id: {}", hex(id));
+    let _ = writeln!(out, "title: {}", display(entry.title()));
+    let _ = writeln!(out, "username: {}", display(entry.username()));
+    if parsed.has("--show-password") {
+        let _ = writeln!(out, "password: {}", display(entry.password()));
+    } else if entry.password().is_empty() {
+        let _ = writeln!(out, "password: (none)");
+    } else {
+        let _ = writeln!(
+            out,
+            "password: ******** (hidden; use --show-password or --field password)"
+        );
+    }
+    let _ = writeln!(out, "url: {}", display(entry.url()));
+    let _ = writeln!(out, "notes: {}", display(entry.notes()));
+    let _ = writeln!(out, "tags: {}", entry.tags().join(", "));
+    let _ = writeln!(
+        out,
+        "favorite: {}",
+        if entry.favorite() { "yes" } else { "no" }
+    );
+    let _ = writeln!(out, "created: {}", entry.created());
+    let _ = write!(out, "modified: {}", entry.modified());
+    println!("{}", *out);
+    Ok(OK)
+}
+
+fn print_summary(entries: &[&(RecordId, Entry)]) {
+    for (id, entry) in entries {
+        let star = if entry.favorite() { " *" } else { "" };
+        println!("{}  {}{star}", short_id(id), display(entry.title()));
+    }
+}
+
+fn list(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let tag = parsed.str_value("--tag")?;
+    let favorites = parsed.has("--favorites");
+    let unlocked = ctx.unlock()?;
+    let entries = unlocked.entries()?;
+    let shown: Vec<_> = entries
+        .iter()
+        .filter(|(_, entry)| !favorites || entry.favorite())
+        .filter(|(_, entry)| tag.is_none_or(|tag| entry.tags().iter().any(|t| t == tag)))
+        .collect();
+    print_summary(&shown);
+    Ok(OK)
+}
+
+fn search(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let query = parsed
+        .positional_str(0, "search query")?
+        .ok_or_else(|| CliError::usage("search needs a query"))?
+        .to_lowercase();
+    if query.is_empty() {
+        return Err(CliError::usage("search needs a non-empty query"));
+    }
+    let unlocked = ctx.unlock()?;
+    let entries = unlocked.entries()?;
+    let shown: Vec<_> = entries
+        .iter()
+        .filter(|(_, entry)| {
+            entry.title().to_lowercase().contains(&query)
+                || entry.username().to_lowercase().contains(&query)
+                || entry.url().to_lowercase().contains(&query)
+                || entry
+                    .tags()
+                    .iter()
+                    .any(|tag| tag.to_lowercase().contains(&query))
+        })
+        .collect();
+    print_summary(&shown);
+    Ok(OK)
+}
+
+fn edit(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let selector = selector(parsed, "edit")?;
+    parsed.exclusive("--password", "--generate")?;
+    parsed.exclusive("--notes", "--clear-notes")?;
+    parsed.exclusive("--favorite", "--no-favorite")?;
+    if uses_generator_options(parsed) && !parsed.has("--generate") {
+        return Err(CliError::usage("generator options need --generate"));
+    }
+    let changes = EDIT_OPTIONS
+        .iter()
+        .filter(|option| !GENERATOR_OPTIONS.iter().any(|g| g.name == option.name))
+        .any(|option| parsed.has(option.name));
+    if !changes {
+        return Err(CliError::usage("edit needs at least one change"));
+    }
+    if parsed.has("--generate") {
+        generator_length(parsed)?;
+    }
+    let mut unlocked = ctx.unlock()?;
+    let entries = unlocked.entries()?;
+    let index = select(&entries, selector)?;
+    let (id, original) = &entries[index];
+    let mut entry = original.clone();
+    if let Some(title) = parsed.str_value("--title")? {
+        entry.set_title(title)?;
+        if entries
+            .iter()
+            .any(|(other, existing)| other != id && existing.title() == entry.title())
+        {
+            return Err(CliError::conflict(
+                "an entry with this title already exists",
+            ));
+        }
+    }
+    if let Some(username) = parsed.str_value("--username")? {
+        entry.set_username(username)?;
+    }
+    if let Some(url) = parsed.str_value("--url")? {
+        entry.set_url(url)?;
+    }
+    if parsed.has("--favorite") {
+        entry.set_favorite(true);
+    }
+    if parsed.has("--no-favorite") {
+        entry.set_favorite(false);
+    }
+    let mut tags: Vec<String> = if parsed.has("--clear-tags") {
+        Vec::new()
+    } else {
+        entry.tags().to_vec()
+    };
+    let removed = parsed.str_values("--remove-tag")?;
+    tags.retain(|tag| !removed.contains(&tag.as_str()));
+    tags.extend(parsed.str_values("--tag")?.into_iter().map(str::to_owned));
+    entry.set_tags(tags)?;
+    if parsed.has("--password") || parsed.has("--generate") {
+        entry.set_password(entry_password(&mut ctx.prompter, parsed)?)?;
+    }
+    if parsed.has("--notes") {
+        entry.set_notes(entry_notes(&mut ctx.prompter)?)?;
+    }
+    if parsed.has("--clear-notes") {
+        entry.set_notes(Zeroizing::new(String::new()))?;
+    }
+    entry.set_modified(now().max(entry.created()));
+    let encoded = entry.encode()?;
+    let staged = unlocked
+        .session
+        .put_record(&unlocked.opened.snapshot, id, &encoded)?;
+    unlocked.commit(&staged.snapshot)?;
+    println!(
+        "Updated entry {} ({})",
+        short_id(id),
+        display(entry.title())
+    );
+    Ok(OK)
+}
+
+fn remove(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let selector = selector(parsed, "remove")?;
+    let confirmed = parsed.has("--yes");
+    if !confirmed && ctx.prompter.stdin_mode() {
+        return Err(CliError::usage(
+            "remove with --passphrase-stdin needs --yes",
+        ));
+    }
+    let mut unlocked = ctx.unlock()?;
+    let entries = unlocked.entries()?;
+    let (id, entry) = &entries[select(&entries, selector)?];
+    if !confirmed
+        && !ctx.prompter.confirm(&format!(
+            "Remove entry {} ({})?",
+            short_id(id),
+            display(entry.title())
+        ))?
+    {
+        println!("Nothing was removed.");
+        return Ok(OK);
+    }
+    let staged = unlocked
+        .session
+        .remove_record(&unlocked.opened.snapshot, id)?;
+    unlocked.commit(&staged.snapshot)?;
+    println!(
+        "Removed entry {} ({})",
+        short_id(id),
+        display(entry.title())
+    );
+    Ok(OK)
+}
+
+fn backup(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let destination = PathBuf::from(
+        parsed
+            .positionals
+            .first()
+            .ok_or_else(|| CliError::usage("backup needs a destination path"))?,
+    );
+    refuse_existing(&destination)?;
+    let unlocked = ctx.unlock()?;
+    unlocked.entries()?;
+    unlocked.opened.store.backup_to(&destination)?;
+    let copy = VaultStore::open_untrusted_snapshot(&destination)
+        .and_then(|store| store.load())
+        .map_err(|_| CliError::runtime("the backup was written but could not be read back"))?;
+    let verified = UnlockedVault::unlock(&copy, unlocked.passphrase.as_bytes())
+        .and_then(|session| session.verify_all(&copy).map(|()| session))
+        .map_err(|_| CliError::runtime("the backup was written but failed verification"))?;
+    let count = decode_entries(&verified, &copy)?.len();
+    println!(
+        "Wrote a backup to {} and verified it by unlocking ({count} entries).",
+        destination.display()
+    );
+    Ok(OK)
+}
+
+fn recovery_passphrase(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError> {
+    prompter.secret("Recovery passphrase: ", "recovery passphrase")
+}
+
+fn new_recovery_passphrase(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError> {
+    let passphrase = prompter.new_secret(
+        "New recovery passphrase: ",
+        "Confirm new recovery passphrase: ",
+        "new recovery passphrase",
+    )?;
+    check_new_passphrase(&passphrase)?;
+    Ok(passphrase)
+}
+
+fn positional(parsed: &Parsed, index: usize, what: &str) -> Result<PathBuf, CliError> {
+    parsed
+        .positionals
+        .get(index)
+        .map(PathBuf::from)
+        .ok_or_else(|| CliError::usage(format!("missing {what}")))
+}
+
+fn export(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let package = positional(parsed, 0, "package path")?;
+    refuse_existing(&package)?;
+    ctx.prompter.ensure_available()?;
+    let (path, _) = ctx.vault_path()?;
+    if !path.exists() {
+        return Err(CliError::not_found(
+            "no vault at the configured path; run lvault init to create one",
+        ));
+    }
+    let passphrase = ctx.passphrase()?;
+    let recovery = new_recovery_passphrase(&mut ctx.prompter)?;
+    let summary =
+        vault_recovery::export_vault(&path, passphrase.as_bytes(), recovery.as_bytes(), &package)?;
+    println!(
+        "Wrote an encrypted recovery package to {} ({} records, generation {}) and verified that it decrypts to the vault.",
+        package.display(),
+        summary.records,
+        summary.generation.get()
+    );
+    Ok(OK)
+}
+
+fn verify_package_command(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let package = positional(parsed, 0, "package path")?;
+    if !package.exists() {
+        return Err(CliError::not_found("no recovery package at that path"));
+    }
+    ctx.prompter.ensure_available()?;
+    let recovery = recovery_passphrase(&mut ctx.prompter)?;
+    let passphrase = ctx.passphrase()?;
+    let summary =
+        vault_recovery::verify_package(&package, recovery.as_bytes(), passphrase.as_bytes())?;
+    println!(
+        "The recovery package decrypts, unlocks, and verifies ({} records, generation {}).",
+        summary.records,
+        summary.generation.get()
+    );
+    Ok(OK)
+}
+
+fn restore(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let profile = kdf_profile(parsed)?;
+    let package = positional(parsed, 0, "package path")?;
+    let destination = positional(parsed, 1, "destination vault path")?;
+    if !package.exists() {
+        return Err(CliError::not_found("no recovery package at that path"));
+    }
+    refuse_existing(&destination)?;
+    ctx.prompter.ensure_available()?;
+    let recovery = recovery_passphrase(&mut ctx.prompter)?;
+    let passphrase = ctx.passphrase()?;
+    let summary = vault_recovery::restore_vault(
+        &package,
+        recovery.as_bytes(),
+        passphrase.as_bytes(),
+        &destination,
+        profile,
+    )?;
+    println!(
+        "Restored {} records into a new vault at {}. The restored vault has a new identity and keys and opens with the same vault passphrase.",
+        summary.records,
+        destination.display()
+    );
+    Ok(OK)
+}
+
+fn change_password(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let profile = kdf_profile(parsed)?;
+    let mut unlocked = ctx.unlock()?;
+    let new = new_passphrase(&mut ctx.prompter)?;
+    let staged = unlocked.session.change_passphrase(
+        &unlocked.opened.snapshot,
+        unlocked.passphrase.as_bytes(),
+        new.as_bytes(),
+        profile,
+    )?;
+    unlocked.commit(&staged.snapshot)?;
+    println!("Changed the vault passphrase.");
+    Ok(OK)
+}
+
+fn rotate_key(ctx: &mut Context) -> Result<u8, CliError> {
+    let mut unlocked = ctx.unlock()?;
+    let staged = unlocked
+        .session
+        .rotate(&unlocked.opened.snapshot, unlocked.passphrase.as_bytes())?;
+    unlocked.commit(&staged.snapshot)?;
+    println!(
+        "Rotated the vault key to generation {}.",
+        staged.session.generation().get()
+    );
+    Ok(OK)
+}
+
+fn config(ctx: &Context) -> Result<u8, CliError> {
+    let (path, source) = ctx.vault_path()?;
+    let profile = KdfProfile::V1_DEFAULT;
+    println!("vault: {}", path.display());
+    println!("vault source: {source}");
+    println!(
+        "secret input: {}",
+        if ctx.prompter.stdin_mode() {
+            "standard input, one line per prompt (--passphrase-stdin)"
+        } else {
+            "hidden terminal prompt"
+        }
+    );
+    println!(
+        "new passphrase KDF: Argon2id, {} KiB, {} passes, {} lanes",
+        profile.memory_kib, profile.passes, profile.lanes
+    );
+    println!("configuration file: none; settings come from options and environment variables");
+    Ok(OK)
+}
+
+fn doctor(ctx: &Context) -> Result<u8, CliError> {
+    let (path, _) = ctx.vault_path()?;
+    println!("vault: {}", path.display());
+    let metadata = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            println!("error: no vault file at this path");
+            return Err(CliError::not_found("no vault at the configured path"));
+        }
+        Err(error) => {
+            return Err(CliError::runtime(format!(
+                "could not inspect the vault file: {}",
+                error.kind()
+            )));
+        }
+    };
+    let mut problems = 0;
+    if metadata.is_file() {
+        println!("ok: vault file exists ({} bytes)", metadata.len());
+    } else {
+        println!("error: the vault path is not a regular file");
+        problems += 1;
+    }
+    let mut journal = false;
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let mut sidecar = path.as_os_str().to_owned();
+        sidecar.push(suffix);
+        if Path::new(&sidecar).exists() {
+            if suffix == "-journal" {
+                journal = true;
+                println!(
+                    "warning: a rollback journal from an interrupted write is present; the next command that opens the vault recovers it"
+                );
+            } else {
+                println!("error: unexpected {suffix} sidecar; v1 vaults never use WAL mode");
+                problems += 1;
+            }
+        }
+    }
+    if !journal && problems == 0 {
+        println!("ok: no journal sidecars");
+    }
+    report_permissions(&metadata);
+    if journal || problems > 0 {
+        println!("skipped: schema verification (resolve the findings above first)");
+    } else {
+        match VaultStore::open_untrusted_snapshot(&path).and_then(|store| store.load()) {
+            Ok(snapshot) => match snapshot.validate_structure() {
+                Ok(()) => println!(
+                    "ok: v1 schema and structure verified without a passphrase (format version {FORMAT_VERSION}, generation {}, {} records)",
+                    snapshot.header.active_generation,
+                    snapshot.records.len()
+                ),
+                Err(_) => {
+                    println!("error: the stored rows are structurally invalid");
+                    problems += 1;
+                }
+            },
+            Err(error) => {
+                println!("error: {}", CliError::from(error).message);
+                problems += 1;
+            }
+        }
+    }
+    println!(
+        "note: doctor does not authenticate the vault; run lvault unlock to verify every entry"
+    );
+    if problems > 0 {
+        return Err(CliError::runtime(format!(
+            "doctor found {problems} problem(s)"
+        )));
+    }
+    Ok(OK)
+}
+
+#[cfg(unix)]
+fn report_permissions(metadata: &std::fs::Metadata) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = metadata.permissions().mode() & 0o777;
+    if mode & 0o077 == 0 {
+        println!("ok: permissions {mode:o} allow only the owner");
+    } else {
+        println!("warning: permissions {mode:o} allow access by other users; run chmod 600");
+    }
+}
+
+#[cfg(not(unix))]
+fn report_permissions(metadata: &std::fs::Metadata) {
+    if metadata.permissions().readonly() {
+        println!("warning: the vault file is read-only, so changes will fail");
+    }
+    println!("not checked: access control lists on this platform");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(title: &str) -> Entry {
+        Entry::new(title, 0).unwrap()
+    }
+
+    fn id(first: u8) -> RecordId {
+        let mut bytes = [0x11; 16];
+        bytes[0] = first;
+        RecordId::new(bytes).unwrap()
+    }
+
+    #[test]
+    fn selection_by_id_prefix_and_title() {
+        let entries = vec![
+            (id(0xaa), entry("Mail")),
+            (id(0xab), entry("mail")),
+            (id(0xcd), entry("Bank")),
+        ];
+        assert_eq!(select(&entries, "aa111111").unwrap(), 0);
+        let shadowed = vec![(id(0xaa), entry("Mail")), (id(0xcd), entry("aa111111"))];
+        assert_eq!(
+            select(&shadowed, "aa111111").unwrap_err().code,
+            crate::error::USAGE
+        );
+        assert_eq!(select(&entries, &hex(&id(0xcd))).unwrap(), 2);
+        assert_eq!(select(&entries, "Mail").unwrap(), 0);
+        assert_eq!(select(&entries, "bank").unwrap(), 2);
+        assert_eq!(
+            select(&entries, "MAIL").unwrap_err().code,
+            crate::error::USAGE
+        );
+        assert_eq!(
+            select(&entries, "missing").unwrap_err().code,
+            crate::error::NOT_FOUND
+        );
+    }
+
+    #[test]
+    fn display_escapes_control_characters() {
+        assert_eq!(display("a\u{1b}[2Jb\n"), "a\\u{1b}[2Jb\\n");
+        assert_eq!(display("plain é"), "plain é");
+        assert_eq!(display("a\u{202e}b\u{200b}c"), "a\\u{202e}b\\u{200b}c");
+        assert_eq!(
+            display_lines("one\n\ttwo\u{1b}]0;t\u{7}"),
+            "one\n\ttwo\\u{1b}]0;t\\u{7}"
+        );
+    }
+}

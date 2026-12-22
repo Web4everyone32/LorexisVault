@@ -12,7 +12,16 @@
 | Private vulnerability reports | Resolved | Enabled on 2026-12-22. [Security policy](../../SECURITY.md) |
 | Hosted release dry run | Pending | Run the local-only release workflow on GitHub runners using an authorized branch push and dispatch. Verify checks and artifact contents on each platform. [Release guide](../RELEASING.md) |
 | External security review | Pending | Record an independent review and resulting remediation before claiming the stable release gate. |
-| Hard-link publishing | Open | `create` and `backup_to` publish by hard link and fail on file systems without links, such as FAT32, exFAT, and some network shares. |
+| Hard-link publishing | Resolved locally | `create` and `backup_to` fall back to an exclusive-create copy without hard links. Not tested on a real FAT, exFAT, or network volume. A crash during the copy can leave a partial file at the destination, which later opens are refused and must be removed by hand. |
 | Plaintext copy buffers in recovery | Accepted for now | Streaming buffers are freed, not explicitly zeroized. Records inside the snapshot stay COSE-encrypted. |
+| Published but not flushed | Accepted | On Unix, if flushing the parent directory fails after publishing, the call returns an error while the new file stays; a retry reports that it exists. Nothing is overwritten. |
+| Restore from read-only media | Open | Restore stages next to the package, so a package on read-only media must be copied first. |
+| Crash leftovers | Open | A killed export or restore leaves a `.lvtmp` working directory (holding a snapshot whose records are still encrypted), and storage can leave a `.tmp` file. Nothing cleans them up automatically. |
+| Windows staging permissions | Open | Staging files and new vaults inherit the directory's ACL on Windows; owner-only modes apply on Unix. |
+| Restored record identifiers | Accepted | A restored vault keeps the source record identifiers, so the two files are linkable by metadata. |
+| CLI exit codes for malformed passphrases | Open | An empty or overlong new passphrase, a mismatched confirmation, or an invalid recovery passphrase exits 1; an empty vault passphrase exits 3. Malformed input should exit 2. |
+| Extra standard input | Open | `--passphrase-stdin` ignores lines left over after a command, so a script that feeds lines in the wrong order can go unnoticed. |
+| Unverified backup left behind | Open | If `backup` fails after writing, the copy stays on disk and the message does not say so. |
+| Non-secret fields in arguments | Accepted | Titles, `--username`, `--url`, and `--tag` come from arguments and appear in shell history and process lists; secrets never do. |
 
 See [authorization](AUTHORIZATION.md) for the standing maintainer decision.

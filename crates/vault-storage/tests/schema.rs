@@ -251,3 +251,34 @@ fn corrupt_files_are_rejected_without_panic() {
     assert!(VaultStore::open(&path).is_err());
     assert!(VaultStore::open_untrusted_snapshot(&path).is_err());
 }
+
+/// Swapping table root pages keeps the schema text identical but points each
+/// table at another table's rows; verification compares root pages too.
+#[test]
+fn swapped_root_pages_are_rejected() {
+    let fixture = fixture();
+    let dir = TestDir::new("rootpage");
+    let path = dir.join("vault.lvault");
+    drop(VaultStore::create(&path, &fixture.snapshot).unwrap());
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, false)
+            .unwrap();
+        conn.execute_batch(
+            "PRAGMA writable_schema = ON;
+             UPDATE sqlite_schema SET rootpage = CASE name
+                 WHEN 'vault_header' THEN 3 WHEN 'passphrase_slot' THEN 2 END
+                 WHERE name IN ('vault_header', 'passphrase_slot');
+             PRAGMA writable_schema = OFF;",
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        VaultStore::open_untrusted_snapshot(&path).unwrap_err(),
+        StorageError::InvalidSchema
+    );
+    assert_eq!(
+        VaultStore::open(&path).unwrap_err(),
+        StorageError::InvalidSchema
+    );
+}
