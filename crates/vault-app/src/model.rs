@@ -94,6 +94,8 @@ pub enum LockReason {
     Idle,
     /// The computer slept past the idle limit.
     Sleep,
+    /// Another program changed the passphrase or key, or replaced the file.
+    Changed,
 }
 
 /// Derived from the stored fields; see "Secure notes" in ADR 0011.

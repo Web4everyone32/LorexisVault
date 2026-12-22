@@ -21,6 +21,16 @@
   },
   "overrides": [
     {
+      "includes": ["e2e/page.js"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedVariables": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/components/ui/**"],
       "linter": {
         "rules": {

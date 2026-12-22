@@ -20,7 +20,7 @@ export function Gate() {
   };
 
   return (
-    <main aria-label="Gate" className="flex h-full bg-background">
+    <main aria-label="Welcome and unlock" className="flex h-full bg-background">
       <div className="hidden w-[38%] max-w-xl shrink-0 overflow-hidden border-r bg-sidebar md:block">
         <Scene aligned={task.busy === "work"} className="size-full" />
       </div>

@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Fixture, NEXT, PASSPHRASE, code, edit, login};
-use vault_app::{ErrorCode, SessionPhase};
+use vault_app::{ErrorCode, LockReason, SessionPhase};
 use vault_core::{KdfProfile, UnlockedVault};
 use vault_storage::VaultStore;
 
@@ -66,6 +66,8 @@ fn a_passphrase_changed_elsewhere_locks() {
         ErrorCode::Conflict
     );
     assert_eq!(fixture.service.session().phase, SessionPhase::Locked);
+    // Reported once, so that the window can clear the clipboard.
+    assert_eq!(fixture.service.poll(), Some(LockReason::Changed));
     assert_eq!(fixture.service.poll(), None);
     assert_eq!(code(fixture.unlock(PASSPHRASE)), ErrorCode::WrongPassphrase);
     fixture.unlock(NEXT).unwrap();

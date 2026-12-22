@@ -34,7 +34,7 @@ describe("lock", () => {
     await user.keyboard("{Escape}");
     await screen.findByRole("alertdialog");
     await user.keyboard("{Control>}l{/Control}");
-    await waitFor(() => expect(screen.getByLabelText("Gate")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Welcome and unlock")).toBeInTheDocument());
     expect(vault.called("session_lock")).toHaveLength(1);
     expect(phase()).toBe("locked");
   });
@@ -58,7 +58,7 @@ describe("lock", () => {
       return Promise.reject({ code: "conflict" });
     });
     await user.click(await screen.findByRole("button", { name: "Remove from favorites" }));
-    await waitFor(() => expect(screen.getByLabelText("Gate")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Welcome and unlock")).toBeInTheDocument());
     expectNowhere("Birchwood");
   });
 
@@ -69,7 +69,7 @@ describe("lock", () => {
         return Promise.reject({ code: "locked" });
       });
     });
-    await waitFor(() => expect(screen.getByLabelText("Gate")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Welcome and unlock")).toBeInTheDocument());
     expect(vault.called("session_get").length).toBeGreaterThan(1);
   });
 });
@@ -272,7 +272,7 @@ test("never touches web storage, cookies, the console or the title", async () =>
   await user.click(button("Generator"));
   await user.click(button("Generate"));
   await user.click(button("Lock vault"));
-  await screen.findByLabelText("Gate");
+  await screen.findByLabelText("Welcome and unlock");
   for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   expect(indexed).not.toHaveBeenCalled();
   expect(document.title).toBe(title);
@@ -339,4 +339,16 @@ describe.each(["dark", "light"] as const)("accessible in the %s theme:", (theme)
     await screen.findByRole("dialog");
     await expectAccessible();
   });
+});
+
+test.each([
+  ["Settings", "Settings"],
+  ["Backup and recovery", "Backup and recovery"],
+])("%s is one accessible page of the workspace", async (link, label) => {
+  const { user } = await openWorkspace();
+  await user.click(button(link));
+  expect(await screen.findByRole("main", { name: label })).toBeInTheDocument();
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  await expectAccessible();
 });

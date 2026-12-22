@@ -28,7 +28,8 @@ pub(crate) struct State {
     pub(crate) open: Option<Arc<Open>>,
     pub(crate) settings: Settings,
     idle: Idle,
-    /// An idle lock that [`crate::Service::poll`] has not reported yet.
+    /// A lock nobody asked for that [`crate::Service::poll`] has not reported
+    /// yet.
     pub(crate) unreported: Option<LockReason>,
 }
 

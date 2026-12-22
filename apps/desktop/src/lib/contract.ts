@@ -39,7 +39,8 @@ export interface SessionView {
   phase: SessionPhase;
   vault: VaultRef | null;
 }
-export type LockReason = "user" | "idle" | "sleep";
+/** `changed`: another program changed the passphrase or key, or replaced the file. */
+export type LockReason = "user" | "idle" | "sleep" | "changed";
 
 export type EntryKind = "login" | "note";
 export type View = "all" | "logins" | "notes" | "favorites" | "trash";

@@ -151,6 +151,7 @@ fn events_carry_the_payload_of_the_contract() {
         (Notice::Locked(LockReason::User), "\"user\""),
         (Notice::Locked(LockReason::Idle), "\"idle\""),
         (Notice::Locked(LockReason::Sleep), "\"sleep\""),
+        (Notice::Locked(LockReason::Changed), "\"changed\""),
         (Notice::ClipboardCleared, "null"),
     ] {
         crate::emit(mock.app.handle(), notice);

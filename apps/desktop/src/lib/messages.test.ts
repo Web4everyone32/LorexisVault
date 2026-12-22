@@ -51,6 +51,7 @@ test("a wrong passphrase never claims to know that the file is intact", () => {
 test("lock reasons and counts read correctly", () => {
   expect(lockMessage("idle", false)).toMatch(/without activity/);
   expect(lockMessage("sleep", false)).toMatch(/asleep/);
+  expect(lockMessage("changed", false)).toMatch(/another program/);
   expect(lockMessage("user", false)).toBe("You locked the vault.");
   expect(lockMessage("user", true)).toMatch(/minimized/);
   expect(recordCount({ file: { name: "a", location: "b" }, records: 1 })).toBe("1 record");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { useMedia } from "@/components/common/use-media";
 import { GeneratorPage } from "@/features/generator/GeneratorPage";
@@ -15,12 +15,26 @@ import { TopBar } from "./TopBar";
 import { useActivity } from "./use-activity";
 import { useShortcuts } from "./use-shortcuts";
 
+/** A main landmark that scrolls, for pages that render only their content. */
+function scrolling(label: string, Content: ComponentType) {
+  return function ScrollingPage() {
+    return (
+      <main
+        aria-label={label}
+        className="min-h-0 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]"
+      >
+        <Content />
+      </main>
+    );
+  };
+}
+
 const pages = {
   overview: OverviewPage,
   vault: VaultPage,
   generator: GeneratorPage,
-  recovery: RecoveryPage,
-  settings: SettingsPage,
+  recovery: scrolling("Backup and recovery", RecoveryPage),
+  settings: scrolling("Settings", SettingsPage),
 };
 
 function UnsavedChanges() {

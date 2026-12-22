@@ -42,6 +42,8 @@ export function errorMessage(error: AppError, overrides?: Partial<Record<ErrorCo
 export function lockMessage(reason: LockReason, locksOnMinimize: boolean): string {
   if (reason === "idle") return "Locked after a period without activity.";
   if (reason === "sleep") return "Locked because the computer was asleep.";
+  if (reason === "changed")
+    return "Locked because another program changed this vault's passphrase or key, or replaced the file.";
   return locksOnMinimize ? "Locked by you, or because the window was minimized." : "You locked the vault.";
 }
 

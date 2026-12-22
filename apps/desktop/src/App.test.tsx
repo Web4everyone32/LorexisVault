@@ -30,5 +30,5 @@ test("a lock from Rust replaces the workspace at once", async () => {
   expect(document.documentElement).toHaveClass("dark");
   act(() => bridge.lock?.({ payload: "idle" }));
   expect(workspace).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Gate")).toBeInTheDocument();
+  expect(screen.getByLabelText("Welcome and unlock")).toBeInTheDocument();
 });

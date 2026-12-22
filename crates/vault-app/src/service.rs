@@ -279,8 +279,10 @@ impl Service {
         self.with_state(|state| state.touch(&*self.clock));
     }
 
-    /// Lock if the idle limit has passed. Call about once a second. Each idle
-    /// lock is reported once, including one that another call noticed first.
+    /// Lock if the idle limit has passed. Call about once a second. Each lock
+    /// that the user did not ask for is reported once, including one that
+    /// another call made: after the idle limit, or because another program
+    /// changed the vault's passphrase or key.
     pub fn poll(&self) -> Option<LockReason> {
         self.with_state(|state| state.unreported.take())
     }
@@ -676,7 +678,10 @@ impl Service {
             }
             match next {
                 Some(open) => state.open.replace(open),
-                None => state.end(),
+                None => {
+                    state.unreported = Some(LockReason::Changed);
+                    state.end()
+                }
             }
         });
     }
