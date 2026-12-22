@@ -355,3 +355,33 @@ fn cleanup_never_follows_links() {
     assert_eq!(fs::read(&outside).unwrap(), b"synthetic file outside");
     assert!(work.join("snapshot.sqlite").exists());
 }
+
+/// Junctions need no privilege on Windows, so this runs without Developer
+/// Mode. It skips only if `mklink /J` itself fails.
+#[cfg(windows)]
+#[test]
+fn cleanup_never_follows_junctions() {
+    let dir = test_dir("junctions");
+    let elsewhere = test_dir("junctions-target");
+    let outside = elsewhere.join("snapshot.sqlite");
+    fs::write(&outside, b"synthetic file outside").unwrap();
+    let junction = dir.join(WORK_NAME);
+    let status = std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(&junction)
+        .arg(&elsewhere)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    if !status.success() {
+        eprintln!("SKIPPED: mklink /J failed");
+        return;
+    }
+    assert!(junction.join("snapshot.sqlite").exists());
+    assert!(find_work_dirs(&dir).unwrap().is_empty());
+    assert_eq!(remove_work_dir(&junction), Err(TransferError::NotAWorkDir));
+    assert_eq!(fs::read(&outside).unwrap(), b"synthetic file outside");
+    fs::remove_dir(&junction).unwrap();
+}

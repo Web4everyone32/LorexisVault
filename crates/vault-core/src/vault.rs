@@ -466,7 +466,9 @@ impl UnlockedVault {
     /// Row `i` of the staged snapshot holds the contents of source row `i`;
     /// record identifiers carry no other meaning, and callers that name
     /// records across a re-key must look them up again by their contents.
-    /// The record count, envelope lengths, and row order still correspond.
+    /// Storage orders rows by identifier, so the stored order is a fresh
+    /// random permutation. The record count and envelope lengths still
+    /// correspond.
     ///
     /// # Errors
     ///

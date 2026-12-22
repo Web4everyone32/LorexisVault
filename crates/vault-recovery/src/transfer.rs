@@ -462,15 +462,10 @@ fn publish(staged: &Path, target: &Path) -> Result<(), TransferError> {
     refuse_existing(target)?;
     match fs::hard_link(staged, target) {
         Ok(()) => return sync_parent(target),
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-            return Err(TransferError::AlreadyExists);
+        Err(error) if !link_failure_allows_copy(&error) => {
+            return Err(error.into());
         }
-        Err(error)
-            if matches!(
-                error.kind(),
-                ErrorKind::Unsupported | ErrorKind::PermissionDenied | ErrorKind::CrossesDevices
-            ) => {}
-        Err(error) => return Err(error.into()),
+        Err(_) => {}
     }
     let mut output = create_private(target)?;
     let result = copy_and_check(staged, &mut output, target);
@@ -481,6 +476,18 @@ fn publish(staged: &Path, target: &Path) -> Result<(), TransferError> {
         return result;
     }
     sync_parent(target)
+}
+
+/// Whether a failed hard link may fall back to copying.
+///
+/// File systems without links report many different codes: FAT and some
+/// redirectors on Windows give `ERROR_INVALID_FUNCTION`, `ERROR_NOT_SUPPORTED`,
+/// or `ERROR_ACCESS_DENIED`, and Unix systems `EPERM`, `EXDEV`, `EMLINK`, or
+/// `EOPNOTSUPP`, several of which the standard library leaves uncategorized.
+/// The copy creates the target exclusively and reads it back, so it is safe
+/// after any failure except an existing target, which must be reported.
+fn link_failure_allows_copy(error: &io::Error) -> bool {
+    error.kind() != ErrorKind::AlreadyExists
 }
 
 /// Copy `staged` into `output`, flush it, and compare `target` with `staged`.
@@ -584,6 +591,26 @@ mod tests {
         ] {
             assert!(!error.to_string().is_empty());
         }
+    }
+
+    #[test]
+    fn link_failures_from_file_systems_without_links_fall_back_to_copying() {
+        #[cfg(windows)]
+        let codes = [1, 5, 17, 50];
+        #[cfg(unix)]
+        let codes = [1, 18, 31, 95];
+        for code in codes {
+            assert!(
+                link_failure_allows_copy(&io::Error::from_raw_os_error(code)),
+                "{code}"
+            );
+        }
+        for kind in [ErrorKind::Unsupported, ErrorKind::PermissionDenied] {
+            assert!(link_failure_allows_copy(&io::Error::from(kind)));
+        }
+        assert!(!link_failure_allows_copy(&io::Error::from(
+            ErrorKind::AlreadyExists
+        )));
     }
 
     #[test]
