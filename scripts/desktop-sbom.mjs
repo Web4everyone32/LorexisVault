@@ -148,15 +148,32 @@ const appRef = `lorexisvault:application@${app.pkg.version}`;
 const byName = (a, b) => (a["bom-ref"] < b["bom-ref"] ? -1 : 1);
 const cargoEntries = [...crates.values()].filter((entry) => entry !== app);
 
-const npm = run("npm", ["sbom", "--sbom-format=cyclonedx", "--omit=dev", "--package-lock-only"], {
-  cwd: join(root, "apps/desktop"),
-  shell: process.platform === "win32", // npm is a .cmd file there; the arguments are constant
-});
+const npmSbom = (...extraArgs) =>
+  run("npm", ["sbom", "--sbom-format=cyclonedx", "--package-lock-only", ...extraArgs], {
+    cwd: join(root, "apps/desktop"),
+    shell: process.platform === "win32", // npm is a .cmd file there; the arguments are constant
+  });
+const npm = npmSbom("--omit=dev");
 const npmRoot = npm.metadata.component["bom-ref"];
 const npmComponents = npm.components.map((component) => ({
   ...component,
   properties: [...(component.properties ?? []), property("ecosystem", "npm")],
 }));
+
+// Tailwind is a development package, but its base CSS is part of the interface.
+const tailwind = npmSbom().components.find((component) => component.name === "tailwindcss");
+if (!tailwind) throw new Error("tailwindcss is not in the npm lockfile");
+if (npmComponents.some((component) => component["bom-ref"] === tailwind["bom-ref"])) {
+  throw new Error("tailwindcss is now a runtime package; remove the special case");
+}
+npmComponents.push({
+  ...tailwind,
+  scope: "required",
+  properties: [
+    property("ecosystem", "npm"),
+    property("use", "Its base CSS and the styles it generates are part of the interface."),
+  ],
+});
 
 const extra = [];
 const extraDependencies = [];
@@ -201,7 +218,11 @@ const dependencies = cargoEntries.map((entry) => ({
 for (const [from, to] of extraDependencies) {
   dependencies.find((dependency) => dependency.ref === from).dependsOn.push(to);
 }
-const npmTop = npm.dependencies.find((dependency) => dependency.ref === npmRoot)?.dependsOn ?? [];
+const npmTop = [
+  ...(npm.dependencies.find((dependency) => dependency.ref === npmRoot)?.dependsOn ?? []),
+  tailwind["bom-ref"],
+];
+dependencies.push({ ref: tailwind["bom-ref"], dependsOn: [] });
 dependencies.push(...npm.dependencies.filter((dependency) => dependency.ref !== npmRoot));
 dependencies.push(
   ...extra.filter((c) => !extraDependencies.some(([, to]) => to === c["bom-ref"])).map((c) => ({ ref: c["bom-ref"], dependsOn: [] })),
@@ -248,12 +269,17 @@ const document = {
       property("targets", TARGETS.join(" ")),
       property(
         "scope",
-        "Components with scope 'excluded' run only while building. npm development packages are not listed.",
+        "Components with scope 'excluded' run only while building. npm development packages are not listed, except Tailwind CSS.",
       ),
       property(
         "gap",
         "The AppImage also carries GTK, WebKitGTK and other system libraries copied from the Ubuntu 22.04 build machine. They are not listed.",
       ),
+      property(
+        "gap",
+        "The AppImage runtime at the start of the AppImage, and the NSIS stub and plugins and the WiX custom actions in the Windows installers, are not listed. The Tauri CLI downloads them.",
+      ),
+      property("gap", "The Rust standard library and the Microsoft C runtime linked into the application are not listed."),
     ],
   },
   components,
