@@ -170,12 +170,11 @@ try {
   await step("a password is generated", async () => {
     await press("Generator");
     await see("Password generator");
-    await page(`await poll("a generated password", () => {
-      const area = document.querySelector('[aria-label="Generated password"]');
-      const again = [...document.querySelectorAll("button")].find((item) => /generate/i.test(nameOf(item)));
-      if (area && /Nothing generated/.test(text(area))) again?.click();
-      return area && /Hidden/.test(text(area));
-    })`);
+    await press("Generate");
+    await see("24 characters");
+    await press("Hide");
+    await press("Generate another");
+    await press("Hide");
   });
   await step("the workspace is accessible in both themes", async () => {
     for (const theme of ["Light", "Dark"]) {

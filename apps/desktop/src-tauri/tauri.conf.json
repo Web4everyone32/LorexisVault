@@ -68,7 +68,7 @@
     ],
     "windows": {
       "webviewInstallMode": { "type": "offlineInstaller" },
-      "wix": { "version": "0.0.0.30000" },
+      "wix": { "version": "0.1.0.1" },
       "nsis": { "installMode": "currentUser" }
     },
     "macOS": {

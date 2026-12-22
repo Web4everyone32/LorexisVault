@@ -2,10 +2,15 @@
 // sees: visible controls, found by their accessible names.
 const visible = (element) => element.getClientRects().length > 0;
 const text = (element) => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
+const spoken = (element) => {
+  const copy = element.cloneNode(true);
+  for (const part of copy.querySelectorAll("[aria-hidden=true]")) part.remove();
+  return text(copy);
+};
 const nameOf = (element) =>
-  element.getAttribute("aria-label") || [...(element.labels ?? [])].map(text).join(" ") || text(element);
+  element.getAttribute("aria-label") || [...(element.labels ?? [])].map(spoken).join(" ") || spoken(element);
 const poll = async (what, find) => {
-  const end = Date.now() + 45_000;
+  const end = Date.now() + 30_000;
   for (;;) {
     const found = find();
     if (found) return found;
@@ -13,7 +18,10 @@ const poll = async (what, find) => {
     await new Promise((next) => setTimeout(next, 50));
   }
 };
-const control = (name, selector = "button, [role=menuitem], [role=option], [role=radio]") =>
+const control = (
+  name,
+  selector = "button, input[type=radio], [role=menuitem], [role=option], [role=radio]",
+) =>
   poll(name, () => {
     const all = [...document.querySelectorAll(selector)].filter(
       (element) => visible(element) && !element.disabled && element.getAttribute("aria-disabled") !== "true",

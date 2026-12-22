@@ -2307,7 +2307,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lorexis-desktop"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "arboard",
  "rfd",
@@ -2321,7 +2321,7 @@ dependencies = [
 
 [[package]]
 name = "lvault"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "rpassword",
  "vault-core",
@@ -4560,11 +4560,11 @@ dependencies = [
 
 [[package]]
 name = "vault-agent-auth"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 
 [[package]]
 name = "vault-agent-store"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "coset",
  "vault-agent-auth",
@@ -4576,7 +4576,7 @@ dependencies = [
 
 [[package]]
 name = "vault-app"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4590,7 +4590,7 @@ dependencies = [
 
 [[package]]
 name = "vault-core"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "vault-crypto",
  "vault-format",
@@ -4599,7 +4599,7 @@ dependencies = [
 
 [[package]]
 name = "vault-crypto"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "aes-gcm",
  "aes-kw",
@@ -4612,14 +4612,14 @@ dependencies = [
 
 [[package]]
 name = "vault-format"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "coset",
 ]
 
 [[package]]
 name = "vault-recovery"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "age",
  "vault-core",
@@ -4629,7 +4629,7 @@ dependencies = [
 
 [[package]]
 name = "vault-storage"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "rusqlite",
  "vault-core",
