@@ -304,10 +304,31 @@ fn unset_in(text: &str, key: &str) -> (String, bool) {
     (out, removed)
 }
 
+/// How many temporary names `write_atomic` tries before giving up.
+const TEMP_ATTEMPTS: u32 = 16;
+
 /// Write `contents` to `path` atomically: a new file next to it, flushed to
-/// disk, then renamed over the target. The temporary file is removed if any
-/// step fails.
+/// disk, then renamed over the target. If any step fails after this call
+/// created the temporary file, that file is removed; a name that already
+/// exists is never touched, and a fresh name is tried instead.
 fn write_atomic(path: &Path, contents: &str) -> Result<(), CliError> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "config".to_owned());
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.subsec_nanos());
+    write_atomic_with(path, contents, |attempt| {
+        format!(".{name}.tmp-{}-{nanos}-{attempt}", std::process::id())
+    })
+}
+
+fn write_atomic_with(
+    path: &Path,
+    contents: &str,
+    temp_name: impl Fn(u32) -> String,
+) -> Result<(), CliError> {
     let failed = |what: &str, error: std::io::Error| {
         CliError::runtime(format!(
             "could not {what} the configuration file {}: {}",
@@ -320,23 +341,29 @@ fn write_atomic(path: &Path, contents: &str) -> Result<(), CliError> {
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).map_err(|error| failed("create the directory of", error))?;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "config".to_owned());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.subsec_nanos());
-    let temp = parent.join(format!(".{name}.tmp-{}-{nanos}", std::process::id()));
-    let result = (|| {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut attempt = 0;
+    let (temp, mut file) = loop {
+        let temp = parent.join(temp_name(attempt));
+        match options.open(&temp) {
+            // Only from here on is the temporary file ours to remove.
+            Ok(file) => break (temp, file),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    && attempt + 1 < TEMP_ATTEMPTS =>
+            {
+                attempt += 1;
+            }
+            Err(error) => return Err(failed("write", error)),
         }
-        let mut file = options.open(&temp)?;
+    };
+    let result = (|| {
         file.write_all(contents.as_bytes())?;
         file.sync_all()?;
         drop(file);
@@ -489,6 +516,45 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0);
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn atomic_write_never_removes_a_temporary_name_it_did_not_create() {
+        let dir = std::env::temp_dir().join(format!("lvault-config-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config");
+        let name = |attempt: u32| format!(".config.tmp-synthetic-{attempt}");
+        // Another writer holds the first name: it is skipped and kept.
+        std::fs::write(dir.join(name(0)), "synthetic other writer").unwrap();
+        write_atomic_with(&path, "generate.length = 10\n", name).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join(name(0))).unwrap(),
+            "synthetic other writer"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "generate.length = 10\n"
+        );
+        assert!(!dir.join(name(1)).exists());
+
+        // A failure after this call created its file removes only that file.
+        let blocked = dir.join("blocked");
+        std::fs::create_dir_all(blocked.join("occupied")).unwrap();
+        let error = write_atomic_with(&blocked, "x\n", name).unwrap_err();
+        assert_eq!(error.code, crate::error::RUNTIME);
+        assert!(dir.join(name(0)).exists());
+        assert!(!dir.join(name(1)).exists());
+
+        // When every name is taken, nothing is removed.
+        let all_taken = |_: u32| ".config.tmp-synthetic-0".to_owned();
+        assert!(write_atomic_with(&path, "y\n", all_taken).is_err());
+        assert!(dir.join(name(0)).exists());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "generate.length = 10\n"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
