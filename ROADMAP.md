@@ -111,7 +111,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Initialize Rust workspace
 - [x] Separate crates by responsibility
 - [x] Configure rustfmt and Clippy
-- [ ] Configure GitHub Actions and dry-run the release workflow without publishing
+- [x] Configure GitHub Actions and dry-run the release workflow without publishing
 - [x] Audit dependencies
 - [x] Set up test fixtures
 - [x] Write contribution guidelines
@@ -175,13 +175,13 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 6 — Password management
 
-- [ ] Add credentials
-- [ ] Edit credentials
-- [ ] Delete credentials
-- [ ] Generate passwords
+- [x] Add credentials
+- [x] Edit credentials
+- [x] Delete credentials
+- [x] Generate passwords
 - [ ] Generate passphrases
 - [ ] Track password history
-- [ ] Search and filter
+- [x] Search and filter
 - [ ] Organize with categories and tags
 - [ ] Mark favorites
 - [ ] Detect duplicates
@@ -215,15 +215,15 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 9 — CLI application
 
-- [ ] Initialize vaults
+- [x] Initialize vaults
 - [ ] Authenticate with protected prompts
-- [ ] Manage credentials
-- [ ] Generate passwords
+- [x] Manage credentials
+- [x] Generate passwords
 - [ ] Search securely
-- [ ] Back up and restore
+- [x] Back up and restore
 - [ ] Manage configuration
 - [ ] Generate shell completions
-- [ ] Support scripting without placing secrets in command arguments
+- [x] Support scripting without placing secrets in command arguments
 
 Proposed commands
 
@@ -259,10 +259,10 @@ lvault lock
 
 ### Phase 11 — Backup and recovery
 
-- [ ] Export encrypted vaults
+- [x] Export encrypted vaults
 - [ ] Protect recovery packages with the age hybrid post-quantum recipient profile, separate from the scrypt v1 passphrase profile
 - [ ] Automate encrypted backups
-- [ ] Verify backup integrity
+- [x] Verify backup integrity
 - [ ] Create recovery kits
 - [ ] Preview restores
 - [ ] Restore earlier versions
