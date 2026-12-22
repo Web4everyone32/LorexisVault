@@ -16,7 +16,18 @@
 //! FAT32, exFAT, and some network shares, by copying into a newly created
 //! destination that is flushed and compared byte for byte with the temporary
 //! file. A copied destination is visible at its final path while it is being
-//! written.
+//! written; its SQLite header is written last, so an interrupted copy leaves a
+//! file that [`VaultStore::open`] rejects as [`StorageError::WrongFormat`].
+//!
+//! A call that returns an error after publishing removes the file it
+//! published, so an error means no new file remains at the destination. See
+//! [`VaultStore::create`] for the limits of that guarantee after a crash.
+//!
+//! A crash can leave temporary files named
+//! `.<name>.lvault-tmp-<pid>-<8 hex digits>-<counter>.tmp`, and their
+//! `-journal` sidecars, next to the destination `<name>`. Nothing removes
+//! them automatically; [`VaultStore::stale_temporaries`] lists them and
+//! [`VaultStore::remove_stale_temporary`] removes one.
 //!
 //! Standalone v1 snapshots carry no freshness proof. This crate cannot detect
 //! the replacement of a whole vault file with an older valid snapshot.
@@ -25,7 +36,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -38,6 +49,12 @@ use vault_format::v1::{
     self, PassphraseSlot, RecordId, RecordRow, VaultHeader, VaultId, VaultSnapshot,
 };
 use vault_format::{FormatError, preflight_snapshot};
+
+mod permissions;
+mod temporaries;
+
+pub use permissions::broad_access_warning;
+pub use temporaries::STALE_TEMPORARY_MIN_AGE;
 
 /// The canonical v1 schema script.
 const SCHEMA_V1: &str = include_str!("../../vault-format/schema/v1.sql");
@@ -56,12 +73,17 @@ const PREFLIGHT_ATTEMPTS: u32 = 3;
 const PREFLIGHT_PAUSE: Duration = Duration::from_millis(50);
 
 const COMPARE_CHUNK: usize = 64 * 1024;
+/// The SQLite database header, which the copy fallback writes last.
+const SQLITE_HEADER_BYTES: usize = 100;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// Whether publishing on this thread treats hard links as unsupported.
     static HARD_LINKS_DISABLED: Cell<bool> = const { Cell::new(false) };
+    /// Whether publishing on this thread fails as if the parent directory
+    /// could not be flushed after the file was published.
+    static PARENT_SYNC_FAILS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Make publishing on the calling thread behave as if the file system did
@@ -72,6 +94,17 @@ thread_local! {
 #[doc(hidden)]
 pub fn set_hard_links_disabled_for_tests(disabled: bool) {
     HARD_LINKS_DISABLED.with(|flag| flag.set(disabled));
+}
+
+/// Make publishing on the calling thread fail after the file is published, as
+/// if flushing the parent directory had failed, so the cleanup of a failed
+/// publish can be tested on any platform.
+///
+/// This is a test seam, not part of the supported API. It affects only the
+/// calling thread.
+#[doc(hidden)]
+pub fn set_parent_sync_failure_for_tests(fail: bool) {
+    PARENT_SYNC_FAILS.with(|flag| flag.set(fail));
 }
 
 /// A storage operation failed. Errors never carry row contents, SQL text, or
@@ -204,6 +237,14 @@ impl VaultStore {
     /// flushed, and checked, then published so an existing file is never
     /// replaced. The published file is reopened and must load back
     /// unchanged; otherwise it is removed and the error is returned.
+    ///
+    /// An error means that no new file remains at `path`, with two limits.
+    /// The vault is kept if another connection holds it locked
+    /// ([`StorageError::Busy`]), because someone else is then using it. And
+    /// if flushing the parent directory fails, the published file is removed,
+    /// but that removal may not be durable either: after a crash the file can
+    /// reappear. It is then a complete, flushed vault holding `snapshot`,
+    /// never a partial one.
     ///
     /// # Errors
     ///
@@ -407,6 +448,8 @@ impl VaultStore {
     /// The copy is made with the SQLite backup API into a temporary sibling
     /// of the destination, closed, flushed, preflighted, opened as an
     /// untrusted snapshot, and then published without replacing any file.
+    /// If a step after publishing fails, the published copy is removed, with
+    /// the crash caveat described for [`Self::create`].
     ///
     /// # Errors
     ///
@@ -851,10 +894,12 @@ impl TempFile {
             .map_or(0, |elapsed| elapsed.subsec_nanos());
         for _ in 0..TEMP_ATTEMPTS {
             let count = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let mut file_name = std::ffi::OsString::from(".");
-            file_name.push(name);
-            file_name.push(format!(".{}-{nanos:08x}-{count}.tmp", std::process::id()));
-            let path = parent.join(file_name);
+            let path = parent.join(temporaries::temp_name(
+                name,
+                std::process::id(),
+                nanos,
+                count,
+            ));
             if exists(&sidecar(&path, "-journal"))? {
                 continue;
             }
@@ -902,20 +947,77 @@ impl TempFile {
 /// the bytes are copied into a newly created destination, flushed, and read
 /// back for comparison. A destination this function created is removed
 /// again if any later step fails. The caller removes `temp`.
+///
+/// If flushing the parent directory fails, the published destination is
+/// removed again before the error is returned, provided it is still the file
+/// this call published. Nobody else has been told about the new path yet, so
+/// nobody else can rely on it; a file that was swapped in meanwhile is left
+/// alone.
 fn publish_new(temp: &Path, destination: &Path) -> Result<(), StorageError> {
     let linked = if HARD_LINKS_DISABLED.with(Cell::get) {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     } else {
         fs::hard_link(temp, destination)
     };
-    match linked {
-        Ok(()) => {}
-        Err(error) if links_unsupported(&error, destination) => {
-            copy_new(temp, destination)?;
-        }
+    let published = match linked {
+        Ok(()) => Published::of(&File::open(temp)?)?,
+        Err(error) if links_unsupported(&error, destination) => copy_new(temp, destination)?,
         Err(error) => return Err(error.into()),
+    };
+    let synced = if PARENT_SYNC_FAILS.with(Cell::get) {
+        Err(StorageError::Io(io::ErrorKind::Other))
+    } else {
+        sync_parent(destination)
+    };
+    if let Err(error) = synced {
+        if published.is_at(temp, destination) {
+            let _ = fs::remove_file(destination);
+        }
+        return Err(error);
     }
-    sync_parent(destination)
+    Ok(())
+}
+
+/// The identity of a file this call published, used to remove it again only
+/// if the destination still names that file.
+#[derive(Debug)]
+struct Published {
+    #[cfg(unix)]
+    id: (u64, u64),
+}
+
+impl Published {
+    #[cfg(unix)]
+    fn of(file: &File) -> Result<Self, StorageError> {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata()?;
+        Ok(Self {
+            id: (metadata.dev(), metadata.ino()),
+        })
+    }
+
+    #[cfg(not(unix))]
+    #[allow(clippy::unnecessary_wraps)]
+    fn of(_file: &File) -> Result<Self, StorageError> {
+        Ok(Self {})
+    }
+
+    /// Whether `destination` is still the published file. On Unix the device
+    /// and inode must match. Elsewhere the standard library exposes no file
+    /// identity, so the destination must be a regular file with the same
+    /// bytes as `temp`.
+    #[cfg(unix)]
+    fn is_at(&self, _temp: &Path, destination: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        fs::symlink_metadata(destination)
+            .is_ok_and(|metadata| metadata.is_file() && (metadata.dev(), metadata.ino()) == self.id)
+    }
+
+    #[cfg(not(unix))]
+    fn is_at(&self, temp: &Path, destination: &Path) -> bool {
+        fs::symlink_metadata(destination).is_ok_and(|metadata| metadata.is_file())
+            && matches!(same_contents(temp, destination), Ok(true))
+    }
 }
 
 /// Whether a failed hard link means the file system cannot link, rather than
@@ -1029,9 +1131,18 @@ fn owner_only_new() -> OpenOptions {
 
 /// Copy `temp` into a destination that this call creates, flush it, and
 /// compare it with `temp`. The destination is removed on any failure.
-fn copy_new(temp: &Path, destination: &Path) -> Result<(), StorageError> {
+///
+/// The standard library has no rename that refuses to replace an existing
+/// file (`fs::rename` replaces on every platform), so the copy is written in
+/// place. The SQLite header is written last: until then the file starts with
+/// zero bytes, and an interrupted copy is rejected as
+/// [`StorageError::WrongFormat`] instead of being read as a vault.
+fn copy_new(temp: &Path, destination: &Path) -> Result<Published, StorageError> {
     let file = owner_only_new().open(destination)?;
-    let result = write_and_compare(temp, file, destination);
+    let result = Published::of(&file).and_then(|published| {
+        write_and_compare(temp, file, destination)?;
+        Ok(published)
+    });
     if result.is_err() {
         let _ = fs::remove_file(destination);
     }
@@ -1040,7 +1151,9 @@ fn copy_new(temp: &Path, destination: &Path) -> Result<(), StorageError> {
 
 fn write_and_compare(temp: &Path, mut file: File, destination: &Path) -> Result<(), StorageError> {
     let mut source = File::open(temp)?;
-    io::copy(&mut source, &mut file)?;
+    let header = copy_body(&mut source, &mut file)?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(&header)?;
     file.flush()?;
     file.sync_all()?;
     drop(file);
@@ -1049,6 +1162,20 @@ fn write_and_compare(temp: &Path, mut file: File, destination: &Path) -> Result<
     } else {
         Err(StorageError::Io(io::ErrorKind::InvalidData))
     }
+}
+
+/// Copy everything after the 100-byte SQLite header from `source` into
+/// `file` at the same offsets and flush it. Returns the header, which the
+/// caller writes last.
+fn copy_body(source: &mut File, file: &mut File) -> Result<Vec<u8>, StorageError> {
+    let mut header = vec![0; SQLITE_HEADER_BYTES];
+    let read = read_full(source, &mut header)?;
+    header.truncate(read);
+    file.seek(SeekFrom::Start(u64::try_from(read).unwrap_or(u64::MAX)))?;
+    io::copy(source, file)?;
+    file.flush()?;
+    file.sync_all()?;
+    Ok(header)
 }
 
 /// Compare two files byte for byte in bounded chunks.
@@ -1315,6 +1442,91 @@ mod tests {
             .collect();
         assert_eq!(names, ["occupied.bin"]);
         assert_eq!(fs::read(&occupied).unwrap(), b"synthetic unrelated file");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn interrupted_copy_is_rejected_as_not_a_vault() {
+        let dir = scratch("partial-copy");
+        let path = dir.join("vault.lvault");
+        drop(VaultStore::create(&path, &synthetic_snapshot()).unwrap());
+        let bytes = fs::read(&path).unwrap();
+
+        // A crash after the body was copied and before the header was
+        // written leaves a full-length file that starts with zero bytes.
+        let partial = dir.join("partial.lvault");
+        let mut file = owner_only_new().open(&partial).unwrap();
+        let header = copy_body(&mut File::open(&path).unwrap(), &mut file).unwrap();
+        drop(file);
+        assert_eq!(header, bytes[..SQLITE_HEADER_BYTES]);
+        let copied = fs::read(&partial).unwrap();
+        assert_eq!(copied.len(), bytes.len());
+        assert!(copied[..SQLITE_HEADER_BYTES].iter().all(|&b| b == 0));
+        assert_eq!(copied[SQLITE_HEADER_BYTES..], bytes[SQLITE_HEADER_BYTES..]);
+        assert_eq!(
+            VaultStore::open(&partial).unwrap_err(),
+            StorageError::WrongFormat
+        );
+        assert_eq!(
+            VaultStore::open_untrusted_snapshot(&partial).unwrap_err(),
+            StorageError::WrongFormat
+        );
+
+        // A crash before the body was complete leaves an even shorter file.
+        let short = dir.join("short.lvault");
+        let mut zeroed = vec![0; bytes.len() / 2];
+        zeroed[SQLITE_HEADER_BYTES..].copy_from_slice(&bytes[SQLITE_HEADER_BYTES..bytes.len() / 2]);
+        fs::write(&short, &zeroed).unwrap();
+        assert_eq!(
+            VaultStore::open(&short).unwrap_err(),
+            StorageError::WrongFormat
+        );
+        assert!(VaultStore::open(&path).is_ok());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn crash_leftovers_are_listed_and_removable() {
+        let dir = scratch("leftovers");
+        let target = dir.join("vault.lvault");
+        let temp = TempFile::new(&target).unwrap();
+        let leftover = temp.path().to_path_buf();
+        // As if the process died before the drop guard ran.
+        std::mem::forget(temp);
+        let journal = sidecar(&leftover, "-journal");
+        fs::write(&journal, b"synthetic journal").unwrap();
+        let name = leftover.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with(".vault.lvault.lvault-tmp-"), "{name}");
+        assert!(name.ends_with(".tmp"), "{name}");
+
+        let both = vec![leftover.clone(), journal.clone()];
+        assert_eq!(
+            VaultStore::stale_temporaries(&dir, Duration::ZERO).unwrap(),
+            both
+        );
+        assert_eq!(
+            VaultStore::stale_temporaries(&target, Duration::ZERO).unwrap(),
+            both
+        );
+        assert!(
+            VaultStore::stale_temporaries(&dir.join("other.lvault"), Duration::ZERO)
+                .unwrap()
+                .is_empty()
+        );
+        // Fresh files are not stale under the default age.
+        assert!(
+            VaultStore::stale_temporaries(&dir, STALE_TEMPORARY_MIN_AGE)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            VaultStore::remove_stale_temporary(&leftover, STALE_TEMPORARY_MIN_AGE).unwrap_err(),
+            StorageError::Busy
+        );
+        for path in &both {
+            VaultStore::remove_stale_temporary(path, Duration::ZERO).unwrap();
+        }
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
         fs::remove_dir_all(&dir).unwrap();
     }
 

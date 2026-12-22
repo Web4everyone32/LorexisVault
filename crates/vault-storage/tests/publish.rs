@@ -157,3 +157,60 @@ fn published_files_are_owner_only_on_unix() {
     }
     vault_storage::set_hard_links_disabled_for_tests(false);
 }
+
+/// Fails the parent-directory flush after publishing, on this thread, until
+/// dropped.
+struct FailingParentSync;
+
+impl FailingParentSync {
+    fn new() -> Self {
+        vault_storage::set_parent_sync_failure_for_tests(true);
+        Self
+    }
+}
+
+impl Drop for FailingParentSync {
+    fn drop(&mut self) {
+        vault_storage::set_parent_sync_failure_for_tests(false);
+    }
+}
+
+/// An error after the file was published leaves nothing new at the
+/// destination, whether it was linked or copied, and the path stays usable.
+#[test]
+fn failed_parent_flush_removes_the_published_file() {
+    let fixture = fixture();
+    for links_disabled in [false, true] {
+        set_hard_links_disabled_for_tests(links_disabled);
+        let dir = TestDir::new(&format!("publish-sync-{links_disabled}"));
+        let path = dir.join("vault.lvault");
+        let backup = dir.join("backup.lvault");
+        {
+            let _failing = FailingParentSync::new();
+            assert_eq!(
+                VaultStore::create(&path, &fixture.snapshot).unwrap_err(),
+                StorageError::Io(std::io::ErrorKind::Other)
+            );
+        }
+        assert!(dir.files().is_empty(), "{:?}", dir.files());
+
+        let store = VaultStore::create(&path, &fixture.snapshot).unwrap();
+        {
+            let _failing = FailingParentSync::new();
+            assert_eq!(
+                store.backup_to(&backup).unwrap_err(),
+                StorageError::Io(std::io::ErrorKind::Other)
+            );
+        }
+        assert_eq!(dir.files(), ["vault.lvault"]);
+
+        store.backup_to(&backup).unwrap();
+        assert_eq!(dir.files(), ["backup.lvault", "vault.lvault"]);
+        let loaded = VaultStore::open_untrusted_snapshot(&backup)
+            .unwrap()
+            .load()
+            .unwrap();
+        assert_eq!(loaded, store.load().unwrap());
+    }
+    set_hard_links_disabled_for_tests(false);
+}
