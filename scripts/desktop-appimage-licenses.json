@@ -1,0 +1,18 @@
+{
+  "bundle": {
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/share/common-licenses/Apache-2.0": "/usr/share/common-licenses/Apache-2.0",
+          "/usr/share/common-licenses/GPL-2": "/usr/share/common-licenses/GPL-2",
+          "/usr/share/common-licenses/GPL-3": "/usr/share/common-licenses/GPL-3",
+          "/usr/share/common-licenses/LGPL-2": "/usr/share/common-licenses/LGPL-2",
+          "/usr/share/common-licenses/LGPL-2.1": "/usr/share/common-licenses/LGPL-2.1",
+          "/usr/share/common-licenses/LGPL-3": "/usr/share/common-licenses/LGPL-3",
+          "/usr/share/common-licenses/MPL-1.1": "/usr/share/common-licenses/MPL-1.1",
+          "/usr/share/common-licenses/MPL-2.0": "/usr/share/common-licenses/MPL-2.0"
+        }
+      }
+    }
+  }
+}
