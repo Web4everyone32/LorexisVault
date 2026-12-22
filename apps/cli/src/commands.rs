@@ -41,6 +41,11 @@ pub fn run(command: &str, args: &[OsString], globals: Globals) -> Result<u8, Cli
         return Ok(OK);
     }
     let mut ctx = Context::new(&parsed, globals);
+    if NO_PROMPT_COMMANDS.contains(&spec.name) {
+        // These commands read no secret, so a line on standard input with
+        // --passphrase-stdin is a mistake; refuse it before any effect.
+        ctx.prompter.ensure_no_input()?;
+    }
     match spec.name {
         "init" => init(&mut ctx, &parsed),
         "unlock" => unlock(&mut ctx),
@@ -74,6 +79,17 @@ pub fn run(command: &str, args: &[OsString], globals: Globals) -> Result<u8, Cli
         _ => Err(CliError::unsupported()),
     }
 }
+
+/// Commands that never prompt for a secret.
+pub const NO_PROMPT_COMMANDS: [&str; 7] = [
+    "generate",
+    "status",
+    "config",
+    "doctor",
+    "lock",
+    "version",
+    "completions",
+];
 
 /// Generator options shared by `add`, `edit`, and `generate`.
 pub const GENERATOR_OPTIONS: [Opt; 5] = [

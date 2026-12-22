@@ -158,6 +158,19 @@ impl Prompter {
         Ok(())
     }
 
+    /// For a command that reads no secret: with `--passphrase-stdin`, read
+    /// standard input (unless it is a terminal, which would block) and
+    /// reject any non-empty line before the command does anything.
+    pub fn ensure_no_input(&mut self) -> Result<(), CliError> {
+        if !self.stdin_mode || self.console.stdin_is_terminal() {
+            return Ok(());
+        }
+        if self.lines.is_none() {
+            self.lines = Some(self.read_stdin_lines()?);
+        }
+        self.ensure_consumed()
+    }
+
     fn next_line(&mut self, label: &str) -> Result<Zeroizing<String>, CliError> {
         if self.lines.is_none() {
             self.lines = Some(self.read_stdin_lines()?);
@@ -457,6 +470,29 @@ mod tests {
             .secret("Vault passphrase: ", "vault passphrase")
             .unwrap();
         prompter.ensure_consumed().unwrap();
+    }
+
+    #[test]
+    fn commands_without_prompts_reject_piped_input() {
+        let (console, _) = FakeConsole::new(false);
+        let mut piped = prompter(true, console.stdin(b"synthetic-stray\n"));
+        let error = piped.ensure_no_input().unwrap_err();
+        assert_eq!(error.code, USAGE);
+        assert!(!error.message.contains("synthetic"));
+
+        let (console, _) = FakeConsole::new(false);
+        prompter(true, console.stdin(b"\n\r\n"))
+            .ensure_no_input()
+            .unwrap();
+
+        // Interactive mode and a terminal on standard input read nothing.
+        for (stdin_mode, terminal) in [(false, false), (true, true)] {
+            let (console, log) = FakeConsole::new(terminal);
+            prompter(stdin_mode, console.stdin(b"synthetic-stray\n"))
+                .ensure_no_input()
+                .unwrap();
+            assert_eq!(log.borrow().stdin_reads, 0);
+        }
     }
 
     #[test]

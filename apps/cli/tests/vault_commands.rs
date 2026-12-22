@@ -370,7 +370,13 @@ fn missing_vault_exits_5() {
         &["rotate-key"],
         &["doctor"],
     ] {
-        let output = sandbox.vault(args, &lines(&[PASSPHRASE, "x", "x"]));
+        // status and doctor read no secret, so they get no input lines.
+        let input = if matches!(args[0], "status" | "doctor") {
+            String::new()
+        } else {
+            lines(&[PASSPHRASE, "x", "x"])
+        };
+        let output = sandbox.vault(args, &input);
         expect(&output, 5);
     }
     let output = sandbox.vault(&["status"], "");
@@ -1190,6 +1196,37 @@ fn unread_standard_input_lines_exit_2_before_any_change() {
     let output = sandbox.vault(&["list"], &format!("{PASSPHRASE}\n\n\r\n"));
     expect(&output, 0);
     assert!(stdout(&output).contains("Mail"));
+}
+
+#[test]
+fn commands_without_prompts_refuse_stray_standard_input() {
+    const STRAY: &str = "synthetic-stray-line";
+    let mut sandbox = Sandbox::new("stray-stdin");
+    sandbox.init();
+    let cases: &[&[&str]] = &[
+        &["generate"],
+        &["status"],
+        &["config"],
+        &["config", "set", "generate.length", "40"],
+        &["doctor"],
+        &["lock"],
+        &["version"],
+        &["completions", "bash"],
+    ];
+    for args in cases {
+        let output = sandbox.vault(args, &lines(&[STRAY]));
+        expect(&output, 2);
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(stderr(&output).contains("more lines than this command reads"));
+        // Empty lines are still accepted.
+        let output = sandbox.vault(args, "\n");
+        assert_ne!(output.status.code(), Some(2), "{args:?}");
+        if args.len() == 4 {
+            let output = sandbox.run(&["config", "unset", "generate.length"], "");
+            expect(&output, 0);
+        }
+    }
+    assert!(!contains(&sandbox.transcript, STRAY));
 }
 
 #[test]

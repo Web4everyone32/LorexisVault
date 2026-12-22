@@ -18,7 +18,10 @@ const SECRET_INPUT: &str =
 hidden terminal prompt. With --passphrase-stdin, standard input supplies one\n\
 line per prompt, in the order listed, including confirmation lines. A
 non-empty line left over after the last prompt exits 2 before anything is
-changed or shown.";
+changed or shown. Commands that read no secret (generate, status, config,
+doctor, lock, version, completions) exit 2 if --passphrase-stdin is given
+with any non-empty line on a non-terminal standard input. A selection,
+conflict, or authentication error can exit before the leftover-line check.";
 
 macro_rules! command_help {
     ($usage:expr, $about:expr, $body:expr) => {
