@@ -61,10 +61,10 @@ The commit counts hit the GitHub API's page size of 100, so each project made at
 - **Advisories**:
   - [GHSA-w28w-mhc8-qvjv](https://github.com/tauri-apps/tauri/security/advisories/GHSA-w28w-mhc8-qvjv), high, 2026-09-26. The internal channel fetch command bypasses the IPC ACL, so one WebView can read another's queued responses. Affects 2.0.0 to 2.11.5, fixed in 2.11.6.
   - [GHSA-7gmj-67g7-phm9](https://github.com/tauri-apps/tauri/security/advisories/GHSA-7gmj-67g7-phm9), medium, 2026-05-06. Origin confusion on Windows and Android lets remote pages call local-only IPC. Fixed in 2.11.1.
-  - The release the 1.89 resolver picks, 2.11.6, is exactly the first release that fixes both. Every later fix lands on lines that need Rust 1.90 or 1.92.
+  - The release the 1.89 resolver picks, 2.11.6, is exactly the first release that fixes both. Fixes after 2.11.6 would have to come from a 2.11.x patch release, because the 2.12 and 2.13 lines need Rust 1.90 or 1.92.
 - **RustSec**: the latest graph has no warnings. The graph at 1.89 adds unmaintained `chrono`, `proc-macro-error`, and five `unic-*` crates, and [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429) (unsound `glib` 0.18.5 iterators, Linux only).
 - **Licenses**: the MPL-2.0 crates come through `tauri-utils` HTML processing. MPL-2.0 is OSI-approved, file-level copyleft. Allowing it would need a `deny.toml` change.
-- **Accessibility, IME, and clipboard**: these come from the platform webview (WebView2, WKWebView, WebKitGTK), which exposes the page through each OS's accessibility API and handles IME natively. That is the most mature accessibility path of the five candidates, but this review did not test it. The clipboard plugin `tauri-plugin-clipboard-manager` 2.5.0 uses `arboard` and requires `tauri ^2.12`, so it is not available at Rust 1.89.
+- **Accessibility, IME, and clipboard**: these come from the platform webview (WebView2, WKWebView, WebKitGTK), which exposes the page through each OS's accessibility API and handles IME natively. That is the most mature accessibility path of the five candidates, but this review did not test it. The clipboard plugin `tauri-plugin-clipboard-manager` uses `arboard`. Its 2.4 and 2.5 releases declare Rust 1.90, so at 1.89 the resolver would pick 2.3.3 (2026-08-31, MSRV 1.77.2).
 - **Secrets**: a secret shown or typed in the UI is serialized as JSON over IPC into a JavaScript string in the webview's renderer process. JS strings are immutable and garbage-collected, so they cannot be wiped. The master passphrase would be typed into an HTML `<input>`, so it exists in the renderer before Rust ever sees it. Copy-to-clipboard can stay entirely in Rust. Reveal, edit, and unlock cannot.
 - **Attack surface**:
   - HTML and JS rendering. An XSS in the frontend becomes IPC calls into the vault.
@@ -95,7 +95,7 @@ The commit counts hit the GitHub API's page size of 100, so each project made at
 
 - **Releases**: 0.38.1 (2026-12-15) declares Rust 1.95, and 0.34 to 0.35 declare 1.92. At 1.89 the resolver picks 0.33.3 (2025-12-11, MSRV 1.88), with AccessKit 0.21.1. No 0.33.x patch release followed 0.34.0 (2026-03-26). [GitHub releases](https://github.com/emilk/egui/releases)
 - **License**: the crates are MIT OR Apache-2.0. Two exceptions:
-  - The default `default_fonts` feature embeds Hack, Noto Emoji, and Ubuntu-Light, under OFL-1.1 and the Ubuntu Font Licence. Disabling the feature and loading allowlisted or system fonts removes them.
+  - The default `default_fonts` feature embeds Hack, Noto Emoji, and Ubuntu-Light, under OFL-1.1 and the Ubuntu Font Licence. Disabling the feature removes them, but then the app must ship or load a font itself. 0.33.3 has no `system_fonts` feature.
   - `arboard` brings in `clipboard-win` and `error-code` under BSL-1.0, an OSI-approved permissive license. Tauri's clipboard plugin also uses `arboard`, so any candidate with a clipboard-clear feature will probably need BSL-1.0.
 - **RustSec**: no vulnerabilities. The warnings are all unmaintained notices:
   - `ttf-parser` 0.25.1, through `ab_glyph` and `epaint` font loading;
@@ -134,14 +134,14 @@ The commit counts hit the GitHub API's page size of 100, so each project made at
 
 ## Decision (proposed)
 
-Use **egui with eframe** for the v0.1.0 desktop MVP. Enable the `glow` renderer, `accesskit`, `wayland`, and `x11` features, and disable `default_fonts` (load allowlisted or system fonts). Use `arboard` directly for clipboard writes, so the app can set the history exclusion flags.
+Use **egui with eframe** for the v0.1.0 desktop MVP. Enable the `glow` renderer, `accesskit`, `wayland`, and `x11` features, and disable `default_fonts`. eframe 0.33.3 has no `system_fonts` feature. With `default_fonts` off, the app must supply its own font. It can either bundle a font file, whose license must be reviewed (most open UI fonts, such as Noto and Inter, are OFL-1.1), or load OS font files from fixed per-platform paths at runtime, without a discovery crate. The second option needs CJK coverage checks for IME. The choice is open question 2. Use `arboard` directly for clipboard writes, so the app can set the history exclusion flags.
 
 **Security reasoning.** A password vault's highest-value secret is the master passphrase, and its most common display is a revealed password.
 
 - With eframe, both stay inside the Rust process. They live in buffers the app owns and that wipe on drop, except for the known egui copies listed above (undo history and input events). The app can clear those after each use.
 - With a webview, both cross a serialization boundary into a garbage-collected JS heap in a separate renderer process. They cannot be wiped there, and any frontend injection reaches the vault through IPC.
 - Tauri's IPC layer had two access-control advisories in 2026. Tauri also brings an unmeasured npm supply chain.
-- eframe has the smallest compile graph of the AccessKit-capable candidates (321 packages for all targets at 1.89, glow only), and its crates are all permissive once fonts are replaced.
+- eframe has the smallest compile graph of the AccessKit-capable candidates (321 packages for all targets at 1.89, glow only), and apart from BSL-1.0 (`arboard`) and whichever font the app ships, every crate in it is under an allowlisted license.
 
 **Trade-offs accepted.**
 
@@ -167,7 +167,7 @@ Command interface, mapped onto existing APIs:
 | Command | Maps to | Returns to UI |
 |---|---|---|
 | `unlock(path, passphrase: Zeroizing<Vec<u8>>)` | `VaultStore::open`, `load`, then `UnlockedVault::unlock` | `Result<VaultSummary, AppError>`; the wrong-passphrase error is uniform |
-| `list()` | `UnlockedVault::record_ids` plus decoded non-secret record metadata | `Vec<EntrySummary>`: id, title, username, and updated time only. The record schema is a Phase 6 dependency. Which metadata fields count as sensitive is the open Priority 1 metadata item. |
+| `list()` | `UnlockedVault::record_ids`, then `read_record` and entry decoding | `Vec<EntrySummary>`: id, title, username, and updated time only, never the password or notes. [ADR 0007](ADR-0007-metadata-exposure.md) (Accepted, on branch `integrate/priority-1`, not yet on `main` when this was written) keeps every descriptive field inside the encrypted record. These summaries therefore exist only in memory while the vault is unlocked, and are dropped on lock. The entry encoding lives in `crates/vault-core/src/entry.rs` on that branch. |
 | `get(id, field)` | `read_record` | `SecretView`, wiped on drop. Only for an explicit reveal or edit. |
 | `copy(id, field)` | `read_record`, then `arboard` with history exclusion. The secret never reaches the UI. | `Ok(ClearsAt)` |
 | `add(entry)` / `edit(id, entry)` | `insert_record` or `put_record`, then `VaultStore::commit(base, staged.snapshot)` | new id or `Ok`; `StorageError::Conflict` surfaced |
@@ -228,7 +228,7 @@ Rules for the interface:
 ## Open questions for the maintainer
 
 1. **MSRV.** Either raise the workspace to Rust 1.95 so the app tracks maintained eframe releases (0.38.x), or accept a pinned eframe 0.33.3 at 1.89. ADR 0006 rules out split MSRVs. Tauri would need 1.92 for its maintained line.
-2. **License allowlist.** Allow BSL-1.0 (`clipboard-win`, `error-code`, needed by any `arboard`-based clipboard). If egui's bundled fonts are kept, also OFL-1.1 and the Ubuntu Font Licence. If Tauri is chosen, MPL-2.0 and `Apache-2.0 WITH LLVM-exception`.
+2. **License allowlist and fonts.** Allow BSL-1.0 (`clipboard-win`, `error-code`, needed by any `arboard`-based clipboard). OFL-1.1 is **likely needed** for whichever font is bundled, unless the app loads only OS fonts at runtime. If egui's own bundled fonts are kept, the Ubuntu Font Licence is needed as well. If Tauri is chosen, MPL-2.0 and `Apache-2.0 WITH LLVM-exception`.
 3. **Slint.** Are the Royalty-free License's attribution and "exposes the APIs" terms, or GPL-3.0 for the desktop binary, acceptable for an Apache-2.0 project? If not, Slint stays excluded.
 4. **Roadmap.** Accept replacing the Tauri, React, TypeScript, and Tailwind stack row.
 5. **Signing.** Which Windows Authenticode certificate, Apple Developer ID and notarization account, and Linux signing key should release signing use? Each one costs money or creates an account, so each needs maintainer action.
