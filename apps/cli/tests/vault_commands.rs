@@ -501,6 +501,9 @@ fn every_command_has_help() {
         "remove",
         "generate",
         "backup",
+        "export",
+        "verify-package",
+        "restore",
         "change-password",
         "rotate-key",
         "config",
@@ -786,4 +789,106 @@ fn doctor_checks_the_file_without_a_passphrase() {
     );
     expect(&output, 1);
     assert!(stdout(&output).contains("error: the file is not a LorexisVault vault"));
+}
+
+const RECOVERY: &str = "synthetic recovery passphrase 5e8a";
+
+#[test]
+fn export_verify_and_restore_round_trip_through_the_cli() {
+    let mut sandbox = Sandbox::new("export-restore");
+    sandbox.init();
+    sandbox.add_mail();
+    let package = sandbox.dir.join("vault.age");
+    let package_arg = package.to_str().unwrap().to_owned();
+    let restored = sandbox.dir.join("restored.lvault");
+    let restored_arg = restored.to_str().unwrap().to_owned();
+
+    // A mismatched recovery confirmation writes nothing.
+    let output = sandbox.vault(
+        &["export", &package_arg],
+        &lines(&[PASSPHRASE, RECOVERY, "synthetic-different"]),
+    );
+    expect(&output, 1);
+    assert!(!package.exists());
+
+    let output = sandbox.vault(
+        &["export", &package_arg],
+        &lines(&[PASSPHRASE, RECOVERY, RECOVERY]),
+    );
+    expect(&output, 0);
+    let bytes = std::fs::read(&package).unwrap();
+    assert!(bytes.starts_with(b"age-encryption.org/v1\n-> scrypt "));
+    for secret in [PASSPHRASE, RECOVERY, ENTRY_PASSWORD, NOTES, USERNAME] {
+        assert!(!contains(&bytes, secret), "package leaks a secret");
+    }
+
+    // Exporting again never replaces the package.
+    let output = sandbox.vault(
+        &["export", &package_arg],
+        &lines(&[PASSPHRASE, RECOVERY, RECOVERY]),
+    );
+    expect(&output, 4);
+    assert_eq!(std::fs::read(&package).unwrap(), bytes);
+
+    let output = sandbox.run(
+        &["--passphrase-stdin", "verify-package", &package_arg],
+        &lines(&[RECOVERY, PASSPHRASE]),
+    );
+    expect(&output, 0);
+    let output = sandbox.run(
+        &["--passphrase-stdin", "verify-package", &package_arg],
+        &lines(&["synthetic-wrong-recovery", PASSPHRASE]),
+    );
+    expect(&output, 3);
+
+    let output = sandbox.run(
+        &[
+            "--passphrase-stdin",
+            "restore",
+            &package_arg,
+            &restored_arg,
+            "--kdf-profile",
+            "minimum",
+        ],
+        &lines(&[RECOVERY, PASSPHRASE]),
+    );
+    expect(&output, 0);
+    assert!(stdout(&output).contains("Restored 1 records"));
+
+    // Restoring onto an existing vault exits 4 and leaves it unchanged.
+    let before = std::fs::read(&restored).unwrap();
+    let output = sandbox.run(
+        &["--passphrase-stdin", "restore", &package_arg, &restored_arg],
+        &lines(&[RECOVERY, PASSPHRASE]),
+    );
+    expect(&output, 4);
+    assert_eq!(std::fs::read(&restored).unwrap(), before);
+
+    let output = sandbox.run(
+        &[
+            OsStr::new("--vault"),
+            restored.as_os_str(),
+            OsStr::new("--passphrase-stdin"),
+            OsStr::new("get"),
+            OsStr::new("Mail"),
+            OsStr::new("--field"),
+            OsStr::new("password"),
+        ],
+        &lines(&[PASSPHRASE]),
+    );
+    expect(&output, 0);
+    assert_eq!(stdout(&output).trim_end(), ENTRY_PASSWORD);
+
+    let missing = sandbox.dir.join("missing.age");
+    let output = sandbox.run(
+        &[
+            OsStr::new("--passphrase-stdin"),
+            OsStr::new("verify-package"),
+            missing.as_os_str(),
+        ],
+        "",
+    );
+    expect(&output, 5);
+    assert!(!contains(&sandbox.transcript, PASSPHRASE));
+    assert!(!contains(&sandbox.transcript, RECOVERY));
 }

@@ -4,6 +4,7 @@
 //! never carry secrets, record contents, or engine diagnostics.
 
 use vault_core::{EntryError, VaultError};
+use vault_recovery::{RecoveryError, TransferError};
 use vault_storage::StorageError;
 
 /// The command succeeded.
@@ -106,6 +107,47 @@ impl From<StorageError> for CliError {
             StorageError::Io(kind) => Self::runtime(format!("file system error: {kind}")),
             StorageError::Sqlite(code) => Self::runtime(format!("storage engine error {code}")),
             _ => Self::runtime("storage operation failed"),
+        }
+    }
+}
+
+impl From<RecoveryError> for CliError {
+    fn from(error: RecoveryError) -> Self {
+        match error {
+            RecoveryError::DecryptionFailed => Self::new(
+                AUTH,
+                "could not decrypt the recovery package: wrong recovery passphrase or a damaged package",
+            ),
+            RecoveryError::InvalidPassphrase => {
+                Self::runtime("the recovery passphrase must be 1 to 1024 bytes of UTF-8")
+            }
+            RecoveryError::TooLarge => {
+                Self::runtime("the vault is too large for a recovery package")
+            }
+            RecoveryError::Format(_) => {
+                Self::runtime("the file is not a supported LorexisVault recovery package")
+            }
+            RecoveryError::Io(kind) => {
+                Self::runtime(format!("could not read or write a file: {kind}"))
+            }
+            _ => Self::runtime("the recovery package could not be processed"),
+        }
+    }
+}
+
+impl From<TransferError> for CliError {
+    fn from(error: TransferError) -> Self {
+        match error {
+            TransferError::AlreadyExists => {
+                Self::conflict("a file already exists at the destination")
+            }
+            TransferError::Recovery(error) => error.into(),
+            TransferError::Storage(error) => error.into(),
+            TransferError::Vault(error) => error.into(),
+            TransferError::Io(kind) => {
+                Self::runtime(format!("could not read or write a file: {kind}"))
+            }
+            _ => Self::runtime("the recovery operation failed"),
         }
     }
 }

@@ -20,7 +20,8 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
-# Recovery tests run scrypt at the production work factor 18. Optimizing these
+# Recovery tests run scrypt at the production work factor 18, and vault tests
+# run Argon2id. Optimizing these
 # dependencies in debug builds keeps one derivation under a second without
 # changing any parameter.
 [profile.dev.package.scrypt]
@@ -42,4 +43,8 @@ opt-level = 3
 [profile.dev.package.cipher]
 opt-level = 3
 [profile.dev.package.universal-hash]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
 opt-level = 3

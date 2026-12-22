@@ -3,7 +3,7 @@
 use crate::args::Opt;
 use crate::commands::{
     ADD_OPTIONS, CHANGE_PASSWORD_OPTIONS, EDIT_OPTIONS, GENERATOR_OPTIONS, GET_OPTIONS,
-    INIT_OPTIONS, LIST_OPTIONS, REMOVE_OPTIONS,
+    INIT_OPTIONS, LIST_OPTIONS, REMOVE_OPTIONS, RESTORE_OPTIONS,
 };
 
 pub struct CommandSpec {
@@ -30,7 +30,7 @@ macro_rules! command_help {
     };
 }
 
-pub const COMMANDS: [CommandSpec; 17] = [
+pub const COMMANDS: [CommandSpec; 20] = [
     CommandSpec {
         name: "init",
         options: &INIT_OPTIONS,
@@ -152,6 +152,36 @@ pub const COMMANDS: [CommandSpec; 17] = [
         ),
     },
     CommandSpec {
+        name: "export",
+        options: &[],
+        positionals: 1,
+        help: command_help!(
+            "lvault export <PACKAGE>",
+            "Write an encrypted recovery package of the vault.",
+            "Prompts: vault passphrase, new recovery passphrase, confirmation.\n\nThe package is age v1 protected by the recovery passphrase (scrypt, work\nfactor 18). It is written only from a vault that unlocks and verifies, and only\nafter it decrypts back to the exact vault snapshot. An existing destination\nexits 4. Keep the recovery passphrase separately from the vault passphrase:\nrestoring needs both."
+        ),
+    },
+    CommandSpec {
+        name: "verify-package",
+        options: &[],
+        positionals: 1,
+        help: command_help!(
+            "lvault verify-package <PACKAGE>",
+            "Check that a recovery package decrypts, unlocks, and verifies.",
+            "Prompts: recovery passphrase, vault passphrase.\n\nWrites nothing except a temporary file next to the package that is removed\nbefore the command ends. A wrong passphrase exits 3."
+        ),
+    },
+    CommandSpec {
+        name: "restore",
+        options: &RESTORE_OPTIONS,
+        positionals: 2,
+        help: command_help!(
+            "lvault restore <PACKAGE> <DEST>",
+            "Restore a recovery package into a new vault file.",
+            "Prompts: recovery passphrase, vault passphrase.\n\nThe restored vault gets a new identity, a new vault key, and a new passphrase\nslot, and opens with the same vault passphrase. It never replaces a file: an\nexisting destination exits 4 before any key derivation. A package is a\npoint-in-time copy; restoring an older package does not detect that newer data\nexists elsewhere."
+        ),
+    },
+    CommandSpec {
         name: "change-password",
         options: &CHANGE_PASSWORD_OPTIONS,
         positionals: 0,
@@ -226,6 +256,9 @@ Commands:
   remove           Remove an entry
   generate         Print a random password
   backup           Write and verify a copy of the vault
+  export           Write an encrypted recovery package
+  verify-package   Check that a recovery package restores
+  restore          Restore a recovery package into a new vault
   change-password  Change the vault passphrase
   rotate-key       Re-encrypt every entry under a new vault key
   config           Show the resolved settings

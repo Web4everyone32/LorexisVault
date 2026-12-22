@@ -49,6 +49,9 @@ pub fn run(command: &str, args: &[OsString], globals: Globals) -> Result<u8, Cli
         "remove" => remove(&mut ctx, &parsed),
         "generate" => generate_command(&parsed),
         "backup" => backup(&mut ctx, &parsed),
+        "export" => export(&mut ctx, &parsed),
+        "verify-package" => verify_package_command(&mut ctx, &parsed),
+        "restore" => restore(&mut ctx, &parsed),
         "change-password" => change_password(&mut ctx, &parsed),
         "rotate-key" => rotate_key(&mut ctx),
         "config" => config(&ctx),
@@ -108,6 +111,7 @@ pub const EDIT_OPTIONS: [Opt; 17] = [
 ];
 pub const REMOVE_OPTIONS: [Opt; 1] = [flag("--yes")];
 pub const CHANGE_PASSWORD_OPTIONS: [Opt; 1] = [value("--kdf-profile")];
+pub const RESTORE_OPTIONS: [Opt; 1] = [value("--kdf-profile")];
 
 struct Context {
     vault_flag: Option<OsString>,
@@ -725,6 +729,95 @@ fn backup(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     let count = decode_entries(&verified, &copy)?.len();
     println!(
         "Wrote a backup to {} and verified it by unlocking ({count} entries).",
+        destination.display()
+    );
+    Ok(OK)
+}
+
+fn recovery_passphrase(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError> {
+    prompter.secret("Recovery passphrase: ", "recovery passphrase")
+}
+
+fn new_recovery_passphrase(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError> {
+    let passphrase = prompter.new_secret(
+        "New recovery passphrase: ",
+        "Confirm new recovery passphrase: ",
+        "new recovery passphrase",
+    )?;
+    check_new_passphrase(&passphrase)?;
+    Ok(passphrase)
+}
+
+fn positional(parsed: &Parsed, index: usize, what: &str) -> Result<PathBuf, CliError> {
+    parsed
+        .positionals
+        .get(index)
+        .map(PathBuf::from)
+        .ok_or_else(|| CliError::usage(format!("missing {what}")))
+}
+
+fn export(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let package = positional(parsed, 0, "package path")?;
+    refuse_existing(&package)?;
+    ctx.prompter.ensure_available()?;
+    let (path, _) = ctx.vault_path()?;
+    if !path.exists() {
+        return Err(CliError::not_found(
+            "no vault at the configured path; run lvault init to create one",
+        ));
+    }
+    let passphrase = ctx.passphrase()?;
+    let recovery = new_recovery_passphrase(&mut ctx.prompter)?;
+    let summary =
+        vault_recovery::export_vault(&path, passphrase.as_bytes(), recovery.as_bytes(), &package)?;
+    println!(
+        "Wrote an encrypted recovery package to {} ({} records, generation {}) and verified that it decrypts to the vault.",
+        package.display(),
+        summary.records,
+        summary.generation.get()
+    );
+    Ok(OK)
+}
+
+fn verify_package_command(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let package = positional(parsed, 0, "package path")?;
+    if !package.exists() {
+        return Err(CliError::not_found("no recovery package at that path"));
+    }
+    ctx.prompter.ensure_available()?;
+    let recovery = recovery_passphrase(&mut ctx.prompter)?;
+    let passphrase = ctx.passphrase()?;
+    let summary =
+        vault_recovery::verify_package(&package, recovery.as_bytes(), passphrase.as_bytes())?;
+    println!(
+        "The recovery package decrypts, unlocks, and verifies ({} records, generation {}).",
+        summary.records,
+        summary.generation.get()
+    );
+    Ok(OK)
+}
+
+fn restore(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let profile = kdf_profile(parsed)?;
+    let package = positional(parsed, 0, "package path")?;
+    let destination = positional(parsed, 1, "destination vault path")?;
+    if !package.exists() {
+        return Err(CliError::not_found("no recovery package at that path"));
+    }
+    refuse_existing(&destination)?;
+    ctx.prompter.ensure_available()?;
+    let recovery = recovery_passphrase(&mut ctx.prompter)?;
+    let passphrase = ctx.passphrase()?;
+    let summary = vault_recovery::restore_vault(
+        &package,
+        recovery.as_bytes(),
+        passphrase.as_bytes(),
+        &destination,
+        profile,
+    )?;
+    println!(
+        "Restored {} records into a new vault at {}. The restored vault has a new identity and keys and opens with the same vault passphrase.",
+        summary.records,
         destination.display()
     );
     Ok(OK)
