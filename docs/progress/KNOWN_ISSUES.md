@@ -2,7 +2,7 @@
 
 | Area | Status | Resolution evidence |
 | --- | --- | --- |
-| Durable vault storage | Resolved locally | [`vault-storage`](../../crates/vault-storage/src/lib.rs) with 21 tests on Windows; hosted Linux and macOS runs pending in [pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1). |
+| Durable vault storage | Resolved | [`vault-storage`](../../crates/vault-storage/src/lib.rs), tested on hosted Linux, Windows, and macOS runners in pull requests 1 and 2. |
 | Recovery decryption | Resolved locally | [`vault-recovery`](../../crates/vault-recovery/src/package.rs) interoperates in both directions with the independent Python implementation. Export and restore orchestration remain. |
 | Whole-snapshot replay | Accepted limitation | A complete older v1 snapshot still unlocks, as tested. Detection needs an independent trusted freshness reference. |
 | Release rehearsal tooling | Resolved | The dry run supports Windows PowerShell 5.1 and PowerShell 7 and passed locally under 5.1. |
@@ -10,8 +10,8 @@
 | Cargo advisory and policy tooling | Resolved | cargo-audit and cargo-deny run locally and in CI. [Dependency register](DEPENDENCY_REGISTER.md) |
 | Dependabot | Resolved | [Configuration](../../.github/dependabot.yml) |
 | Private vulnerability reports | Resolved | Enabled on 2026-12-22. [Security policy](../../SECURITY.md) |
-| Hosted release dry run | Pending | Run the local-only release workflow on GitHub runners using an authorized branch push and dispatch. Verify checks and artifact contents on each platform. [Release guide](../RELEASING.md) |
-| External security review | Pending | Record an independent review and resulting remediation before claiming the stable release gate. |
+| Hosted release dry run | Resolved | [Run 50931229239](https://github.com/Web4everyone32/LorexisVault/actions/runs/50931229239) passed on macOS, Ubuntu, and Windows under PowerShell 7 and 5.1 without publishing. |
+| External security review | Pending | No independent external assessment has taken place. AI subagent reviews are recorded in [test evidence](TEST_EVIDENCE.md) and are not audits. Required before v1.0.0. |
 | Hard-link publishing | Resolved locally | `create` and `backup_to` fall back to an exclusive-create copy without hard links. Not tested on a real FAT, exFAT, or network volume. A crash during the copy can leave a partial file at the destination, which later opens are refused and must be removed by hand. |
 | Plaintext copy buffers in recovery | Accepted for now | Streaming buffers are freed, not explicitly zeroized. Records inside the snapshot stay COSE-encrypted. |
 | Published but not flushed | Accepted | On Unix, if flushing the parent directory fails after publishing, the call returns an error while the new file stays; a retry reports that it exists. Nothing is overwritten. |
