@@ -5,7 +5,7 @@ The [root manifest](../../Cargo.toml) defines the current workspace. Add planned
 | Location | Status | Responsibility |
 | --- | --- | --- |
 | `apps/cli` | Present | Parse arguments, manage terminal or script I/O, and map typed failures to exit codes. Invoke core operations when available. |
-| `crates/vault-app` | In progress | Own the interactive session, entry, backup, recovery and settings operations for the desktop application. No user interface types. |
+| `crates/vault-app` | In progress | Own the interactive session, entry, backup, recovery and settings operations for the desktop application. No user interface types. Uses `vault-crypto` directly for hashing and randomness. |
 | `apps/desktop` | In progress | Show the interface and connect it to `vault-app` through declared commands. No vault logic. |
 | `crates/vault-core` | Present | Own domain types, vault state, and the operations exposed to clients. Connect decoded v1 objects to the cryptographic adapter, authenticate unlock, and stage passphrase change, rotation, and record changes as complete row sets. |
 | `crates/vault-crypto` | Present | Adapt established symmetric cryptography, KDFs, key wrapping, OS randomness, and owned secret buffers. The sealing interface generates a fresh content key and IV per invocation. Callers provide validated format context. |

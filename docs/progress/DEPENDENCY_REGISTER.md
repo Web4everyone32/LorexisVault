@@ -26,8 +26,11 @@ Reviewed on 2026-12-22 for [ADR 0011](../decisions/ADR-0011-desktop-application.
 | [tauri](https://docs.rs/crate/tauri/2.13.1) | 2.13.1, defaults disabled, `wry`, `compression`, `common-controls-v6`, `x11` | Window, webview and command permissions | 1.92 |
 | [tauri-build](https://docs.rs/crate/tauri-build/2.8.1) | 2.8.1, defaults disabled | Build-time configuration and command manifest | 1.92 |
 | [serde](https://docs.rs/crate/serde/1.0.230) | 1.0.230, `derive` | Command arguments and results | 1.71 |
+| [rfd](https://docs.rs/crate/rfd/0.18.0) | 0.18.0, defaults disabled, `gtk3` | Native file dialogs | 1.92 |
+| [arboard](https://docs.rs/crate/arboard/3.7.0) | 3.7.0, defaults disabled, `wayland-data-control` | System clipboard, with the markers that ask history and sync to skip a value | 1.71 |
 | [serde_json](https://docs.rs/crate/serde_json/1.0.157) | 1.0.157 | Settings file in `vault-app` | 1.71 |
 
+- **Dialogs and clipboard**: these two bring 26 registry packages, mostly Wayland and X11 clients for Linux. `clipboard-win` and `error-code` are under BSL-1.0 and allowed by name in `deny.toml`. `rfd` uses GTK on Linux, without the portal's D-Bus packages.
 - **Advisories**: `cargo audit --deny warnings` reported none beyond the accepted RUSTSEC-2026-0374. Both 2026 Tauri IPC advisories are fixed in this line.
 - **Licenses**: five MPL-2.0 crates (`cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext`, `selectors`) and `target-lexicon` (Apache-2.0 WITH LLVM-exception) are allowed by name in `deny.toml`. Their sources are used unmodified.
 - **Build scripts**: 66 of the probe graph's new packages have one. A search of the larger scripts found commands that run only `rustc` or `git`, no network use, and writes only of generated build output. The small generated `-sys` scripts were sampled, not all read. `webview2-com-sys` links Microsoft's prebuilt WebView2 loader, which has no source in the package.
@@ -39,6 +42,10 @@ Reviewed on 2026-12-22 for [ADR 0011](../decisions/ADR-0011-desktop-application.
 `apps/desktop/package-lock.json` pins 282 packages with integrity hashes. `npm audit` reported no vulnerability. Every license is permissive, except build and test tools under MPL-2.0 (`lightningcss`, `axe-core`), and Inter under OFL-1.1. Install scripts are disabled; only `fsevents`, a macOS development helper, declares one. The bundled runtime packages are React, Radix UI, Zustand, Lucide, `clsx`, `tailwind-merge`, `class-variance-authority`, Inter and `@tauri-apps/api`. The shadcn components are copied into the repository. Its generator also added a package named `cn`, which was removed in favor of a local helper.
 
 The Tauri bundler downloads NSIS, WiX and the WebView2 installer on the build machine. It checks hashes of the first two. The WebView2 installer comes from a Microsoft address without a pinned hash.
+
+### Test and release tools
+
+`tauri-driver` 2.2.0 is installed from crates.io in CI only, for the Linux end-to-end test. The workflows use three GitHub actions, pinned by commit: `upload-artifact` v7.0.2, `download-artifact` v8.0.2 and `attest-build-provenance` v4.2.2. The RPM is checked in a Fedora 44 container pinned by digest. None of these is part of the application.
 
 ## COSE codec review
 

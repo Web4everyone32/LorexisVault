@@ -192,7 +192,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 7 — Secure information storage
 
-- [ ] Secure notes
+- [x] Secure notes
 - [ ] Payment cards
 - [ ] Identity documents
 - [ ] API keys
@@ -205,11 +205,11 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 8 — Authentication and session security
 
-- [ ] Authenticate master passphrases
-- [ ] Lock automatically
-- [ ] Expire sessions
-- [ ] Clear copied secrets from the clipboard
-- [ ] Mask sensitive fields
+- [x] Authenticate master passphrases
+- [x] Lock automatically
+- [x] Expire sessions
+- [x] Clear copied secrets from the clipboard
+- [x] Mask sensitive fields
 - [ ] Throttle local unlock attempts
 - [ ] Detect operating system locks
 - [ ] Clear sensitive buffers on lock
@@ -245,17 +245,17 @@ lvault lock
 
 ### Phase 10 — Desktop application
 
-- [ ] Build a Tauri shell
-- [ ] Guide onboarding
-- [ ] Create unlock screen
-- [ ] Build dashboard
-- [ ] Manage credentials
-- [ ] Add password generator
-- [ ] Edit secure notes
+- [x] Build a Tauri shell
+- [x] Guide onboarding
+- [x] Create unlock screen
+- [x] Build dashboard
+- [x] Manage credentials
+- [x] Add password generator
+- [x] Edit secure notes
 - [ ] Display security dashboard
-- [ ] Configure settings
-- [ ] Offer light and dark themes
-- [ ] Support keyboard shortcuts
+- [x] Configure settings
+- [x] Offer light and dark themes
+- [x] Support keyboard shortcuts
 - [ ] Test accessibility
 - [ ] Build for Windows, Linux and macOS
 
