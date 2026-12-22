@@ -44,7 +44,11 @@ export function JobStatus() {
           )}
           {ended?.ok && <JobResult outcome={ended} />}
         </div>
-        <div role="alert">{ended && !ended.ok && <JobResult outcome={ended} />}</div>
+        {ended && !ended.ok && (
+          <div role="alert">
+            <JobResult outcome={ended} />
+          </div>
+        )}
       </div>
       {ended && (
         <Button
