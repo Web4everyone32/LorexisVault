@@ -511,3 +511,35 @@ fn rekey_creates_an_independent_vault_with_the_same_records() {
         VaultError::IntegrityFailure
     );
 }
+
+#[test]
+fn agent_state_keys_follow_the_vault_and_its_generation() {
+    let passphrase = b"synthetic agent key passphrase";
+    let bytes = |vault: &UnlockedVault| *vault.agent_state_key().unwrap().expose_secret();
+    let staged = UnlockedVault::create(passphrase, KdfProfile::V1_MINIMUM).unwrap();
+    let key = bytes(&staged.session);
+
+    // The same for every unlock, whatever else changes in the vault.
+    let (_, changed) = staged
+        .session
+        .insert_record(&staged.snapshot, b"synthetic")
+        .unwrap();
+    let unlocked = UnlockedVault::unlock(&changed.snapshot, passphrase).unwrap();
+    assert_eq!(bytes(&unlocked), key);
+
+    // Another after rotation and for another vault.
+    let rotated = staged.session.rotate(&staged.snapshot, passphrase).unwrap();
+    assert_ne!(bytes(&rotated.session), key);
+    let other = UnlockedVault::create(passphrase, KdfProfile::V1_MINIMUM).unwrap();
+    assert_ne!(bytes(&other.session), key);
+
+    // It does not open the vault's own objects.
+    let header = &staged.snapshot.header;
+    let context = vault_format::v1::manifest_context(
+        &header.vault_id,
+        header.active_generation,
+        &staged.snapshot.slot,
+    );
+    let derived = staged.session.agent_state_key().unwrap();
+    assert!(vault_core::open_object(&derived, &context, &header.sealed_manifest).is_err());
+}

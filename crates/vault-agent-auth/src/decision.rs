@@ -9,8 +9,7 @@ use crate::ids::{ApprovalId, GrantId, InstanceId, OperationDigest};
 /// [`AgentGate::revalidate`](crate::AgentGate::revalidate) between steps and
 /// by value to [`AgentGate::finish_call`](crate::AgentGate::finish_call) when
 /// the call ends, whatever its outcome. A token dropped without being finished
-/// keeps its concurrency slot until the policy is dropped, which fails closed.
-/// A token from another policy instance matches nothing.
+/// keeps its concurrency slot until the call's lease ends. A token from another policy instance matches nothing.
 #[must_use = "an allowed call holds a concurrency slot until its token is finished"]
 #[derive(Debug, PartialEq, Eq)]
 pub struct CallToken {
@@ -19,7 +18,8 @@ pub struct CallToken {
 }
 
 impl CallToken {
-    /// The call's sequence number within its policy instance.
+    /// The call's sequence number, unique across every instance sharing one
+    /// state.
     #[must_use]
     pub const fn seq(&self) -> u64 {
         self.seq
@@ -223,12 +223,15 @@ reason_codes! {
     /// An approval exists for this digest but for a different operation or
     /// description.
     ApprovalMismatch => "approval_mismatch", "denied";
-    /// A call token is unknown to this policy instance.
+    /// A call token is unknown to this policy instance, or its call was already
+    /// finished or removed after its lease ended.
     CallUnknown => "call_unknown", "denied";
     /// The kill switch was set after the call began.
     CallInterrupted => "call_interrupted", "denied";
     /// The engine has run out of identifiers. Never expected in practice.
     StateExhausted => "state_exhausted", "denied";
+    /// The call's lease, one call timeout long, has ended.
+    CallExpired => "call_expired", "limit_exceeded";
     /// A result has more items than allowed. Returned by result checks, never
     /// by `decide`.
     ResultTooManyItems => "result_too_many_items", "limit_exceeded";

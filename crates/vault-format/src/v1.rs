@@ -28,6 +28,7 @@ pub const FORMAT_VERSION: u64 = 1;
 const MAGIC: &str = "LVLT";
 const ROLE_MANIFEST: u64 = 0;
 const ROLE_RECORD: u64 = 1;
+const ROLE_AGENT_STATE: u64 = 2;
 const COSE_ENCRYPT_TAG: u64 = 96;
 /// Encoded `[bstr16, bstr8, bstr32]` manifest entry length.
 const MANIFEST_ENTRY_BYTES: usize = 1 + 17 + 9 + 34;
@@ -41,6 +42,10 @@ pub struct VaultId([u8; 16]);
 /// A nonzero random 16-byte record identifier.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct RecordId([u8; 16]);
+
+/// A nonzero random 16-byte identifier of one agent authorization state file.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct AgentStateId([u8; 16]);
 
 macro_rules! identifier {
     ($name:ident) => {
@@ -67,6 +72,7 @@ macro_rules! identifier {
 
 identifier!(VaultId);
 identifier!(RecordId);
+identifier!(AgentStateId);
 
 /// Decode a stored generation: exactly eight big-endian bytes, nonzero.
 ///
@@ -214,6 +220,18 @@ pub fn record_context(vault_id: &VaultId, generation: NonZeroU64, record_id: &Re
         Value::Bytes(vault_id.0.to_vec()),
         Value::Bytes(encode_generation(generation).to_vec()),
         Value::Bytes(record_id.0.to_vec()),
+    ]))
+}
+
+/// External AAD of sealed agent authorization state, binding it to its role,
+/// vault, and state file. The object is stored outside the vault file.
+pub fn agent_state_context(vault_id: &VaultId, state_id: &AgentStateId) -> Vec<u8> {
+    encode_value(&Value::Array(vec![
+        Value::Text(MAGIC.into()),
+        FORMAT_VERSION.into(),
+        ROLE_AGENT_STATE.into(),
+        Value::Bytes(vault_id.0.to_vec()),
+        Value::Bytes(state_id.0.to_vec()),
     ]))
 }
 

@@ -11,7 +11,8 @@ use std::num::NonZeroU64;
 
 use vault_crypto::{
     Argon2idParams, CryptoError, KeyWrapAlgorithm, Plaintext, SealedContent, SecretKey,
-    derive_passphrase_key, fill_random, open_content, seal_content, sha256, unwrap_key, wrap_key,
+    derive_passphrase_key, derive_subkey, fill_random, open_content, seal_content, sha256,
+    unwrap_key, wrap_key,
 };
 use vault_format::FormatError;
 use vault_format::v1::{
@@ -24,6 +25,9 @@ use crate::{KeyGeneration, KeyGenerationError};
 
 const MAX_PASSPHRASE_BYTES: usize = 1024;
 const ID_ATTEMPTS: usize = 8;
+/// HKDF context prefix of the agent state key. The zero byte ends the label;
+/// the vault identifier and generation that follow have fixed lengths.
+const AGENT_STATE_KEY_LABEL: &[u8] = b"LorexisVault agent state key v1\0";
 
 /// Argon2id work factors for creating a new passphrase slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -238,6 +242,23 @@ impl UnlockedVault {
     /// Authenticated record identifiers in manifest order.
     pub fn record_ids(&self) -> impl Iterator<Item = &RecordId> {
         self.entries.iter().map(|entry| &entry.record_id)
+    }
+
+    /// Derive the key that seals this vault's agent authorization state.
+    ///
+    /// It is an HKDF-SHA-256 subkey of the vault key, bound to its purpose,
+    /// the vault identifier, and the key generation. It opens nothing in the
+    /// vault and changes when the vault key is rotated.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::Crypto`] if derivation fails.
+    pub fn agent_state_key(&self) -> Result<SecretKey, VaultError> {
+        let stored = snapshot_generation(self.generation)?;
+        let mut context = AGENT_STATE_KEY_LABEL.to_vec();
+        context.extend_from_slice(self.vault_id.as_bytes());
+        context.extend_from_slice(&v1::encode_generation(stored));
+        Ok(derive_subkey(&self.key, None, &context)?)
     }
 
     /// End the unlocked session and wipe the vault key.

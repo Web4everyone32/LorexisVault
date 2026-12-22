@@ -48,7 +48,7 @@
 //!
 //! Serialization is not implemented. [`Policy::export_state`] and
 //! [`Policy::restore`] convert to and from [`PolicyState`], plain owned data
-//! that a later persistence layer can store. All collections are ordered
+//! that a persistence layer such as `vault-agent-store` can store. All collections are ordered
 //! (`BTreeMap`, `BTreeSet`), so iteration is deterministic.
 #![deny(missing_docs)]
 #![cfg_attr(
@@ -99,7 +99,9 @@ pub use limits::{
 };
 pub use policy::{AdminError, AgentGate, Policy};
 pub use request::{ApprovalContext, EntryFacts, Request};
-pub use state::{ApprovalRecord, GrantRecord, IdentityRecord, PolicyState, RestoreError};
+pub use state::{
+    ApprovalRecord, CallRecord, GrantRecord, IdentityRecord, PolicyState, RestoreError,
+};
 pub use text::{
     Category, DisplayName, EntryRef, OperationDescription, ParameterName, Tag, TextError,
 };

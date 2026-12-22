@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use vault_agent_auth::{Capability, Constraints, ReasonCode, Request, Timestamp};
+use vault_agent_auth::{Capability, Constraints, Limits, ReasonCode, Request, Timestamp};
 
 fn status() -> Request {
     req(Capability::VaultStatus)
@@ -181,9 +181,10 @@ fn a_clock_that_jumps_ahead_and_returns_stays_closed_until_reset() {
     p.reset_clock(at(3));
     assert_eq!(p.clock(), at(3));
     assert_eq!(p.approvals().count(), 0, "approvals are voided");
+    // The excursion ended the call's lease, so the reset cannot revive it.
     assert_eq!(
         p.gate(agent(1)).revalidate(&call, at(3)),
-        Err(ReasonCode::CallInterrupted)
+        Err(ReasonCode::CallUnknown)
     );
     finish(&mut p, 1, call);
     assert_eq!(check(&mut p, 1, &status(), at(4)), Allow(g));
@@ -198,4 +199,52 @@ fn the_clock_never_reads_behind_its_high_water_mark() {
     assert_eq!(p.clock(), at(50));
     p.prune(at(10));
     assert_eq!(p.clock(), at(50));
+}
+
+#[test]
+fn a_lease_ends_exactly_at_the_call_timeout() {
+    let mut p = policy_with(Limits {
+        max_concurrent_calls: 1,
+        ..Limits::default()
+    });
+    grant(&mut p, 1, Capability::VaultStatus, hour());
+    let call = start(&mut p, 1, &status(), at(1));
+    assert_eq!(p.gate(agent(1)).revalidate(&call, at(10_000)), Ok(()));
+    assert_eq!(
+        check(&mut p, 1, &status(), at(10_000)),
+        Deny(ReasonCode::ConcurrencyLimit)
+    );
+    assert_eq!(
+        p.gate(agent(1)).revalidate(&call, at(10_001)),
+        Err(ReasonCode::CallExpired)
+    );
+    assert_eq!(p.in_flight(&agent(1)), 0);
+    // The freed slot goes to a new call; the old one can never continue.
+    let next = start(&mut p, 1, &status(), at(10_001));
+    assert!(p.gate(agent(1)).revalidate(&call, at(10_001)).is_err());
+    // Finishing the old call does not release the new call's slot.
+    finish(&mut p, 1, call);
+    assert_eq!(p.in_flight(&agent(1)), 1);
+    finish(&mut p, 1, next);
+}
+
+#[test]
+fn a_clock_reset_bounds_leases_from_the_false_future() {
+    let mut p = policy();
+    p.add_grant(
+        agent(1),
+        Capability::VaultStatus,
+        Constraints::new(at(2_000_000)),
+        at(0),
+    )
+    .unwrap();
+    // Started while the clock ran 1,000 seconds ahead.
+    let call = start(&mut p, 1, &status(), at(1_000_000));
+    p.reset_clock(at(5));
+    assert_eq!(p.in_flight(&agent(1)), 1, "its current step may still run");
+    p.prune(at(10_004));
+    assert_eq!(p.in_flight(&agent(1)), 1);
+    p.prune(at(10_005));
+    assert_eq!(p.in_flight(&agent(1)), 0);
+    finish(&mut p, 1, call);
 }

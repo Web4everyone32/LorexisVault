@@ -53,9 +53,11 @@ use vault_format::v1::{
 };
 use vault_format::{FormatError, preflight_snapshot};
 
+mod agent_state;
 mod permissions;
 mod temporaries;
 
+pub use agent_state::{AgentStateFile, AgentStateRow, MAX_AGENT_STATE_BYTES};
 pub use permissions::broad_access_warning;
 pub use temporaries::STALE_TEMPORARY_MIN_AGE;
 
@@ -517,10 +519,10 @@ type SchemaEntry = (String, String, String, i64, Option<String>);
 
 /// The `sqlite_schema` entries that the canonical script produces, read from
 /// a fresh in-memory database so implicit indexes are included exactly.
-fn canonical_schema() -> Result<Vec<SchemaEntry>, StorageError> {
+fn canonical_schema(script: &str) -> Result<Vec<SchemaEntry>, StorageError> {
     let conn = Connection::open_in_memory()?;
     configure(&conn)?;
-    conn.execute_batch(&schema_script())?;
+    conn.execute_batch(script)?;
     schema_entries(&conn)
 }
 
@@ -635,7 +637,7 @@ fn verify(conn: &Connection, path: &Path) -> Result<(), StorageError> {
 
     // Exact entries: no extra tables, columns, indexes, views, triggers, or
     // virtual tables, and the stored SQL must match the canonical text.
-    let expected = canonical_schema()?;
+    let expected = canonical_schema(&schema_script())?;
     if usize::try_from(entries).ok() != Some(expected.len()) || schema_entries(&tx)? != expected {
         return Err(StorageError::InvalidSchema);
     }
@@ -1265,7 +1267,7 @@ mod tests {
 
     #[test]
     fn canonical_schema_has_exactly_the_three_tables() {
-        let entries = canonical_schema().unwrap();
+        let entries = canonical_schema(&schema_script()).unwrap();
         let tables: Vec<&str> = entries
             .iter()
             .filter(|entry| entry.0 == "table")

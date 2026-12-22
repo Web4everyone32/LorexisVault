@@ -110,10 +110,13 @@ enum Plan {
 
 /// One allowed call in progress.
 #[derive(Debug)]
-struct CallRecord {
-    agent: AgentId,
-    grant: GrantId,
-    interrupted: bool,
+pub(crate) struct Call {
+    pub(crate) instance: InstanceId,
+    pub(crate) agent: AgentId,
+    pub(crate) grant: GrantId,
+    /// The end of the call's lease.
+    pub(crate) expires: Timestamp,
+    pub(crate) interrupted: bool,
 }
 
 /// The authorization state: identities, grants, approvals, the kill switch,
@@ -158,9 +161,19 @@ struct CallRecord {
 /// lock held around load ([`Policy::restore`]), every decision or
 /// administrator change, and save ([`Policy::export_state`]). Without that
 /// lock, use counts, rate limits, and single-use approvals can be exceeded.
-/// Each process restores with its own fresh [`InstanceId`], so approval
-/// identifiers and call tokens never collide across processes or runs. Calls
-/// in progress are not part of the stored state: each process tracks its own.
+/// Each process picks one fresh [`InstanceId`] when it starts and restores with
+/// it every time, so approval identifiers and call tokens never collide across
+/// processes or runs, and a process recognizes its own tokens.
+///
+/// # Calls in progress
+///
+/// Calls in progress are part of the stored state, so the concurrency limit
+/// counts the calls of every process and a kill switch set by one process
+/// interrupts the calls of all. Each call holds a lease of
+/// [`Limits::call_timeout`](crate::Limits::call_timeout). When the lease ends,
+/// the slot is free again and [`AgentGate::revalidate`] fails, so a process
+/// that dies cannot hold a slot for longer, and a call that outlives its lease
+/// cannot continue beside the one that took its place.
 ///
 /// `Policy` is deliberately not `Clone`, so a stale copy cannot keep deciding
 /// after a revocation or kill switch.
@@ -177,7 +190,7 @@ pub struct Policy {
     next_grant: u64,
     next_approval: u64,
     next_call: u64,
-    calls: BTreeMap<u64, CallRecord>,
+    calls: BTreeMap<u64, Call>,
     rate_log: BTreeMap<AgentId, Vec<Timestamp>>,
 }
 
@@ -284,12 +297,13 @@ impl Policy {
         self.approvals.values()
     }
 
-    /// Calls in progress for an identity in this instance.
+    /// Calls in progress for an identity, in every instance sharing the state,
+    /// whose lease has not ended at the policy's clock.
     #[must_use]
     pub fn in_flight(&self, agent: &AgentId) -> usize {
         self.calls
             .values()
-            .filter(|call| call.agent == *agent)
+            .filter(|call| call.agent == *agent && self.clock < call.expires)
             .count()
     }
 
@@ -436,7 +450,8 @@ impl Policy {
     ///
     /// Sets the high-water mark to `now`, which may be earlier than the mark,
     /// deletes every approval record, clears the rate logs (whose times may lie
-    /// in the false future), and interrupts calls in progress. Grants and
+    /// in the false future), and interrupts calls in progress, whose leases end
+    /// no later than one call timeout after `now`. Grants and
     /// identities keep their stored times and use counts, so a grant that only
     /// seemed expired during the excursion is valid again, and a grant added
     /// during the excursion is not yet valid; review grants afterwards. Call it
@@ -446,6 +461,10 @@ impl Policy {
         self.approvals.clear();
         self.rate_log.clear();
         self.interrupt_calls();
+        let latest = now.saturating_add(self.limits.call_timeout);
+        for call in self.calls.values_mut() {
+            call.expires = call.expires.min(latest);
+        }
     }
 
     fn interrupt_calls(&mut self) {
@@ -535,8 +554,8 @@ impl Policy {
         Ok(())
     }
 
-    /// Removes expired approval records and rate-log entries that no longer
-    /// count. Decisions do this themselves whenever they change state; calling
+    /// Removes expired approval records, calls whose lease has ended, and
+    /// rate-log entries that no longer count. Decisions do this themselves whenever they change state; calling
     /// it otherwise only reclaims memory.
     pub fn prune(&mut self, now: Timestamp) {
         let now = self.observe(now);
@@ -545,6 +564,7 @@ impl Policy {
 
     fn prune_at(&mut self, now: Timestamp) {
         self.approvals.retain(|_, approval| now < approval.expires);
+        self.calls.retain(|_, call| now < call.expires);
         let window = self.limits.rate_window;
         self.rate_log.retain(|_, log| {
             log.retain(|time| time.saturating_add(window) > now);
@@ -574,7 +594,7 @@ impl Policy {
         if self
             .calls
             .get(&call.seq)
-            .is_some_and(|record| record.agent == agent)
+            .is_some_and(|record| record.instance == call.instance && record.agent == agent)
         {
             self.calls.remove(&call.seq);
         }
@@ -590,13 +610,20 @@ impl Policy {
         let record = self
             .calls
             .get(&call.seq)
-            .filter(|record| call.instance == self.instance && record.agent == agent)
+            .filter(|record| {
+                call.instance == self.instance
+                    && record.instance == call.instance
+                    && record.agent == agent
+            })
             .ok_or(ReasonCode::CallUnknown)?;
         if self.kill_switch {
             return Err(ReasonCode::KillSwitchEngaged);
         }
         if record.interrupted {
             return Err(ReasonCode::CallInterrupted);
+        }
+        if now >= record.expires {
+            return Err(ReasonCode::CallExpired);
         }
         self.check_identity(&agent, now)?;
         let grant = self
@@ -810,9 +837,11 @@ impl Policy {
                 self.next_call = next_call;
                 self.calls.insert(
                     seq,
-                    CallRecord {
+                    Call {
+                        instance: self.instance,
                         agent,
                         grant,
+                        expires: now.saturating_add(self.limits.call_timeout),
                         interrupted: false,
                     },
                 );
@@ -879,9 +908,11 @@ impl Policy {
             clock: self.clock,
             next_grant: self.next_grant,
             next_approval: self.next_approval,
+            next_call: self.next_call,
             identities: &self.identities,
             grants: &self.grants,
             approvals: &self.approvals,
+            calls: &self.calls,
             rate_log: &self.rate_log,
         }
     }
@@ -895,9 +926,11 @@ impl Policy {
         clock: Timestamp,
         next_grant: u64,
         next_approval: u64,
+        next_call: u64,
         identities: BTreeMap<AgentId, Identity>,
         grants: BTreeMap<GrantId, Grant>,
         approvals: BTreeMap<ApprovalId, Approval>,
+        calls: BTreeMap<u64, Call>,
         rate_log: BTreeMap<AgentId, Vec<Timestamp>>,
     ) -> Self {
         let mut policy = Self {
@@ -906,9 +939,11 @@ impl Policy {
             clock,
             next_grant,
             next_approval,
+            next_call,
             identities,
             grants,
             approvals,
+            calls,
             rate_log,
             ..Self::empty(limits, kill_switch, instance)
         };
@@ -924,9 +959,11 @@ pub(crate) struct PolicyParts<'a> {
     pub(crate) clock: Timestamp,
     pub(crate) next_grant: u64,
     pub(crate) next_approval: u64,
+    pub(crate) next_call: u64,
     pub(crate) identities: &'a BTreeMap<AgentId, Identity>,
     pub(crate) grants: &'a BTreeMap<GrantId, Grant>,
     pub(crate) approvals: &'a BTreeMap<ApprovalId, Approval>,
+    pub(crate) calls: &'a BTreeMap<u64, Call>,
     pub(crate) rate_log: &'a BTreeMap<AgentId, Vec<Timestamp>>,
 }
 
@@ -1008,8 +1045,8 @@ impl AgentGate<'_> {
 
     /// Checks, between steps of a call in progress, that the call is known to
     /// this instance and identity, that the kill switch is off and has not
-    /// been set since the call began, and that the identity and grant are
-    /// still current. A call that fails this must stop after its current
+    /// been set since the call began, that the call's lease has not ended, and
+    /// that the identity and grant are still current. A call that fails this must stop after its current
     /// step. The grant's use count is not checked, because the call itself
     /// may have taken the last use.
     ///
