@@ -134,6 +134,9 @@ async function startLinux(binary, env, port) {
   await until("tauri-driver", () => call("GET", "/status"), 20);
   const { sessionId } = await call("POST", "/session", {
     capabilities: { alwaysMatch: { "tauri:options": { application: binary } } },
+  }).catch((error) => {
+    driver.kill();
+    throw error;
   });
   const session = `/session/${sessionId}`;
   await call("POST", `${session}/timeouts`, { script: 60_000 });
