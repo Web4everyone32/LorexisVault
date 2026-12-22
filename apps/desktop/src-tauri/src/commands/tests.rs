@@ -10,6 +10,7 @@ use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
 use tauri::webview::InvokeRequest;
 use tauri::{App, Listener, Manager, WebviewWindowBuilder};
 use vault_app::{LockReason, Service};
+use vault_core::KdfProfile;
 
 use super::*;
 use crate::clipboard::tests::Fake;
@@ -37,7 +38,7 @@ impl Mock {
         let fake = Fake::default();
         let directory = scratch(name);
         let shell = Arc::new(Shell::new(
-            Service::new(&directory, Box::new(fake.clone())),
+            Service::with_profile(&directory, Box::new(fake.clone()), KdfProfile::V1_MINIMUM),
             fake.keeper(),
             Box::new(|_| {}),
         ));
@@ -277,6 +278,40 @@ fn commands_answer_in_the_shape_of_the_contract() {
     assert!(mock.fake.with(|state| state.text.is_none()));
     let missing = mock.invoke("vault_create", json!({ "passphrase": "synthetic" }));
     assert_eq!(missing, Err(json!({ "code": "nothingChosen" })));
+}
+
+#[test]
+fn minimizing_locks_an_open_vault_if_the_user_asked_for_that() {
+    let mock = Mock::new("minimize", "main");
+    let passphrase = json!({ "passphrase": "synthetic passphrase" });
+    let path = mock.directory.join("main.lvault");
+    mock.shell.choose_new_vault(path);
+    let session = mock.invoke("vault_create", passphrase).unwrap();
+    assert_eq!(session["phase"], "unlocked");
+    let app = mock.app.handle();
+    let settled = || {
+        // The lock runs on another thread.
+        for _ in 0..100 {
+            if !mock.shell.unlocked() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    };
+
+    window::lock_if(app, || true);
+    assert!(!settled(), "the setting is off");
+    let mut settings = mock.invoke("settings_get", json!({})).unwrap();
+    settings["lockOnMinimize"] = json!(true);
+    mock.invoke("settings_set", json!({ "settings": settings }))
+        .unwrap();
+    window::lock_if(app, || false);
+    // The mock window is never minimized.
+    window::lock_if_minimized(app);
+    assert!(!settled(), "the window is not minimized");
+    window::lock_if(app, || true);
+    assert!(settled());
 }
 
 #[test]

@@ -6,6 +6,8 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Runtime, Url, WebviewWindow, WebviewWindowBuilder};
 use tauri::{Error, WindowEvent};
 
+use vault_app::Settings;
+
 use crate::state::Shell;
 
 const LABEL: &str = "main";
@@ -37,9 +39,9 @@ fn is_bundled(url: &Url, development: bool) -> bool {
 }
 
 /// Apply the screen capture setting to the open window.
-pub fn protect<R: Runtime>(window: &WebviewWindow<R>, shell: &Shell) {
+pub fn protect<R: Runtime>(window: &WebviewWindow<R>, settings: Settings) {
     // Fails only when the window is already gone.
-    let _ = window.set_content_protected(shell.settings().hide_from_capture);
+    let _ = window.set_content_protected(settings.hide_from_capture);
 }
 
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
@@ -61,14 +63,22 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
 
 /// Lock if the window is minimized and the user asked for that. Call on the
 /// main thread, which knows the answer without waiting.
+///
+/// This works on Windows, macOS and X11 but not on Wayland. There tao takes
+/// the answer from the ICONIFIED state of GTK 3, and the xdg-shell protocol
+/// has no such state: "There is no way to know if the surface is currently
+/// minimized". `is_minimized` then stays false, and only the idle limit locks.
 pub fn lock_if_minimized<R: Runtime>(app: &AppHandle<R>) {
+    lock_if(app, || {
+        app.get_webview_window(LABEL)
+            .is_some_and(|window| window.is_minimized().unwrap_or(false))
+    });
+}
+
+pub(crate) fn lock_if<R: Runtime>(app: &AppHandle<R>, minimized: impl FnOnce() -> bool) {
     let wanted = app
         .try_state::<Arc<Shell>>()
         .is_some_and(|shell| shell.settings().lock_on_minimize && shell.unlocked());
-    let minimized = || {
-        app.get_webview_window(LABEL)
-            .is_some_and(|window| window.is_minimized().unwrap_or(false))
-    };
     if wanted && minimized() {
         lock(app);
     }
