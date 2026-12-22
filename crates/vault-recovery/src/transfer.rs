@@ -5,11 +5,15 @@
 //! it, and [`restore_vault`] turns a package into a new, separate vault.
 //!
 //! Every intermediate file lives in a private working directory created with
-//! exclusive semantics next to the package. It holds the SQLite snapshot,
-//! whose records are still COSE-encrypted, and the unpublished package. The
+//! exclusive semantics next to the export target, the restore destination,
+//! or, for verification, the package; see [`crate::find_work_dirs`] for its
+//! name pattern and contents. Restore therefore reads a package on read-only
+//! media, while verification still needs a writable package directory. The
 //! directory is treated as sensitive and removed on every path, including
-//! errors, by a drop guard. Packages and vaults are published without
-//! replacing an existing file.
+//! errors, by a drop guard. A killed process leaves it behind for explicit
+//! cleanup with [`crate::remove_work_dir`]. Packages and vaults are published
+//! without replacing an existing file, and a restored vault is published only
+//! after it has been reopened, unlocked, and fully authenticated.
 //!
 //! # Why restore re-keys
 //!
@@ -29,26 +33,21 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use vault_core::{KdfProfile, UnlockedVault, VaultError};
 use vault_format::MAX_RECOVERY_HEADER_BYTES;
 use vault_format::v1::{VaultId, VaultSnapshot, validate_argon2id};
 use vault_storage::{StorageError, VaultStore};
 
+use crate::workdir::{Stage, StageWriter, WorkDir, reached};
 use crate::{RecoveryError, decrypt_package, encrypt_package};
 
 /// Bounds shared by the recovery and vault passphrase profiles.
 const MAX_PASSPHRASE_BYTES: usize = 1024;
-/// Attempts to find an unused working directory name.
-const WORKDIR_ATTEMPTS: u32 = 16;
 /// Comparison buffer size.
 const BUFFER_BYTES: usize = 64 * 1024;
 /// SQLite sidecars that could later attach to a file at a path.
 const SIDECARS: [&str; 3] = ["-journal", "-wal", "-shm"];
-
-static WORKDIR_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// An export, verification, or restore failed.
 ///
@@ -68,6 +67,9 @@ pub enum TransferError {
     /// A file system operation failed, or a written package did not read
     /// back as the snapshot it was made from.
     Io(ErrorKind),
+    /// A path given for cleanup is not a working directory with only known
+    /// files in it, so nothing was removed.
+    NotAWorkDir,
 }
 
 impl fmt::Display for TransferError {
@@ -78,6 +80,9 @@ impl fmt::Display for TransferError {
             Self::Storage(error) => write!(f, "vault storage error: {error}"),
             Self::Vault(error) => write!(f, "vault error: {error}"),
             Self::Io(kind) => write!(f, "file system error: {kind}"),
+            Self::NotAWorkDir => {
+                f.write_str("the path is not a LorexisVault working directory with known contents")
+            }
         }
     }
 }
@@ -173,6 +178,7 @@ pub fn export_vault(
     check_passphrase(vault_passphrase).map_err(|()| VaultError::InvalidPassphrase)?;
 
     let work = WorkDir::new(package_path)?;
+    reached(Stage::ExportWorkDirCreated, work.path());
     let snapshot_path = work.file("snapshot.sqlite");
     let staged_package = work.file("package.age");
 
@@ -180,6 +186,7 @@ pub fn export_vault(
         let source = VaultStore::open(vault_path)?;
         source.backup_to(&snapshot_path)?;
     }
+    reached(Stage::ExportSnapshotTaken, work.path());
     let snapshot = {
         let store = VaultStore::open_untrusted_snapshot(&snapshot_path)?;
         let snapshot = store.load()?;
@@ -190,14 +197,20 @@ pub fn export_vault(
 
     {
         let mut input = File::open(&snapshot_path)?;
-        let output = create_private(&staged_package)?;
+        let output = StageWriter::new(
+            create_private(&staged_package)?,
+            Stage::ExportEncrypting,
+            &work,
+        );
         let writer = encrypt_package(recovery_passphrase, &mut input, BufWriter::new(output))?;
         let output = writer.into_inner().map_err(|error| error.into_error())?;
-        output.sync_all()?;
+        output.into_inner().sync_all()?;
     }
 
     let package_len = check_package_matches(&staged_package, recovery_passphrase, &snapshot_path)?;
+    reached(Stage::ExportBeforePublish, work.path());
     publish(&staged_package, package_path)?;
+    reached(Stage::ExportPublished, work.path());
     drop(work);
     Ok(PackageSummary::new(&snapshot, package_len))
 }
@@ -222,7 +235,10 @@ pub fn verify_package(
     recovery_passphrase: &[u8],
     vault_passphrase: &[u8],
 ) -> Result<PackageSummary, TransferError> {
-    let opened = open_package(package_path, recovery_passphrase, vault_passphrase)?;
+    check_passphrases(recovery_passphrase, vault_passphrase)?;
+    let work = WorkDir::new(package_path)?;
+    let opened = open_package(package_path, recovery_passphrase, vault_passphrase, &work)?;
+    drop(work);
     let summary = PackageSummary::new(&opened.snapshot, opened.package_len);
     drop(opened);
     Ok(summary)
@@ -230,14 +246,15 @@ pub fn verify_package(
 
 /// Restore the package at `package_path` as a new vault at `destination`.
 ///
-/// The package and its vault are authenticated as in [`verify_package`].
-/// The records are then re-encrypted into a new vault with a fresh vault
-/// identifier, vault key, initial generation, and passphrase slot derived
-/// from `vault_passphrase` with `profile`; see the module documentation for
-/// why. The new vault is created without replacing any file, reopened,
-/// unlocked, and fully authenticated before this returns. A destination that
-/// fails that check is removed. Returns the summary of the new vault with
-/// the length of the source package.
+/// The package and its vault are authenticated as in [`verify_package`],
+/// staging in a private directory next to `destination`, so the package
+/// directory is only read. The records are then re-encrypted into a new
+/// vault with a fresh vault identifier, vault key, initial generation,
+/// record identifiers, and passphrase slot derived from `vault_passphrase`
+/// with `profile`; see the module documentation for why. The new vault is
+/// written in staging, reopened, unlocked, and fully authenticated, and only
+/// then published at `destination` without replacing any file. Returns the
+/// summary of the new vault with the length of the source package.
 ///
 /// No rollback protection is provided: an old valid package restores its old
 /// records.
@@ -245,8 +262,9 @@ pub fn verify_package(
 /// # Errors
 ///
 /// Returns [`TransferError::AlreadyExists`] if `destination` or one of its
-/// SQLite sidecars exists, checked before the package is read, and the
-/// errors of [`verify_package`] otherwise.
+/// SQLite sidecars exists, checked before the package is read and again
+/// when publishing, [`TransferError::Io`] if the destination directory is
+/// missing or not writable, and the errors of [`verify_package`] otherwise.
 pub fn restore_vault(
     package_path: &Path,
     recovery_passphrase: &[u8],
@@ -258,7 +276,9 @@ pub fn restore_vault(
     // Reject an invalid profile before the scrypt and Argon2id work.
     validate_argon2id(profile.memory_kib, profile.passes, profile.lanes)
         .map_err(|error| TransferError::Vault(VaultError::Format(error)))?;
-    let opened = open_package(package_path, recovery_passphrase, vault_passphrase)?;
+    check_passphrases(recovery_passphrase, vault_passphrase)?;
+    let work = WorkDir::new(destination)?;
+    let opened = open_package(package_path, recovery_passphrase, vault_passphrase, &work)?;
     let staged =
         opened
             .session
@@ -266,26 +286,15 @@ pub fn restore_vault(
     let package_len = opened.package_len;
     drop(opened);
 
-    let created = match VaultStore::create(destination, &staged.snapshot) {
-        Ok(store) => store,
-        Err(StorageError::AlreadyExists) => return Err(TransferError::AlreadyExists),
-        Err(error) => return Err(error.into()),
-    };
-    drop(created);
+    let staged_vault = work.file("vault.lvault");
+    drop(VaultStore::create(&staged_vault, &staged.snapshot)?);
     drop(staged);
-    match check_restored(destination, vault_passphrase) {
-        Ok(snapshot) => Ok(PackageSummary::new(&snapshot, package_len)),
-        // Another process holds the new vault open, so it is in use: keep it
-        // rather than delete a file someone else is working with.
-        Err(error @ TransferError::Storage(StorageError::Busy)) => Err(error),
-        Err(error) => {
-            // The destination did not exist before this call and no other
-            // process holds it, so the file at that path is the one just
-            // created.
-            remove_with_sidecars(destination);
-            Err(error)
-        }
-    }
+    reached(Stage::RestoreVaultStaged, work.path());
+    let snapshot = check_restored(&staged_vault, vault_passphrase)?;
+    publish(&staged_vault, destination)?;
+    reached(Stage::RestorePublished, work.path());
+    drop(work);
+    Ok(PackageSummary::new(&snapshot, package_len))
 }
 
 /// Reopen a restored vault and authenticate every record.
@@ -305,22 +314,30 @@ struct OpenedPackage {
     package_len: u64,
 }
 
-/// Decrypt a package into private staging and authenticate its vault. The
-/// staging directory is removed before this returns, on every path.
+/// Check both passphrases' shared bounds before any file is touched.
+fn check_passphrases(recovery: &[u8], vault: &[u8]) -> Result<(), TransferError> {
+    check_passphrase(recovery).map_err(|()| RecoveryError::InvalidPassphrase)?;
+    check_passphrase(vault).map_err(|()| VaultError::InvalidPassphrase)?;
+    Ok(())
+}
+
+/// Decrypt a package into `snapshot.sqlite` in `work` and authenticate its
+/// vault. The staged snapshot is removed before this returns successfully;
+/// on error the caller's drop of `work` removes it.
 fn open_package(
     package_path: &Path,
     recovery_passphrase: &[u8],
     vault_passphrase: &[u8],
+    work: &WorkDir,
 ) -> Result<OpenedPackage, TransferError> {
-    check_passphrase(recovery_passphrase).map_err(|()| RecoveryError::InvalidPassphrase)?;
-    check_passphrase(vault_passphrase).map_err(|()| VaultError::InvalidPassphrase)?;
+    check_passphrases(recovery_passphrase, vault_passphrase)?;
     let mut package = File::open(package_path)?;
-    let work = WorkDir::new(package_path)?;
+    reached(Stage::OpenWorkDirCreated, work.path());
     let staging = work.file("snapshot.sqlite");
     let package_len = {
-        let output = create_private(&staging)?;
+        let output = StageWriter::new(create_private(&staging)?, Stage::OpenDecrypting, work);
         let (output, package_len) = decrypt_from(&mut package, recovery_passphrase, output)?;
-        output.sync_all()?;
+        output.into_inner().sync_all()?;
         package_len
     };
     drop(package);
@@ -332,7 +349,7 @@ fn open_package(
         session.verify_all(&snapshot)?;
         (snapshot, session)
     };
-    drop(work);
+    fs::remove_file(&staging)?;
     Ok(OpenedPackage {
         snapshot,
         session,
@@ -526,13 +543,6 @@ fn refuse_existing(path: &Path) -> Result<(), TransferError> {
     Ok(())
 }
 
-fn remove_with_sidecars(path: &Path) {
-    for suffix in SIDECARS {
-        let _ = fs::remove_file(sidecar(path, suffix));
-    }
-    let _ = fs::remove_file(path);
-}
-
 /// Create a new file that only the owner can read, where supported.
 fn create_private(path: &Path) -> Result<File, TransferError> {
     let mut options = OpenOptions::new();
@@ -545,16 +555,9 @@ fn create_private(path: &Path) -> Result<File, TransferError> {
     Ok(options.open(path)?)
 }
 
-fn parent_of(path: &Path) -> &Path {
-    match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    }
-}
-
 #[cfg(unix)]
 fn sync_parent(path: &Path) -> Result<(), TransferError> {
-    File::open(parent_of(path))?.sync_all()?;
+    File::open(crate::workdir::parent_of(path))?.sync_all()?;
     Ok(())
 }
 
@@ -563,56 +566,6 @@ fn sync_parent(_path: &Path) -> Result<(), TransferError> {
     // Windows has no portable directory flush through the standard library.
     // NTFS journals the link metadata.
     Ok(())
-}
-
-/// A private working directory next to a target path, removed with
-/// everything in it when dropped.
-struct WorkDir {
-    path: PathBuf,
-}
-
-impl WorkDir {
-    fn new(target: &Path) -> Result<Self, TransferError> {
-        let parent = parent_of(target);
-        let name = target
-            .file_name()
-            .ok_or(TransferError::Io(ErrorKind::InvalidInput))?;
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.subsec_nanos());
-        for _ in 0..WORKDIR_ATTEMPTS {
-            let count = WORKDIR_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let mut dir_name = OsString::from(".");
-            dir_name.push(name);
-            dir_name.push(format!(".{}-{nanos:08x}-{count}.lvtmp", std::process::id()));
-            let path = parent.join(dir_name);
-            #[cfg(unix)]
-            let builder = {
-                use std::os::unix::fs::DirBuilderExt;
-                let mut builder = fs::DirBuilder::new();
-                builder.mode(0o700);
-                builder
-            };
-            #[cfg(not(unix))]
-            let builder = fs::DirBuilder::new();
-            match builder.create(&path) {
-                Ok(()) => return Ok(Self { path }),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(TransferError::Io(error.kind())),
-            }
-        }
-        Err(TransferError::Io(ErrorKind::AlreadyExists))
-    }
-
-    fn file(&self, name: &str) -> PathBuf {
-        self.path.join(name)
-    }
-}
-
-impl Drop for WorkDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
 }
 
 #[cfg(test)]
@@ -627,6 +580,7 @@ mod tests {
             TransferError::Storage(StorageError::NotFound),
             TransferError::Vault(VaultError::UnlockFailed),
             TransferError::Io(ErrorKind::PermissionDenied),
+            TransferError::NotAWorkDir,
         ] {
             assert!(!error.to_string().is_empty());
         }
