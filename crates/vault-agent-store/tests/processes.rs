@@ -107,14 +107,32 @@ fn wait_for_line() {
     std::io::stdin().read_line(&mut String::new()).unwrap();
 }
 
+/// Repeats an operation that could not get the lock in time. On a slow disk
+/// several processes can keep one waiting past its limit; it then changed
+/// nothing.
+fn patiently<T>(mut operation: impl FnMut() -> Result<T, StoreError>) -> T {
+    let end = Instant::now() + Duration::from_secs(60);
+    loop {
+        match operation() {
+            Err(StoreError::Storage(StorageError::Busy)) if Instant::now() < end => {}
+            result => return result.unwrap(),
+        }
+    }
+}
+
 /// Decides `attempts` times and reports each outcome.
 fn race(store: &AgentStore, request: &Request, attempts: usize, finish: bool) {
     for _ in 0..attempts {
-        match store.decide(request).unwrap().decision {
+        match patiently(|| store.decide(request)).decision {
             Decision::Allow { call, .. } => {
                 say("allow");
                 if finish {
-                    store.finish_call(call).unwrap();
+                    // The token is spent either way; after a timeout its
+                    // slot stays taken until the lease ends.
+                    match store.finish_call(call) {
+                        Err(StoreError::Storage(StorageError::Busy)) => say("unfinished"),
+                        result => result.unwrap(),
+                    }
                 }
             }
             Decision::Deny { reason } => say(reason.audit_code()),
@@ -220,13 +238,14 @@ fn a_use_limit_holds_across_processes() {
     let admin = admin(&path, roomy(), fixed(0));
     let id = grant(&admin, Capability::VaultStatus, hour().with_max_uses(17));
     let reports = race_all("use", &path);
-    assert_eq!(reports.len(), PROCESSES * 6);
+    let unfinished = count(&reports, "unfinished");
+    assert_eq!(reports.len(), PROCESSES * 6 + unfinished);
     assert_eq!(count(&reports, "allow"), 17);
     assert_eq!(count(&reports, "uses_exhausted"), PROCESSES * 6 - 17);
     admin
         .update(|policy, _| {
             assert_eq!(policy.grant(id).unwrap().uses(), 17);
-            assert_eq!(policy.in_flight(&agent()), 0);
+            assert_eq!(policy.in_flight(&agent()), unfinished);
             Ok(())
         })
         .unwrap();
