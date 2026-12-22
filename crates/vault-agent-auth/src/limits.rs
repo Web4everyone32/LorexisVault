@@ -9,7 +9,7 @@ pub const DEFAULT_MAX_CONCURRENT_CALLS: u32 = 4;
 pub const DEFAULT_MAX_CALLS_PER_WINDOW: u32 = 60;
 /// Default rate window.
 pub const DEFAULT_RATE_WINDOW: Duration = Duration::from_secs(60);
-/// Default per-call timeout. The engine does not enforce it; the server does.
+/// Default per-call timeout, which is also how long a call's lease lasts.
 pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Default cap on items in one result.
 pub const MAX_RESULT_ITEMS: usize = 100;
@@ -43,7 +43,9 @@ pub struct Limits {
     pub max_calls_per_window: u32,
     /// The rate window.
     pub rate_window: Duration,
-    /// Per-call timeout the server enforces.
+    /// Per-call timeout. The server stops a call that reaches it; the engine
+    /// ends the call's lease then, which frees its concurrency slot and makes
+    /// [`AgentGate::revalidate`](crate::AgentGate::revalidate) fail.
     pub call_timeout: Duration,
     /// Maximum items in one result.
     pub max_result_items: usize,

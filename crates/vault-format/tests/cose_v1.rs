@@ -459,3 +459,20 @@ fn full_size_object_with_many_recipients_is_rejected_before_decoding() {
     manifest.resize(v1::MAX_OBJECT_BYTES, 0x00);
     assert!(decode_manifest(&manifest).is_err());
 }
+
+#[test]
+fn agent_state_context_has_its_own_role() {
+    let vault = vault_format::v1::VaultId::new([0x11; 16]).unwrap();
+    let state = vault_format::v1::AgentStateId::new([0x22; 16]).unwrap();
+    // ["LVLT", 1, 2, vault_id, state_id]
+    let mut expected = vec![0x85, 0x64];
+    expected.extend_from_slice(b"LVLT");
+    expected.extend_from_slice(&[0x01, 0x02, 0x50]);
+    expected.extend_from_slice(&[0x11; 16]);
+    expected.push(0x50);
+    expected.extend_from_slice(&[0x22; 16]);
+    assert_eq!(
+        vault_format::v1::agent_state_context(&vault, &state),
+        expected
+    );
+}

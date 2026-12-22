@@ -46,9 +46,9 @@
 //!
 //! # Persistence
 //!
-//! Serialization is not implemented. [`Policy::export_state`] and
+//! This crate does not serialize or store anything. [`Policy::export_state`] and
 //! [`Policy::restore`] convert to and from [`PolicyState`], plain owned data
-//! that a later persistence layer can store. All collections are ordered
+//! that a persistence layer such as `vault-agent-store` can store. All collections are ordered
 //! (`BTreeMap`, `BTreeSet`), so iteration is deterministic.
 #![deny(missing_docs)]
 #![cfg_attr(
@@ -85,7 +85,7 @@ pub use capability::{Capability, EntryField, ParseCapabilityError, ParseEntryFie
 pub use constraints::Constraints;
 pub use decision::{CallToken, Decision, ReasonCode};
 pub use destination::{Destination, DestinationError, Scheme};
-pub use grant::Grant;
+pub use grant::{Grant, MAX_REQUEST_SET_MEMBERS, MAX_SELECTOR_MEMBERS};
 pub use identity::{Identity, IdentityError};
 pub use ids::{
     AgentId, AgentIdError, ApprovalId, GrantId, InstanceId, InstanceIdError, OperationDigest,
@@ -99,7 +99,9 @@ pub use limits::{
 };
 pub use policy::{AdminError, AgentGate, Policy};
 pub use request::{ApprovalContext, EntryFacts, Request};
-pub use state::{ApprovalRecord, GrantRecord, IdentityRecord, PolicyState, RestoreError};
+pub use state::{
+    ApprovalRecord, CallRecord, GrantRecord, IdentityRecord, PolicyState, RestoreError,
+};
 pub use text::{
     Category, DisplayName, EntryRef, OperationDescription, ParameterName, Tag, TextError,
 };

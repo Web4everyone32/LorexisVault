@@ -1,0 +1,22 @@
+[package]
+name = "vault-agent-store"
+description = "Sealed, locked persistence for LorexisVault agent authorization state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+coset = { version = "=0.4.2", default-features = false }
+vault-agent-auth = { path = "../vault-agent-auth" }
+vault-crypto = { path = "../vault-crypto" }
+vault-format = { path = "../vault-format" }
+vault-storage = { path = "../vault-storage" }
+
+[dev-dependencies]
+vault-core = { path = "../vault-core" }
+
+[lints]
+workspace = true

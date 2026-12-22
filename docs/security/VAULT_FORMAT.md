@@ -36,6 +36,8 @@ Encode each manifest and record as a tagged `COSE_Encrypt` object (CBOR tag 96),
 | Manifest | `["LVLT", 1, 0, vault_id, generation, salt, memory_kib, passes, lanes, wrapped_key]` | `[1, [[record_id, generation, digest], ...]]` where each digest is the 32-byte SHA-256 of the exact stored COSE record bytes. Sort strictly by unsigned lexicographical record identifier. |
 | Record | `["LVLT", 1, 1, vault_id, generation, record_id]` | `[1, record_bytes]` where the second element is the byte string supplied by the application record codec. The vault format treats these contents as opaque. |
 
+Role 2 is used outside the vault file, for the [agent state file](../decisions/ADR-0010-agent-state-store.md): `["LVLT", 1, 2, vault_id, state_id]` under the derived agent state key.
+
 In these arrays, `"LVLT"` is a text string and identifiers, generation, salt, wrapped key, digests, and record contents are byte strings. Other fields are unsigned integers. CBOR wrapper versions must be known before decoding the wrapper. Application record codec compatibility remains an independent layer.
 
 Authenticate the manifest and enforce an exact match of its ordered set to the visible row set before normal use. A record must match its manifest digest and authenticate under its own role, identity, vault, generation, and version before conveying any plaintext to its caller. Missing, duplicate, swapped, or previously revised records fail these checks against the current manifest. A valid whole older snapshot can still be replayed. Standalone v1 does not assert freshness; anti-rollback across complete snapshots requires an independent trusted reference.

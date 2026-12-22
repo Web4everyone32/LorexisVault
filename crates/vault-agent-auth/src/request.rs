@@ -265,6 +265,30 @@ impl Request {
         &self.parameters
     }
 
+    /// Whether the server promised to filter every result.
+    #[must_use]
+    pub const fn has_result_filter(&self) -> bool {
+        self.result_filter
+    }
+
+    /// The extra entry fields asked for.
+    #[must_use]
+    pub const fn fields(&self) -> &BTreeSet<EntryField> {
+        &self.fields
+    }
+
+    /// The fields a search matches against besides the title.
+    #[must_use]
+    pub const fn searched_fields(&self) -> &BTreeSet<EntryField> {
+        &self.searched
+    }
+
+    /// The approval binding, if any.
+    #[must_use]
+    pub const fn approval_context(&self) -> Option<&ApprovalContext> {
+        self.approval.as_ref()
+    }
+
     /// Whether two requests describe the same operation: every field except
     /// the approval context is equal.
     #[must_use]

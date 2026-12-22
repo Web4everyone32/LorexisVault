@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::capability::Capability;
 use crate::constraints::Constraints;
 use crate::decision::ReasonCode;
@@ -235,9 +237,22 @@ pub(crate) const RETAG_TAGS: &str = "tags";
 /// The parameter that changes an entry's category.
 pub(crate) const RETAG_CATEGORY: &str = "category";
 
+/// Most members one selector, allowlist, or parameter set of a grant may have.
+pub const MAX_SELECTOR_MEMBERS: usize = 256;
+/// Most tags of one entry, as in `vault-core`, and most parameter names, that
+/// a request may carry. Requests are stored with pending approvals.
+pub const MAX_REQUEST_SET_MEMBERS: usize = 64;
+
 /// Request-level rules that hold whatever the grant.
 fn check_shape(request: &Request) -> Result<(), ReasonCode> {
     let capability = request.capability;
+    let too_many_tags = [&request.entry, &request.resulting]
+        .into_iter()
+        .flatten()
+        .any(|facts| facts.tags.len() > MAX_REQUEST_SET_MEMBERS);
+    if too_many_tags || request.parameters.len() > MAX_REQUEST_SET_MEMBERS {
+        return Err(ReasonCode::InvalidRequest);
+    }
     if request.resulting.is_some() && capability != Capability::EntriesUpdate {
         return Err(ReasonCode::InvalidRequest);
     }
@@ -276,6 +291,20 @@ pub(crate) fn validate_constraints(
             .is_some_and(|s| s.is_empty());
     if empty_selector {
         return Err(AdminError::EmptySelector);
+    }
+    let sizes = [
+        constraints.entries.as_ref().map(BTreeSet::len),
+        constraints.tags.as_ref().map(BTreeSet::len),
+        constraints.categories.as_ref().map(BTreeSet::len),
+        constraints.destinations.as_ref().map(BTreeSet::len),
+        constraints.parameters.as_ref().map(BTreeSet::len),
+    ];
+    if sizes
+        .into_iter()
+        .flatten()
+        .any(|n| n > MAX_SELECTOR_MEMBERS)
+    {
+        return Err(AdminError::SelectorTooLarge);
     }
     if capability.uses_destinations() {
         if constraints.destinations.is_none() {

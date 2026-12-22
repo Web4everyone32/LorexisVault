@@ -1608,6 +1608,18 @@ name = "vault-agent-auth"
 version = "0.0.0"
 
 [[package]]
+name = "vault-agent-store"
+version = "0.0.0"
+dependencies = [
+ "coset",
+ "vault-agent-auth",
+ "vault-core",
+ "vault-crypto",
+ "vault-format",
+ "vault-storage",
+]
+
+[[package]]
 name = "vault-core"
 version = "0.0.0"
 dependencies = [

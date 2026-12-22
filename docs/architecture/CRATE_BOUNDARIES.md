@@ -10,8 +10,10 @@ The [root manifest](../../Cargo.toml) defines the current workspace. Add planned
 | `crates/vault-format` | Present | Preflight closed SQLite snapshots and binary recovery markers. Own the canonical SQL, structural fixtures, and the strict v1 COSE, context, and manifest codecs. Never receives keys or passphrases. |
 | `crates/vault-pqc` | Planned | Adapt established post-quantum primitives and any supported reviewed protocol. Own applicable interoperability tests. |
 | `crates/vault-keys` | Planned | Own key creation, wrapping policy, lifecycle, and authorization to use key material. |
-| `crates/vault-storage` | Planned | Own transactional persistence, schema migrations, and consistent snapshots of encrypted records. |
-| `crates/vault-recovery` | Planned | Own backup and recovery orchestration as those workflows are implemented. |
+| `crates/vault-storage` | Present | Own transactional persistence and consistent snapshots of encrypted records, and the separate file of opaque sealed agent state. Never receives keys. Schema migration is planned. |
+| `crates/vault-recovery` | Present | Own encrypted export and verified restore of recovery packages. |
+| `crates/vault-agent-auth` | Present | Decide agent requests from policy state in memory. No dependencies, I/O, clock, or MCP types. |
+| `crates/vault-agent-store` | Present | Seal, encode, and share agent policy state between processes, with separate administrator and agent interfaces. Receives the derived agent state key, never the vault key. |
 
 Dependency direction runs from the CLI to core and from core to the services it coordinates. Lower-level crates remain independent of user interfaces and core orchestration. Storage handles opaque ciphertext and approved structural metadata without receiving an unlock passphrase or raw vault key. Internal representations stay private until a caller needs an API. Avoid generic crypto-provider or persistence traits until a concrete substitution or testing need exists.
 

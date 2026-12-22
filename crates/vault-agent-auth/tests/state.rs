@@ -4,8 +4,8 @@ mod common;
 
 use common::*;
 use vault_agent_auth::{
-    ApprovalId, ApprovalState, Capability, Constraints, GrantId, Limits, Policy, PolicyState,
-    ReasonCode, Request, RestoreError, Timestamp,
+    ApprovalId, ApprovalState, CallRecord, Capability, Constraints, GrantId, Limits, Policy,
+    PolicyState, ReasonCode, Request, RestoreError, Timestamp,
 };
 
 fn status() -> Request {
@@ -43,7 +43,7 @@ fn restore(state: PolicyState) -> Result<Policy, RestoreError> {
 }
 
 #[test]
-fn a_round_trip_keeps_everything_but_calls_in_progress() {
+fn a_round_trip_keeps_everything() {
     let (mut p, limited, id) = populated();
     let call = start(&mut p, 1, &status(), at(8));
     let state = p.export_state();
@@ -53,11 +53,7 @@ fn a_round_trip_keeps_everything_but_calls_in_progress() {
     let mut q = restore(state.clone()).unwrap();
     assert_eq!(q.export_state(), state);
     assert_eq!(q.instance(), instance(9));
-    assert_eq!(
-        q.in_flight(&agent(1)),
-        0,
-        "calls in progress are not stored"
-    );
+    assert_eq!(q.in_flight(&agent(1)), 1, "calls in progress are stored");
     // Uses are never reset: the limited grant has none left.
     assert_eq!(q.grant(limited).unwrap().uses(), 2);
     assert_eq!(
@@ -225,6 +221,46 @@ fn restore_rejects_inconsistent_state() {
     s.rate_logs[0].1.push(at(1_000_000));
     cases.push((s, RestoreError::TimeAfterClock));
 
+    let stored_call = |seq, agent, grant| CallRecord {
+        seq,
+        instance: instance(1),
+        agent,
+        grant: GrantId::from_u64(grant),
+        expires: at(1_000),
+        interrupted: false,
+    };
+    for (calls, expected) in [
+        (
+            vec![stored_call(0, agent(1), 1)],
+            RestoreError::CallIdOutOfRange,
+        ),
+        (
+            vec![stored_call(good.next_call, agent(1), 1)],
+            RestoreError::CallIdOutOfRange,
+        ),
+        (
+            vec![stored_call(1, agent(7), 1)],
+            RestoreError::UnknownIdentity,
+        ),
+        // Grant 2 belongs to agent 2.
+        (
+            vec![stored_call(1, agent(1), 2)],
+            RestoreError::UnknownGrant,
+        ),
+        (
+            vec![stored_call(1, agent(1), 1), stored_call(1, agent(1), 1)],
+            RestoreError::DuplicateCall,
+        ),
+    ] {
+        let mut s = good.clone();
+        s.calls = calls;
+        cases.push((s, expected));
+    }
+
+    let mut s = good.clone();
+    s.next_call = 0;
+    cases.push((s, RestoreError::InvalidCounter));
+
     for (state, expected) in cases {
         assert_eq!(restore(state).err(), Some(expected), "{expected:?}");
     }
@@ -256,4 +292,63 @@ fn a_tighter_rate_limit_keeps_the_newest_log_entries() {
         check(&mut q, 1, &status(), at(10)),
         Deny(ReasonCode::RateLimit)
     );
+}
+
+/// Moves the state to another process's policy, as shared storage does.
+fn hand_over(from: &Policy, to: u8) -> Policy {
+    Policy::restore(Limits::default(), instance(to), from.export_state()).unwrap()
+}
+
+#[test]
+fn calls_are_shared_between_instances() {
+    let mut a = policy();
+    grant(&mut a, 1, Capability::VaultStatus, hour());
+    let a1 = start(&mut a, 1, &status(), at(1));
+    let a2 = start(&mut a, 1, &status(), at(1));
+    let mut b = hand_over(&a, 2);
+    let b1 = start(&mut b, 1, &status(), at(2));
+    let b2 = start(&mut b, 1, &status(), at(2));
+    // Four calls over two processes reach the limit of four.
+    assert_eq!(
+        check(&mut b, 1, &status(), at(2)),
+        Deny(ReasonCode::ConcurrencyLimit)
+    );
+    // Neither process can continue or finish the other's call.
+    assert_ne!(a1.seq(), b1.seq());
+    assert_eq!(
+        b.gate(agent(1)).revalidate(&a1, at(2)),
+        Err(ReasonCode::CallUnknown)
+    );
+    finish(&mut b, 1, a1);
+    assert_eq!(b.in_flight(&agent(1)), 4);
+
+    // The first process finds its own call again after a reload.
+    let mut a = hand_over(&b, 1);
+    assert_eq!(a.gate(agent(1)).revalidate(&a2, at(3)), Ok(()));
+    a.set_kill_switch(true);
+    a.set_kill_switch(false);
+    let mut b = hand_over(&a, 2);
+    assert_eq!(
+        b.gate(agent(1)).revalidate(&b1, at(3)),
+        Err(ReasonCode::CallInterrupted)
+    );
+    finish(&mut b, 1, b1);
+    finish(&mut b, 1, b2);
+    assert_eq!(b.in_flight(&agent(1)), 2);
+}
+
+#[test]
+fn a_shorter_call_timeout_shortens_stored_leases() {
+    let mut p = policy();
+    grant(&mut p, 1, Capability::VaultStatus, hour());
+    let _call = start(&mut p, 1, &status(), at(1));
+    let limits = Limits {
+        call_timeout: std::time::Duration::from_millis(100),
+        ..Limits::default()
+    };
+    let mut q = Policy::restore(limits, instance(9), p.export_state()).unwrap();
+    q.prune(at(100));
+    assert_eq!(q.in_flight(&agent(1)), 1);
+    q.prune(at(101));
+    assert_eq!(q.in_flight(&agent(1)), 0);
 }

@@ -462,7 +462,7 @@ lvault lock
 - [x] Decide every call from server-side state and validated parameters, ignoring tool annotations and client permission modes
 - [x] Bind approvals to an operation digest, one use, and an expiry, granted only outside the MCP client
 - [x] Revoke identities and grants with effect on the next decision
-- [ ] Reject unknown capabilities and constraints instead of ignoring them
+- [x] Reject unknown capabilities and constraints instead of ignoring them
 
 ### Phase 27 — Secretless AI operations
 

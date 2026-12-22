@@ -1,6 +1,6 @@
 # MCP architecture
 
-The decision is [ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md) and the authorization rules are in [agent authorization](../security/AGENT_AUTHORIZATION.md). Nothing described here is implemented yet; the roadmap tracks it in Phases 25 to 27.
+The decision is [ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md) and the authorization rules are in [agent authorization](../security/AGENT_AUTHORIZATION.md). The decision engine and its durable state exist; the server, its tools, and the user commands do not. The roadmap tracks them in Phases 25 to 27.
 
 ## Components
 
@@ -30,6 +30,7 @@ flowchart LR
 | --- | --- | --- |
 | `lvault-mcp` | MCP over stdio, tool registry, schema validation, limits | Runs code, opens a listener, reads input from the user's terminal |
 | `vault-agent-auth` | Pure decision engine for identities, grants, approvals, kill switch | Performs I/O, reads a clock, depends on MCP |
+| `vault-agent-store` | Sealed policy state shared by server processes and user commands ([ADR 0010](../decisions/ADR-0010-agent-state-store.md)) | Creates or resets state on its own, gives the server the administrator interface |
 | `vault-app` | The command layer shared with the desktop app ([ADR 0008](../decisions/ADR-0008-desktop-framework.md)) | Returns secrets to callers that did not ask for one by a typed operation |
 | `lvault agent …` | User commands: add and revoke identities and grants, approve, disable | Accepts commands from MCP |
 
