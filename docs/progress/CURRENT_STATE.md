@@ -1,19 +1,27 @@
 # Current state
 
-`main` is 22 commits ahead of `origin/main`; the same commits are pushed as `integrate/storage-recovery` for [pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1). Rust 2024 uses stable Rust for development. The workspace MSRV is Rust 1.89 ([ADR 0006](../decisions/ADR-0006-sqlite-binding.md)). The CLI still supports only help and version.
+Updated 2026-12-22. `main` is at `9fc2da2`, the merge of [pull request 3](https://github.com/Web4everyone32/LorexisVault/pull/3). The workspace MSRV is Rust 1.89 ([ADR 0006](../decisions/ADR-0006-sqlite-binding.md)). Nothing has been released; see [release status](RELEASE_STATUS.md).
 
-## Implemented
+## Implemented on main
 
-- `vault-crypto` adapts RustCrypto Argon2id, AES-256-GCM, HKDF-SHA-256, AES-256-KW/KWP, SHA-256, OS randomness, and zeroizing buffers.
-- `vault-format` preflights SQLite snapshot and age headers, owns the canonical schema and fixtures, and strictly encodes and decodes v1 COSE objects, contexts, the manifest, and record wrappers with `coset` 0.4.2.
-- `vault-core` authenticates unlock and stages record insert, replace, and remove, passphrase change, key rotation, and re-keying into a new vault identity.
-- `vault-storage` persists snapshots in SQLite through `rusqlite` 0.44.0 (bundled SQLite 3.55.0): no-overwrite publishing, defensive connection settings, exact schema and version verification, compare-and-swap commits in `BEGIN IMMEDIATE`, hot-journal recovery after an aborted writer, and standalone backups.
-- `vault-recovery` writes and reads age v1 scrypt packages (work factor 18) through `age` 0.13.0 after the format preflight. Both directions are checked against an independent Python implementation. The X-Wing recipient is evaluated in tests only.
+- `vault-crypto` and `vault-format`: the cryptographic adapter and the strict v1 COSE, SQLite, and age codecs.
+- `vault-core`: unlock, record changes, passphrase change, key rotation, re-keying, and entry encoding v2 with length padding, password history, custom fields, categories, and trash.
+- `vault-storage`: SQLite persistence with compare-and-swap commits, crash recovery, backups, a publishing fallback for file systems without hard links, and cleanup of its own stale temporary files.
+- `vault-recovery`: age v1 export and restore. A restore is verified before it is published.
+- `lvault`: the vault commands, protected prompts, configuration, and shell completions. `lvault --help` lists them.
+
+## In progress
+
+Branch `feat/agent-authorization` holds the MCP SDK decision. Branch `agent-auth-engine` holds the `vault-agent-auth` engine. Its first independent AI review found no allow path within one running instance, but required changes to restart safety, retagging, and approval binding. Those changes and a second review come before integration. No MCP server exists.
 
 ## Not implemented
 
-Export and restore orchestration across storage and recovery, protected terminal input, CLI vault commands, rollback (freshness) protection, schema migration beyond version rejection, publishing on file systems without hard links, and every phase after 5 apart from the noted Phase 34 items.
+`import`, rollback protection, schema migration, a post-quantum recovery recipient, the MCP server and agent commands, the desktop application, and signed releases. See the [roadmap](../../ROADMAP.md).
+
+## Not verified
+
+fish completion syntax, interactive prompts in a Windows console, real FAT or exFAT volumes, and any MCP performance claim. No external security audit has taken place.
 
 ## Continuation handoff
 
-Read this file, [next tasks](NEXT_TASKS.md), [test evidence](TEST_EVIDENCE.md), [CLAUDE.md](../../CLAUDE.md), and [AGENTS.md](../../AGENTS.md). Offline commands can use the process-local Cargo home `target/phase4-review/registry`, which holds all 171 locked registry archives; a fresh checkout builds with Cargo's default registry access. Reconcile with `git status --short --branch`, `git worktree list`, and `git log -5 --oneline`.
+Read [next tasks](NEXT_TASKS.md), [known issues](KNOWN_ISSUES.md), [test evidence](TEST_EVIDENCE.md), [CLAUDE.md](../../CLAUDE.md), and [AGENTS.md](../../AGENTS.md). Compare them with `git status`, `git worktree list`, and `git log`.

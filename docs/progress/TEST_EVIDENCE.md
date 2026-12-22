@@ -132,7 +132,7 @@ Pull request 3, 2026-12-22, Windows 11, stable Rust 1.100.1.
 | Windows ACL inheritance (`vault-storage/tests/permissions.rs`) | PASSED | Vault, linked backup, and copied backup carry the directory's ACL exactly; a user-only directory gives a private vault |
 | Entry encoding v2 | PASSED | 43 integration tests plus unit tests; an independent AI review fuzzed 13,293 mutants and found none decoding non-canonically |
 | Pseudo-terminal prompt tests, bash and zsh completion parsing | PASSED on Linux and macOS | [Run 51086759890](https://github.com/Web4everyone32/LorexisVault/actions/runs/51086759890) at `9b45f22`, read from the job logs. 319 tests passed on Linux, 316 on macOS, and 315 on Windows. Windows console and fish NOT RUN |
-| Reference `age` binary decrypting a Rust package | PASSED on Linux | age v1.2.1 in the same run. The macOS step failed because the runner has no Go, before age ran |
-| Unix-only storage and recovery paths (inode check, read-only directory, symlink refusal) | NOT RUN locally | CI on Linux and macOS |
+| Reference `age` binary decrypting a Rust package | PASSED on Linux and macOS | age v1.2.1, [run 51089118016](https://github.com/Web4everyone32/LorexisVault/actions/runs/51089118016) at `e119191`. All five CI jobs passed |
+| Unix-only storage and recovery paths (inode check, read-only directory, symlink refusal) | PASSED on Linux and macOS | The same CI run; NOT RUN locally |
 
 AI reviews of the entry encoding and the CLI are recorded here as development reviews. They are not external security audits.
