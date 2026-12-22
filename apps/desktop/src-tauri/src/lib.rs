@@ -11,7 +11,7 @@ mod window;
 
 use std::sync::Arc;
 
-use tauri::{App, Emitter, Manager, Runtime};
+use tauri::{App, AppHandle, Emitter, Manager, Runtime};
 use vault_app::{Service, SystemClock};
 
 use clipboard::{Keeper, SystemBoard};
@@ -63,18 +63,20 @@ fn start<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
     let shell = Arc::new(Shell::new(
         Service::new(&config, Box::<SystemClock>::default()),
         Keeper::new(Box::<SystemBoard>::default(), Box::<SystemClock>::default()),
-        Box::new(move |notice| {
-            // Fails only when the window is already gone.
-            let _ = match notice {
-                Notice::Locked(reason) => emitter.emit(LOCKED_EVENT, reason),
-                Notice::ClipboardCleared => emitter.emit(CLIPBOARD_EVENT, ()),
-            };
-        }),
+        Box::new(move |notice| emit(&emitter, notice)),
     ));
     app.manage(Arc::clone(&shell));
     window::open(handle, &shell)?;
     timers::start(handle.clone(), shell)?;
     Ok(())
+}
+
+fn emit<R: Runtime>(app: &AppHandle<R>, notice: Notice) {
+    // Fails only when the window is already gone.
+    let _ = match notice {
+        Notice::Locked(reason) => app.emit(LOCKED_EVENT, reason),
+        Notice::ClipboardCleared => app.emit(CLIPBOARD_EVENT, ()),
+    };
 }
 
 /// Tell the user in a native message. Linux gets only the exit status, because

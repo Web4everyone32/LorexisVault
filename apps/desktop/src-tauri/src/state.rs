@@ -31,9 +31,14 @@ pub struct Copied {
 pub struct Shell {
     pub service: Service,
     clipboard: Mutex<Keeper>,
-    /// Counts session ends. A copy that began before one must not finish
+    /// Rises at every lock. A copy that began before one must not finish
     /// after it.
     epoch: AtomicU64,
+    /// Counts announced session ends. Held while the service locks, so that
+    /// each end is announced by exactly one caller.
+    ends: Mutex<u64>,
+    /// An idle lock left the clipboard to be cleared.
+    clear_wanted: AtomicBool,
     /// The last known settings, readable while the service is busy.
     settings: Mutex<Settings>,
     new_vault: Mutex<Option<PathBuf>>,
@@ -60,6 +65,8 @@ impl Shell {
             service,
             clipboard: Mutex::new(clipboard),
             epoch: AtomicU64::new(0),
+            ends: Mutex::new(0),
+            clear_wanted: AtomicBool::new(false),
             new_vault: Mutex::new(None),
             package: Mutex::new(None),
             dialog_open: AtomicBool::new(false),
@@ -91,19 +98,34 @@ impl Shell {
 
     // Ending a session.
 
-    /// Lock at the user's request.
+    /// Lock at the user's request. May wait for the clipboard.
     pub fn lock(&self) {
-        let ended = self.service.lock();
-        self.ended(ended, LockReason::User);
+        self.end(|service| service.lock().then_some(LockReason::User));
+        self.drop_copies();
     }
 
-    /// The part of locking that follows the service: tell the interface once
-    /// if a session really ended, then clear the clipboard, which may be slow.
-    fn ended(&self, was_unlocked: bool, reason: LockReason) {
-        if was_unlocked {
+    /// Lock if the idle limit has passed. Never waits for the clipboard, so a
+    /// program that blocks the clipboard cannot keep the vault open.
+    pub fn poll(&self) {
+        if self.end(Service::poll) {
+            self.epoch.fetch_add(1, Ordering::SeqCst);
+            self.clear_wanted.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// End the session through `lock` and tell the interface once if there was
+    /// one to end.
+    fn end(&self, lock: impl FnOnce(&Service) -> Option<LockReason>) -> bool {
+        let reason = {
+            let mut ends = hold(&self.ends);
+            let reason = lock(&self.service);
+            *ends += u64::from(reason.is_some());
+            reason
+        };
+        if let Some(reason) = reason {
             (self.notify)(Notice::Locked(reason));
         }
-        self.drop_copies();
+        reason.is_some()
     }
 
     fn drop_copies(&self) {
@@ -111,12 +133,18 @@ impl Shell {
         hold(&self.clipboard).clear();
     }
 
-    /// Once a second: lock when idle, and clear the clipboard when due.
-    pub fn tick(&self) {
-        if let Some(reason) = self.service.poll() {
-            self.ended(true, reason);
-        }
-        let cleared = hold(&self.clipboard).tick();
+    /// Clear the clipboard when due or after an idle lock. This may wait for
+    /// another program, so it has a thread of its own.
+    pub fn tend_clipboard(&self) {
+        let cleared = {
+            let mut clipboard = hold(&self.clipboard);
+            if self.clear_wanted.swap(false, Ordering::SeqCst) {
+                clipboard.clear();
+                Cleared::Nothing
+            } else {
+                clipboard.tick()
+            }
+        };
         if cleared == Cleared::Removed {
             (self.notify)(Notice::ClipboardCleared);
         }
@@ -189,15 +217,21 @@ impl Shell {
         announce: bool,
         run: impl FnOnce(&Service) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
-        let was_unlocked = self.unlocked();
-        let epoch = self.epoch.load(Ordering::SeqCst);
+        let (was_unlocked, before) = {
+            let ends = hold(&self.ends);
+            (self.unlocked(), *ends)
+        };
         let result = run(&self.service);
-        // A changed epoch means that the end was already announced.
-        let ended = was_unlocked && !self.unlocked() && epoch == self.epoch.load(Ordering::SeqCst);
-        if ended && (announce || result.is_err()) {
+        let after = {
+            let mut ends = hold(&self.ends);
+            let ended = was_unlocked && !self.unlocked() && *ends == before;
+            *ends += u64::from(ended);
+            After::new(ended, announce, result.is_ok())
+        };
+        if after.notify {
             (self.notify)(Notice::Locked(LockReason::User));
         }
-        if ended || result.is_ok() {
+        if after.clear {
             self.drop_copies();
         }
         result
@@ -269,6 +303,23 @@ impl Shell {
     }
 }
 
+/// What follows an operation that may have replaced the session.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct After {
+    notify: bool,
+    clear: bool,
+}
+
+impl After {
+    /// `ended` means that this operation, and nothing else, ended a session.
+    const fn new(ended: bool, announce: bool, succeeded: bool) -> Self {
+        Self {
+            notify: ended && (announce || !succeeded),
+            clear: ended || succeeded,
+        }
+    }
+}
+
 /// Held while a native dialog is open.
 pub struct DialogTurn(Arc<Shell>);
 
@@ -312,12 +363,12 @@ pub(crate) mod tests {
     fn a_session_end_is_announced_once_and_clears_the_clipboard() {
         let (shell, fake, notices) = shell("announce");
         shell.copy(|_| Ok(secret("synthetic"))).unwrap();
-        shell.ended(true, LockReason::Idle);
-        assert!(fake.with(|state| state.text.is_none()));
-        shell.ended(false, LockReason::User);
+        shell.end(|_| Some(LockReason::Idle));
+        shell.end(|_| None);
         // No vault is open, so these end nothing.
+        shell.poll();
         shell.lock();
-        shell.tick();
+        assert!(fake.with(|state| state.text.is_none()));
         assert_eq!(*notices.lock().unwrap(), [Notice::Locked(LockReason::Idle)]);
     }
 
@@ -325,13 +376,59 @@ pub(crate) mod tests {
     fn the_timer_reports_a_cleared_clipboard() {
         let (shell, fake, notices) = shell("timer");
         let copied = shell.copy(|_| Ok(secret("synthetic"))).unwrap();
-        shell.tick();
+        shell.tend_clipboard();
         assert!(notices.lock().unwrap().is_empty());
         fake.with(|state| state.monotonic += u64::from(copied.clears_in_seconds));
-        shell.tick();
-        shell.tick();
+        shell.tend_clipboard();
+        shell.tend_clipboard();
         assert_eq!(*notices.lock().unwrap(), [Notice::ClipboardCleared]);
         assert!(fake.with(|state| state.text.is_none()));
+    }
+
+    #[test]
+    fn an_idle_lock_leaves_the_clipboard_to_its_own_thread() {
+        let (shell, fake, notices) = shell("idle");
+        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        shell.clear_wanted.store(true, Ordering::SeqCst);
+        shell.tend_clipboard();
+        assert!(fake.with(|state| state.text.is_none()));
+        assert!(notices.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_blocked_clipboard_does_not_stop_the_idle_timer() {
+        let (shell, _, notices) = shell("blocked");
+        let clipboard = hold(&shell.clipboard);
+        let (done, finished) = mpsc::channel();
+        let timer = Arc::clone(&shell);
+        thread::spawn(move || {
+            timer.end(|_| Some(LockReason::Idle));
+            timer.poll();
+            done.send(()).unwrap();
+        });
+        finished.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(clipboard);
+        assert_eq!(*notices.lock().unwrap(), [Notice::Locked(LockReason::Idle)]);
+    }
+
+    #[test]
+    fn a_replaced_session_is_announced_only_when_the_result_does_not_show_it() {
+        // ended, announce, succeeded => notify, clear
+        for (ended, announce, succeeded, notify, clear) in [
+            (true, false, true, false, true),
+            (true, false, false, true, true),
+            (true, true, true, true, true),
+            (true, true, false, true, true),
+            (false, false, true, false, true),
+            (false, true, true, false, true),
+            (false, false, false, false, false),
+            (false, true, false, false, false),
+        ] {
+            assert_eq!(
+                After::new(ended, announce, succeeded),
+                After { notify, clear }
+            );
+        }
     }
 
     #[test]

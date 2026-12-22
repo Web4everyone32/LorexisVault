@@ -8,11 +8,12 @@ use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
 use tauri::webview::InvokeRequest;
-use tauri::{App, Manager, WebviewWindowBuilder};
-use vault_app::Service;
+use tauri::{App, Listener, Manager, WebviewWindowBuilder};
+use vault_app::{LockReason, Service};
 
 use super::*;
 use crate::clipboard::tests::Fake;
+use crate::state::Notice;
 use crate::state::tests::scratch;
 
 const BUILD: &str = include_str!("../../build.rs");
@@ -133,6 +134,28 @@ fn the_command_lists_agree() {
 fn the_event_names_agree() {
     for event in [crate::LOCKED_EVENT, crate::CLIPBOARD_EVENT] {
         assert!(CONTRACT.contains(&format!("(\"{event}\"")), "{event}");
+    }
+}
+
+#[test]
+fn events_carry_the_payload_of_the_contract() {
+    let mock = Mock::new("events", "main");
+    let (sender, seen) = std::sync::mpsc::channel();
+    for event in [crate::LOCKED_EVENT, crate::CLIPBOARD_EVENT] {
+        let sender = sender.clone();
+        mock.app.listen_any(event, move |event| {
+            sender.send(event.payload().to_owned()).unwrap();
+        });
+    }
+    for (notice, payload) in [
+        (Notice::Locked(LockReason::User), "\"user\""),
+        (Notice::Locked(LockReason::Idle), "\"idle\""),
+        (Notice::Locked(LockReason::Sleep), "\"sleep\""),
+        (Notice::ClipboardCleared, "null"),
+    ] {
+        crate::emit(mock.app.handle(), notice);
+        let received = seen.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(received.as_deref(), Ok(payload));
     }
 }
 
