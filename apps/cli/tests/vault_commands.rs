@@ -991,6 +991,57 @@ fn stored_values_cannot_emit_terminal_sequences() {
 }
 
 #[test]
+fn paths_are_printed_escaped_and_invisible_characters_refused_in_config() {
+    let mut sandbox = Sandbox::new("path-escapes");
+    // A bidirectional override is a legal file name character on every
+    // platform, so a path can carry it.
+    let tricky = sandbox.dir.join("a\u{202e}b.lvault");
+    let output = sandbox.run(
+        &[
+            OsStr::new("--vault"),
+            tricky.as_os_str(),
+            OsStr::new("status"),
+        ],
+        "",
+    );
+    expect(&output, 5);
+    assert!(
+        stdout(&output).contains("a\\u{202e}b.lvault"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(!stdout(&output).contains('\u{202e}'));
+
+    let output = sandbox.run(
+        &[
+            OsStr::new("--vault"),
+            tricky.as_os_str(),
+            OsStr::new("--passphrase-stdin"),
+            OsStr::new("init"),
+            OsStr::new("--kdf-profile"),
+            OsStr::new("minimum"),
+        ],
+        &lines(&[PASSPHRASE, PASSPHRASE]),
+    );
+    expect(&output, 0);
+    assert!(stdout(&output).contains("a\\u{202e}b.lvault"));
+    assert!(!stdout(&output).contains('\u{202e}'));
+
+    let output = sandbox.run(
+        &[
+            OsStr::new("config"),
+            OsStr::new("set"),
+            OsStr::new("vault"),
+            tricky.as_os_str(),
+        ],
+        "",
+    );
+    expect(&output, 2);
+    assert!(stderr(&output).contains("invisible format character"));
+    assert!(!stderr(&output).contains('\u{202e}'));
+}
+
+#[test]
 fn sidecar_like_destinations_exit_2_without_writing() {
     let mut sandbox = Sandbox::new("reserved");
     sandbox.init();

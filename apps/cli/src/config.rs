@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{CliError, NOT_FOUND, USAGE};
 use crate::generate;
+use crate::text::{is_invisible_format, path_text};
 
 /// The largest configuration file accepted.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
@@ -132,7 +133,7 @@ fn read(path: &Path) -> Result<Option<String>, CliError> {
         Err(error) => {
             return Err(CliError::runtime(format!(
                 "could not read the configuration file {}: {}",
-                path.display(),
+                path_text(path),
                 error.kind()
             )));
         }
@@ -143,20 +144,20 @@ fn read(path: &Path) -> Result<Option<String>, CliError> {
         .map_err(|error| {
             CliError::runtime(format!(
                 "could not read the configuration file {}: {}",
-                path.display(),
+                path_text(path),
                 error.kind()
             ))
         })?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(CliError::runtime(format!(
             "the configuration file {} is larger than 64 KiB",
-            path.display()
+            path_text(path)
         )));
     }
     String::from_utf8(bytes).map(Some).map_err(|_| {
         CliError::runtime(format!(
             "the configuration file {} is not UTF-8",
-            path.display()
+            path_text(path)
         ))
     })
 }
@@ -172,7 +173,7 @@ impl ParseError {
     fn at(&self, path: &Path) -> CliError {
         CliError::runtime(format!(
             "the configuration file {} is invalid at line {}: {}; fix it or run lvault config unset",
-            path.display(),
+            path_text(path),
             self.line,
             self.reason
         ))
@@ -235,8 +236,11 @@ fn validate_vault(value: &str) -> Result<PathBuf, &'static str> {
     if value.len() > MAX_PATH_BYTES {
         return Err("the vault path is longer than 4096 bytes");
     }
-    if value.chars().any(char::is_control) {
-        return Err("the vault path contains a control character");
+    if value
+        .chars()
+        .any(|c| c.is_control() || is_invisible_format(c))
+    {
+        return Err("the vault path contains a control or invisible format character");
     }
     let path = PathBuf::from(value);
     if !path.is_absolute() {
@@ -339,7 +343,7 @@ fn write_atomic_with(
     let failed = |what: &str, error: std::io::Error| {
         CliError::runtime(format!(
             "could not {what} the configuration file {}: {}",
-            path.display(),
+            path_text(path),
             error.kind()
         ))
     };
@@ -484,6 +488,10 @@ mod tests {
         assert!(parse(&reserved).is_err());
         let control = format!("vault = {ABSOLUTE}\u{1b}x\n");
         assert!(parse(&control).is_err());
+        for invisible in ['\u{202e}', '\u{200b}', '\u{2066}', '\u{feff}', '\u{ad}'] {
+            let text = format!("vault = {ABSOLUTE}{invisible}x\n");
+            assert!(parse(&text).is_err(), "{invisible:?}");
+        }
     }
 
     #[test]

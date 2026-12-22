@@ -21,6 +21,7 @@ mod generate;
 mod help;
 mod paths;
 mod prompt;
+mod text;
 
 use commands::Globals;
 use error::{CliError, OK};

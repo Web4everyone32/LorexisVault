@@ -21,6 +21,7 @@ use crate::generate::{self, Classes, DEFAULT_LENGTH};
 use crate::help;
 use crate::paths::{self, Source};
 use crate::prompt::Prompter;
+use crate::text::{display, display_lines, path_text};
 
 /// Options for the global flags given before the command name.
 pub struct Globals {
@@ -263,48 +264,6 @@ fn short_id(id: &RecordId) -> String {
     hex(id)[..8].to_owned()
 }
 
-/// Escape control characters in a stored value before showing it on a
-/// terminal, so stored data cannot emit terminal control sequences.
-fn display(text: &str) -> String {
-    escape(text, false)
-}
-
-/// Like [`display`], but keeps tabs and line breaks for multi-line notes.
-fn display_lines(text: &str) -> String {
-    escape(text, true)
-}
-
-fn escape(text: &str, keep_lines: bool) -> String {
-    text.chars()
-        .flat_map(|c| {
-            if keep_lines && matches!(c, '\n' | '\t') {
-                vec![c]
-            } else if c.is_control() || is_invisible_format(c) {
-                c.escape_default().collect::<Vec<_>>()
-            } else {
-                vec![c]
-            }
-        })
-        .collect()
-}
-
-/// Format characters that reorder or hide text: bidirectional controls,
-/// zero-width characters, line and paragraph separators, and the byte order
-/// mark. Escaping them keeps a title from being shown as something else.
-fn is_invisible_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}'
-    )
-}
-
 fn kdf_profile(parsed: &Parsed) -> Result<KdfProfile, CliError> {
     match parsed.str_value("--kdf-profile")? {
         None | Some("default") => Ok(KdfProfile::V1_DEFAULT),
@@ -373,7 +332,7 @@ fn init(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     }
     let staged = UnlockedVault::create(passphrase.as_bytes(), profile)?;
     VaultStore::create(&path, &staged.snapshot)?;
-    println!("Created an empty vault at {}", path.display());
+    println!("Created an empty vault at {}", path_text(&path));
     Ok(OK)
 }
 
@@ -397,7 +356,7 @@ fn lock() -> Result<u8, CliError> {
 
 fn status(ctx: &Context) -> Result<u8, CliError> {
     let (path, _) = ctx.vault_path()?;
-    println!("vault: {}", path.display());
+    println!("vault: {}", path_text(&path));
     if !path.exists() {
         println!("exists: no");
         return Err(CliError::not_found("no vault at the configured path"));
@@ -1207,7 +1166,7 @@ fn backup(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     })?;
     println!(
         "Wrote a backup to {} and verified it by unlocking ({count} entries).",
-        destination.display()
+        path_text(&destination)
     );
     Ok(OK)
 }
@@ -1224,7 +1183,7 @@ fn verify_new_backup<T>(
             Ok(()) => "the unverified copy was removed".to_owned(),
             Err(removal) => format!(
                 "the unverified copy at {} could not be removed ({}); delete it",
-                destination.display(),
+                path_text(destination),
                 removal.kind()
             ),
         };
@@ -1271,7 +1230,7 @@ fn export(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
         vault_recovery::export_vault(&path, passphrase.as_bytes(), recovery.as_bytes(), &package)?;
     println!(
         "Wrote an encrypted recovery package to {} ({} records, generation {}) and verified that it decrypts to the vault.",
-        package.display(),
+        path_text(&package),
         summary.records,
         summary.generation.get()
     );
@@ -1319,7 +1278,7 @@ fn restore(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     println!(
         "Restored {} records into a new vault at {}. The restored vault has a new identity and keys and opens with the same vault passphrase.",
         summary.records,
-        destination.display()
+        path_text(&destination)
     );
     Ok(OK)
 }
@@ -1365,16 +1324,16 @@ fn config_command(ctx: &Context, parsed: &Parsed) -> Result<u8, CliError> {
                 println!("{key:<16} {description}");
             }
         }
-        ("path", None, None) => println!("{}", config::file_path()?.display()),
-        ("get", Some(key), None) => println!("{}", config::get(key)?),
+        ("path", None, None) => println!("{}", path_text(&config::file_path()?)),
+        ("get", Some(key), None) => println!("{}", display(&config::get(key)?)),
         ("set", Some(key), Some(value)) => {
             let path = config::set(key, value)?;
-            println!("Set {key} in {}", path.display());
+            println!("Set {key} in {}", path_text(&path));
         }
         ("unset", Some(key), None) => {
             let (path, removed) = config::unset(key)?;
             if removed {
-                println!("Removed {key} from {}", path.display());
+                println!("Removed {key} from {}", path_text(&path));
             } else {
                 println!("{key} was not set; nothing changed");
             }
@@ -1393,7 +1352,7 @@ fn config_show(ctx: &Context) -> Result<u8, CliError> {
     let settings = config::load()?;
     let (path, source) = ctx.vault_path()?;
     let profile = KdfProfile::V1_DEFAULT;
-    println!("vault: {}", path.display());
+    println!("vault: {}", path_text(&path));
     println!("vault source: {source}");
     println!(
         "secret input: {}",
@@ -1409,7 +1368,7 @@ fn config_show(ctx: &Context) -> Result<u8, CliError> {
     );
     println!(
         "configuration file: {} ({})",
-        file.display(),
+        path_text(&file),
         if file.exists() {
             "present"
         } else {
@@ -1435,7 +1394,7 @@ fn completions_command(parsed: &Parsed) -> Result<u8, CliError> {
 
 fn doctor(ctx: &Context) -> Result<u8, CliError> {
     let (path, _) = ctx.vault_path()?;
-    println!("vault: {}", path.display());
+    println!("vault: {}", path_text(&path));
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1617,16 +1576,5 @@ mod tests {
         assert!(error.message.contains("could not be removed"));
         assert!(error.message.contains("never-written.lvault"));
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn display_escapes_control_characters() {
-        assert_eq!(display("a\u{1b}[2Jb\n"), "a\\u{1b}[2Jb\\n");
-        assert_eq!(display("plain é"), "plain é");
-        assert_eq!(display("a\u{202e}b\u{200b}c"), "a\\u{202e}b\\u{200b}c");
-        assert_eq!(
-            display_lines("one\n\ttwo\u{1b}]0;t\u{7}"),
-            "one\n\ttwo\\u{1b}]0;t\\u{7}"
-        );
     }
 }
