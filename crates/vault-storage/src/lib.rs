@@ -92,6 +92,16 @@ const SQLITE_HEADER_BYTES: usize = 100;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+type RetryHook = Box<dyn FnMut()>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs on this thread before each repeated header check.
+    static BEFORE_RETRY: std::cell::RefCell<Option<RetryHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 thread_local! {
     /// Whether publishing on this thread treats hard links as unsupported.
     static HARD_LINKS_DISABLED: Cell<bool> = const { Cell::new(false) };
@@ -347,7 +357,7 @@ impl VaultStore {
                 }
                 Err(_) => {
                     attempt += 1;
-                    std::thread::sleep(PREFLIGHT_PAUSE);
+                    pause_before_retry();
                 }
             }
         }
@@ -637,11 +647,22 @@ fn verify(conn: &Connection, path: &Path) -> Result<(), StorageError> {
         match checked {
             Err(_) if attempt < PREFLIGHT_ATTEMPTS => {
                 attempt += 1;
-                std::thread::sleep(PREFLIGHT_PAUSE);
+                pause_before_retry();
             }
             result => return result,
         }
     }
+}
+
+/// Give another process time to finish a commit before a repeated check.
+fn pause_before_retry() {
+    #[cfg(test)]
+    BEFORE_RETRY.with_borrow_mut(|hook| {
+        if let Some(hook) = hook {
+            hook();
+        }
+    });
+    std::thread::sleep(PREFLIGHT_PAUSE);
 }
 
 /// Check the pragmas and exact schema in one read transaction. Its first read
@@ -1365,6 +1386,137 @@ mod tests {
         let bytes = receiver.recv_timeout(Duration::from_secs(30)).unwrap();
         assert_eq!(bytes.unwrap(), b"synthetic header");
         reader.join().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Run `operation` on another thread while a header read is in progress,
+    /// call `during`, and return the result, which must come only afterwards.
+    fn waits_for_header_read<R: Send + 'static>(
+        operation: impl FnOnce() -> R + Send + 'static,
+        during: impl FnOnce(),
+    ) -> R {
+        let (started, running) = std::sync::mpsc::channel();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let gate = HEADER_GATE.write().unwrap_or_else(PoisonError::into_inner);
+        let worker = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            sender.send(operation()).unwrap();
+        });
+        running.recv().unwrap();
+        let early = receiver.recv_timeout(Duration::from_millis(500)).is_ok();
+        if !early {
+            during();
+        }
+        drop(gate);
+        assert!(!early, "the operation did not wait");
+        let result = receiver.recv_timeout(Duration::from_secs(30)).unwrap();
+        worker.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn no_transaction_starts_while_a_header_is_read() {
+        let dir = scratch("transaction-gate");
+        let path = dir.join("vault.lvault");
+        let snapshot = synthetic_snapshot();
+        let store = VaultStore::create(&path, &snapshot).unwrap();
+
+        let (store, loaded) = waits_for_header_read(
+            move || {
+                let loaded = store.load();
+                (store, loaded)
+            },
+            || {},
+        );
+        let base = loaded.unwrap();
+
+        let mut next = base.clone();
+        next.records.clear();
+        let mut store = store;
+        let (store, committed) = waits_for_header_read(
+            move || {
+                let committed = store.commit(&base, &next);
+                (store, committed)
+            },
+            || {},
+        );
+        committed.unwrap();
+
+        let conn = open_connection(&path, false).unwrap();
+        waits_for_header_read(move || verify_schema(&conn), || {}).unwrap();
+
+        // A backup also reads the header of its copy, so waiting alone would
+        // not show that the copy itself waits: its file must still be empty.
+        let copy = dir.join("copy.lvault");
+        let destination = copy.clone();
+        waits_for_header_read(
+            move || store.backup_to(&destination),
+            || {
+                let temporary: Vec<u64> = fs::read_dir(&dir)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+                    .filter(|entry| entry.extension().is_some_and(|name| name == "tmp"))
+                    .map(|entry| fs::metadata(entry).unwrap().len())
+                    .collect();
+                assert_eq!(temporary, [0]);
+            },
+        )
+        .unwrap();
+        assert!(copy.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Count the repeated header checks of `check`, and write `repair` over
+    /// `path` before the last one permitted.
+    fn retries(path: &Path, repair: Option<Vec<u8>>, check: impl FnOnce()) -> u32 {
+        let count = std::rc::Rc::new(Cell::new(0));
+        let seen = std::rc::Rc::clone(&count);
+        let path = path.to_path_buf();
+        let hook: RetryHook = Box::new(move || {
+            seen.set(seen.get() + 1);
+            if let Some(bytes) = &repair
+                && seen.get() + 1 == PREFLIGHT_ATTEMPTS
+            {
+                fs::write(&path, bytes).unwrap();
+            }
+        });
+        BEFORE_RETRY.set(Some(hook));
+        check();
+        BEFORE_RETRY.set(None);
+        count.get()
+    }
+
+    /// Another process may be caught halfway through a commit.
+    #[test]
+    fn a_header_that_does_not_match_yet_is_read_again() {
+        let dir = scratch("header-retry");
+        let path = dir.join("vault.lvault");
+        drop(VaultStore::create(&path, &synthetic_snapshot()).unwrap());
+        let whole = fs::read(&path).unwrap();
+        let half = &whole[..whole.len() - 4096];
+        let invalid = StorageError::Format(FormatError::InvalidSnapshot);
+
+        // `verify` reads the header through its own path, so the connection
+        // can stay on the good file.
+        let conn = open_connection(&path, false).unwrap();
+        let other = dir.join("other.lvault");
+        for repaired in [true, false] {
+            let expected = if repaired { Ok(()) } else { Err(invalid) };
+            let repair = repaired.then(|| whole.clone());
+            fs::write(&other, half).unwrap();
+            let count = retries(&other, repair.clone(), || {
+                assert_eq!(verify(&conn, &other), expected);
+            });
+            assert_eq!(count, PREFLIGHT_ATTEMPTS - 1);
+
+            // The check before SQLite opens the file repeats as well.
+            fs::write(&other, half).unwrap();
+            let count = retries(&other, repair, || {
+                assert_eq!(VaultStore::open(&other).map(drop), expected);
+            });
+            assert_eq!(count, PREFLIGHT_ATTEMPTS - 1);
+        }
+        drop(conn);
         fs::remove_dir_all(dir).unwrap();
     }
 

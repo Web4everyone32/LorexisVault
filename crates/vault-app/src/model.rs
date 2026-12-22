@@ -94,7 +94,8 @@ pub enum LockReason {
     Idle,
     /// The computer slept past the idle limit.
     Sleep,
-    /// Another program changed the passphrase or key, or replaced the file.
+    /// Another program changed the passphrase or key, or replaced the file,
+    /// or the changed file could not be read again.
     Changed,
 }
 
@@ -236,8 +237,15 @@ pub enum FieldRef {
     Url,
     Password,
     Notes,
-    Custom { name: String },
-    History { index: usize },
+    Custom {
+        name: String,
+    },
+    /// A former password. Positions shift when the password changes, so
+    /// `revision` names the [`EntryDetail`] that `index` was read from.
+    History {
+        index: usize,
+        revision: String,
+    },
 }
 
 /// What to do with a secret field when saving.
