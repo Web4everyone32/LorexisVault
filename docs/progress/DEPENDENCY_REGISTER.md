@@ -55,6 +55,27 @@ The integrated lock SHA-256 at `a105042` is `db1109e1ba2078bee427d89a71692956073
 
 It adds two registry packages, `rpassword` 7.5.5 and `rtoolbox` 0.0.6, both Apache-2.0 by Conrad Kleinespel, with lockfile checksums `1fa2c5d9…0464` and `9a1efe12…819d`. Neither has a build script or procedural macro. Their platform dependencies, `libc` 0.2 on Unix and `windows-sys` 0.61 on Windows, were already in the lockfile. OSV `/v1/querybatch` returned no advisories for either exact version on 2026-12-22. The CLI also takes the existing exact `zeroize` 1.9.2 to clear passphrase buffers.
 
+## MCP SDK review
+
+Reviewed on 2026-12-22 for the planned `lvault-mcp` binary ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)). Selected, not yet in the lockfile.
+
+| Direct dependency | Version and features | Purpose | Declared MSRV |
+| --- | --- | --- | --- |
+| [rmcp](https://docs.rs/crate/rmcp/3.16.0) | 3.16.0, defaults disabled, `server`, `macros` | The official Rust MCP SDK (Apache-2.0). Implements revisions 2024-11-05 to 2026-07-28, output schemas, and structured content | 1.88 |
+| tokio | defaults disabled, `rt`, `macros`, `io-std`; exact version set when added | Single-threaded runtime required by rmcp | Check when added |
+
+In a scratch crate with this repository's `deny.toml`, 3.16.0 built on Rust 1.89 with `unsafe_code = "forbid"`, passed cargo-deny and cargo-audit, and answered both the 2026-07-28 `server/discover` flow and the older `initialize` flow over stdio. Release 3.17.0 was published on the review day, so 3.16.0 (17 December) is preferred until it has aged. The four RustSec advisories for rmcp are fixed by 3.9.0 and affect HTTP and OAuth code that these features leave out. For 3.17.0 the review counted 36 new lockfile entries, 11 procedural macro crates, and 14 build scripts, against 3 new entries for a hand-written protocol layer. The SDK was chosen because a hand-written layer would have to track two protocol lifecycles and a specification that is still changing. `rust-mcp-sdk` was rejected because it requires all tokio features.
+
+Conditions for use:
+
+- Only the `lvault-mcp` crate may depend on rmcp or tokio. Do not enable `transport-io`, which adds networking features to tokio.
+- Install no `tracing` subscriber: at `trace` level rmcp logs whole requests and results. Test this.
+- Mark the tool list as privately cacheable. rmcp's default is `public`, but the list depends on the agent identity.
+- rmcp starts one task per request without a limit, and its input lines default to 16 MiB, so enforce concurrency, rate, time, and size limits in the server and set a smaller line cap.
+- Reject unknown argument fields explicitly; serde ignores them by default.
+- rmcp's build script sets `core.hooksPath` when it is built two levels below a repository that has a `.githooks` directory. That does not happen from the Cargo registry; do not vendor the crate that way.
+- Re-review every version bump. rmcp had three major versions in 2026.
+
 ## Exact graph review
 
 Before compilation, staged archives were compared to the recorded registry SHA-256 checksums and their normalized Cargo manifests were inspected for declared license, source, and MSRV. The review covered the 29-package base graph plus the one-package AES-KW delta. OSV returned no advisory IDs for the exact queried package versions, including RustSec data exposed through OSV. The three detected build scripts were read as source before build. The integrated lock matches the two reviewed inputs and all 30 staged checksums. Its SHA-256 is `42502e981110cb2e4f9de07a0e7c3305525e15ab9f8fb26def9f25d02ee5df7c`. [RustSec database](https://github.com/RustSec/advisory-db) · [OSV API](https://google.github.io/osv.dev/api/)

@@ -1,6 +1,6 @@
 # Master progress
 
-The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight release workflow steps. Sixty-six are complete and 287 remain. Sixteen items were added on 2026-12-22 to Phases 25 to 27 for the MCP and Code Mode architecture ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)). The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. The previous update had 55 complete overall and 33 in the foundation; a recount matched those totals before this update.
+The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight release workflow steps. Seventy-six are complete and 277 remain. The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. The previous checkout had 66 complete. The ten additions cover the in-memory Phase 26 engine.
 
 ## Foundation gates
 
@@ -15,6 +15,8 @@ The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight rel
 Phases 6, 9, and 11 have started through the `lvault` CLI: adding, editing, removing, searching, and generating credentials; initializing vaults; backup, export, package verification, and restore; and scripting through `--passphrase-stdin` are covered by the CLI integration tests. Protected terminal prompts are implemented but have no automated test, so that item stays open.
 
 Phase 5 is in progress: encrypted records, vault creation, open and lock, transactions, atomic writes, corruption detection, and interrupted-write recovery are complete. Descriptive fields are encrypted and record lengths are padded ([ADR 0007](../decisions/ADR-0007-metadata-exposure.md)); record count and random identifiers stay visible. Schema migration remains.
+
+Phase 26 covers capability, scope, approval, revocation, and interruption decisions in the pure engine. Phase 25 still owns end-to-end enforcement, including authenticated persistence, the administrator surface, transport, and filtering. Persisted grant decoding must reject unknown fields and constraints. See [agent authorization](../security/AGENT_AUTHORIZATION.md).
 
 Phase 34's three checked items are the existing [contributor guide](../../CONTRIBUTING.md), [issue templates](../../.github/ISSUE_TEMPLATE/), and [pull request template](../../.github/pull_request_template.md). See [known issues](KNOWN_ISSUES.md) for blockers, [next tasks](NEXT_TASKS.md) for the handoff, and the [dependency register](DEPENDENCY_REGISTER.md) for deferred tooling.
 
@@ -48,7 +50,7 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 | 23 | 0 | 8 |
 | 24 | 0 | 9 |
 | 25 | 0 | 16 |
-| 26 | 0 | 14 |
+| 26 | 10 | 4 |
 | 27 | 0 | 12 |
 | 28 | 0 | 8 |
 | 29 | 0 | 7 |
@@ -59,4 +61,4 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 | 34 | 3 | 7 |
 | 35 | 0 | 10 |
 | Release workflow | 0 | 8 |
-| **Total** | **42** | **295** |
+| **Total** | **76** | **277** |
