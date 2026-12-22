@@ -83,6 +83,8 @@ fn a_key_rotated_elsewhere_locks() {
         ErrorCode::Conflict
     );
     assert_eq!(fixture.service.session().phase, SessionPhase::Locked);
+    assert_eq!(fixture.service.poll(), Some(LockReason::Changed));
+    assert_eq!(fixture.service.poll(), None);
 }
 
 #[test]
@@ -96,6 +98,8 @@ fn a_replaced_file_is_not_overwritten() {
         ErrorCode::Conflict
     );
     assert_eq!(fixture.service.session().phase, SessionPhase::Locked);
+    assert_eq!(fixture.service.poll(), Some(LockReason::Changed));
+    assert_eq!(fixture.service.poll(), None);
     fixture.unlock(PASSPHRASE).unwrap();
     assert!(fixture.all_titles().is_empty());
 }
