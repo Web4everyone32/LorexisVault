@@ -1604,6 +1604,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vault-agent-auth"
+version = "0.0.0"
+
+[[package]]
 name = "vault-core"
 version = "0.0.0"
 dependencies = [
