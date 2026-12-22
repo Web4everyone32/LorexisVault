@@ -4,18 +4,64 @@
 //! A syntax check whose shell is missing prints `NOT RUN` and returns; it is
 //! not evidence that the script parses. The bash, zsh, and fish checks run
 //! only on Unix, because `bash` on Windows may be the WSL launcher.
+//!
+//! With `LVAULT_REQUIRE_INTERACTIVE_CHECKS=1` every such skip fails the test
+//! instead, so CI cannot pass without running the check. A missing fish may
+//! still be skipped (and reported) when `LVAULT_ALLOW_MISSING_FISH=1` is also
+//! set.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+/// What a skipped check does.
+#[derive(Debug, PartialEq, Eq)]
+enum Skip {
+    /// Print `NOT RUN` and pass.
+    Report,
+    /// Fail, because the environment requires the check.
+    Fail,
+}
+
+/// Decide what a skip does from the two environment values. `fish` marks
+/// a missing fish, which `LVAULT_ALLOW_MISSING_FISH=1` may excuse.
+fn skip_policy(require: Option<&OsStr>, allow_fish: Option<&OsStr>, fish: bool) -> Skip {
+    let on = |value: Option<&OsStr>| value == Some(OsStr::new("1"));
+    if on(require) && !(fish && on(allow_fish)) {
+        Skip::Fail
+    } else {
+        Skip::Report
+    }
+}
+
 /// Report a skipped check on the real standard error, which the test
 /// harness does not capture, so a skip is visible in normal test output and
-/// is never mistaken for a pass.
-macro_rules! not_run {
-    ($($arg:tt)*) => {{
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), $($arg)*);
-    }};
+/// is never mistaken for a pass; or fail if the environment requires it.
+fn not_run(message: &str, fish: bool) {
+    use std::io::Write as _;
+    let require = std::env::var_os("LVAULT_REQUIRE_INTERACTIVE_CHECKS");
+    let allow_fish = std::env::var_os("LVAULT_ALLOW_MISSING_FISH");
+    match skip_policy(require.as_deref(), allow_fish.as_deref(), fish) {
+        Skip::Fail => panic!("NOT RUN: {message}; LVAULT_REQUIRE_INTERACTIVE_CHECKS=1 requires it"),
+        Skip::Report => {
+            let _ = writeln!(std::io::stderr(), "NOT RUN: {message}");
+        }
+    }
+}
+
+#[test]
+fn required_checks_fail_instead_of_skipping() {
+    let one = Some(OsStr::new("1"));
+    assert_eq!(skip_policy(None, None, false), Skip::Report);
+    assert_eq!(
+        skip_policy(Some(OsStr::new("0")), None, false),
+        Skip::Report
+    );
+    assert_eq!(skip_policy(one, None, false), Skip::Fail);
+    assert_eq!(skip_policy(one, None, true), Skip::Fail);
+    assert_eq!(skip_policy(one, one, true), Skip::Report);
+    // The fish allowance never excuses another check.
+    assert_eq!(skip_policy(one, one, false), Skip::Fail);
 }
 
 const COMMANDS: [&str; 26] = [
@@ -91,7 +137,10 @@ fn check(program: &str, args: &[&std::ffi::OsStr]) -> Option<Output> {
 fn expect_parses(shell: &str, program: &str, flag: &str, extension: &str) {
     let path = script_file(shell, extension);
     match check(program, &[flag.as_ref(), path.as_os_str()]) {
-        None => not_run!("NOT RUN: {program} is not installed; {shell} syntax unchecked"),
+        None => not_run(
+            &format!("{program} is not installed; {shell} syntax unchecked"),
+            shell == "fish",
+        ),
         Some(output) => assert!(
             output.status.success(),
             "{program} {flag} failed: {}",
@@ -166,6 +215,12 @@ fn fish_script_parses() {
     expect_parses("fish", "fish", "--no-execute", "fish");
 }
 
+#[cfg(not(unix))]
+#[test]
+fn posix_shell_scripts_are_not_checked_here() {
+    not_run("bash, zsh, and fish syntax checks run only on Unix", false);
+}
+
 /// Parse the PowerShell script, then load it and ask PowerShell itself to
 /// complete `lvault` command lines.
 #[test]
@@ -199,7 +254,10 @@ fn powershell_script_parses_and_completes() {
     {
         Ok(output) => output,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            not_run!("NOT RUN: {program} is not installed; PowerShell script unchecked");
+            not_run(
+                &format!("{program} is not installed; PowerShell script unchecked"),
+                false,
+            );
             return;
         }
         Err(error) => panic!("run {program}: {error}"),

@@ -10,7 +10,12 @@
 //!
 //! Where `script` is missing, and on Windows (ConPTY is not attempted), each
 //! test prints `NOT RUN` and returns. Such a run is not evidence that the
-//! interactive path works.
+//! interactive path works. With `LVAULT_REQUIRE_INTERACTIVE_CHECKS=1` (set in
+//! the Unix CI jobs) a skip fails instead.
+//!
+//! Results are checked twice: through the terminal text, and, for changes,
+//! by reading the vault afterwards with `--passphrase-stdin`, whose exit
+//! codes are reliable on every platform.
 //!
 //! A passphrase is typed only after its prompt appears and a short pause,
 //! because the terminal echoes input until rpassword turns echo off just
@@ -25,12 +30,16 @@ use std::time::{Duration, Instant};
 
 /// Report a skipped check on the real standard error, which the test
 /// harness does not capture, so a skip is visible in normal test output and
-/// is never mistaken for a pass.
-macro_rules! not_run {
-    ($($arg:tt)*) => {{
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), $($arg)*);
-    }};
+/// is never mistaken for a pass. With `LVAULT_REQUIRE_INTERACTIVE_CHECKS=1`
+/// a skip fails the test instead.
+fn not_run(reason: &str) {
+    use std::io::Write as _;
+    if std::env::var_os("LVAULT_REQUIRE_INTERACTIVE_CHECKS").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+    {
+        panic!("NOT RUN: {reason}; LVAULT_REQUIRE_INTERACTIVE_CHECKS=1 requires it");
+    }
+    let _ = writeln!(std::io::stderr(), "NOT RUN: {reason}");
 }
 
 const PASSPHRASE: &str = "synthetic-tty-passphrase-93";
@@ -45,7 +54,21 @@ struct Pty {
     child: Child,
     stdin: Option<ChildStdin>,
     output: Arc<Mutex<Vec<u8>>>,
-    reader: Option<JoinHandle<()>>,
+    errors: Arc<Mutex<Vec<u8>>>,
+    readers: Vec<JoinHandle<()>>,
+}
+
+/// Copy everything from `source` into `sink` until end of file.
+fn drain(mut source: impl Read + Send + 'static, sink: Arc<Mutex<Vec<u8>>>) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        while let Ok(read) = source.read(&mut chunk) {
+            if read == 0 {
+                break;
+            }
+            sink.lock().unwrap().extend_from_slice(&chunk[..read]);
+        }
+    })
 }
 
 /// Quote one word for `sh -c`.
@@ -75,7 +98,7 @@ fn not_run_reason() -> Option<&'static str> {
 fn sandbox(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("lvault-pty")
-        .join(name);
+        .join(format!("{name}-{}", std::process::id()));
     if dir.exists() {
         std::fs::remove_dir_all(&dir).expect("remove the previous test directory");
     }
@@ -113,7 +136,10 @@ impl Pty {
                 .map(shell_quote)
                 .collect::<Vec<_>>()
                 .join(" ");
-            command.args(["-qec", &line, "/dev/null"]);
+            // util-linux script runs the command with $SHELL -c.
+            command
+                .args(["-qec", &line, "/dev/null"])
+                .env("SHELL", "/bin/sh");
         }
         isolate(&mut command, dir);
         let mut child = command
@@ -123,28 +149,40 @@ impl Pty {
             .spawn()
             .expect("start script");
         let stdin = child.stdin.take();
-        let mut stdout = child.stdout.take().expect("piped stdout");
         let output = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&output);
-        let reader = std::thread::spawn(move || {
-            let mut chunk = [0u8; 4096];
-            while let Ok(read) = stdout.read(&mut chunk) {
-                if read == 0 {
-                    break;
-                }
-                sink.lock().unwrap().extend_from_slice(&chunk[..read]);
-            }
-        });
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        let readers = vec![
+            drain(
+                child.stdout.take().expect("piped stdout"),
+                Arc::clone(&output),
+            ),
+            drain(
+                child.stderr.take().expect("piped stderr"),
+                Arc::clone(&errors),
+            ),
+        ];
         Self {
             child,
             stdin,
             output,
-            reader: Some(reader),
+            errors,
+            readers,
         }
     }
 
+    /// What the terminal showed.
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.output.lock().unwrap()).into_owned()
+    }
+
+    /// The terminal text plus anything `script` itself wrote to standard
+    /// error, for failure messages.
+    fn transcript(&self) -> String {
+        format!(
+            "{}\n--- script stderr ---\n{}",
+            self.text(),
+            String::from_utf8_lossy(&self.errors.lock().unwrap())
+        )
     }
 
     /// Wait until the terminal shows `needle`.
@@ -156,7 +194,7 @@ impl Pty {
                 let _ = self.child.kill();
                 panic!(
                     "timed out waiting for {needle:?}; terminal showed:\n{}",
-                    self.text()
+                    self.transcript()
                 );
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -186,16 +224,16 @@ impl Pty {
                 let _ = self.child.kill();
                 panic!(
                     "timed out waiting for exit; terminal showed:\n{}",
-                    self.text()
+                    self.transcript()
                 );
             }
             std::thread::sleep(Duration::from_millis(20));
         };
         drop(self.stdin.take());
-        if let Some(reader) = self.reader.take() {
+        for reader in self.readers.drain(..) {
             let _ = reader.join();
         }
-        (status.code(), self.text())
+        (status.code(), self.transcript())
     }
 }
 
@@ -203,6 +241,45 @@ impl Pty {
 /// relied on for them.
 fn exit_code_is_reliable() -> bool {
     cfg!(target_os = "linux")
+}
+
+/// Check the outcome code where the platform reports it.
+#[track_caller]
+fn assert_code(code: Option<i32>, expected: i32, text: &str) {
+    if exit_code_is_reliable() {
+        assert_eq!(code, Some(expected), "{text}");
+    }
+}
+
+/// Run `lvault --passphrase-stdin args...` outside the terminal and return
+/// its standard output; it must succeed.
+#[track_caller]
+fn read_back(dir: &Path, vault: &str, args: &[&str]) -> String {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lvault"));
+    command
+        .args(["--vault", vault, "--passphrase-stdin"])
+        .args(args);
+    isolate(&mut command, dir);
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start lvault");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{PASSPHRASE}\n").as_bytes())
+        .expect("write the passphrase");
+    let output = child.wait_with_output().expect("wait for lvault");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("UTF-8 output")
 }
 
 #[track_caller]
@@ -216,7 +293,7 @@ fn assert_not_echoed(text: &str, secret: &str) {
 #[test]
 fn hidden_prompts_work_through_a_terminal_without_echo() {
     if let Some(reason) = not_run_reason() {
-        not_run!("NOT RUN: {reason}");
+        not_run(reason);
         return;
     }
     let dir = sandbox("prompts");
@@ -261,9 +338,14 @@ fn hidden_prompts_work_through_a_terminal_without_echo() {
     pty.answer("Entry password (empty for none):", ENTRY_PASSWORD);
     pty.answer("Confirm entry password:", ENTRY_PASSWORD);
     pty.expect("Added entry");
-    let (_, text) = pty.finish();
+    let (code, text) = pty.finish();
     assert_not_echoed(&text, PASSPHRASE);
     assert_not_echoed(&text, ENTRY_PASSWORD);
+    assert_code(code, 0, &text);
+    assert_eq!(
+        read_back(&dir, vault_arg, &["get", "Mail", "--field", "password"]).trim_end(),
+        ENTRY_PASSWORD
+    );
 
     // The password is shown only when explicitly requested.
     let mut pty = Pty::spawn(
@@ -272,14 +354,15 @@ fn hidden_prompts_work_through_a_terminal_without_echo() {
     );
     pty.answer("Vault passphrase:", PASSPHRASE);
     pty.expect(ENTRY_PASSWORD);
-    let (_, text) = pty.finish();
+    let (code, text) = pty.finish();
     assert_not_echoed(&text, PASSPHRASE);
+    assert_code(code, 0, &text);
 }
 
 #[test]
 fn terminal_confirmation_mismatch_and_refusal() {
     if let Some(reason) = not_run_reason() {
-        not_run!("NOT RUN: {reason}");
+        not_run(reason);
         return;
     }
     let dir = sandbox("confirm");
@@ -315,7 +398,9 @@ fn terminal_confirmation_mismatch_and_refusal() {
     pty.answer("Entry password (empty for none):", "");
     pty.answer("Confirm entry password:", "");
     pty.expect("Added entry");
-    pty.finish();
+    let (code, text) = pty.finish();
+    assert_code(code, 0, &text);
+    assert!(read_back(&dir, vault_arg, &["list"]).contains("Mail"));
 
     // The yes/no question reads a visible answer from the terminal.
     let mut pty = Pty::spawn(&dir, &["--vault", vault_arg, "remove", "Mail"]);
@@ -324,20 +409,25 @@ fn terminal_confirmation_mismatch_and_refusal() {
     pty.expect("Nothing was removed.");
     let (code, text) = pty.finish();
     assert_not_echoed(&text, PASSPHRASE);
-    if exit_code_is_reliable() {
-        assert_eq!(code, Some(0), "{text}");
-    }
+    assert_code(code, 0, &text);
+    assert!(read_back(&dir, vault_arg, &["list"]).contains("Mail"));
 
     let mut pty = Pty::spawn(&dir, &["--vault", vault_arg, "remove", "Mail"]);
     pty.answer("Vault passphrase:", PASSPHRASE);
     pty.answer("[y/N]", "yes");
     pty.expect("to the trash");
-    pty.finish();
+    let (code, text) = pty.finish();
+    assert_code(code, 0, &text);
+    assert!(!read_back(&dir, vault_arg, &["list"]).contains("Mail"));
+    assert!(read_back(&dir, vault_arg, &["trash"]).contains("Mail"));
 
     // Emptying the trash asks again before deleting permanently.
     let mut pty = Pty::spawn(&dir, &["--vault", vault_arg, "empty-trash"]);
     pty.answer("Vault passphrase:", PASSPHRASE);
     pty.answer("This cannot be undone. [y/N]", "y");
     pty.expect("Permanently deleted 1 entries");
-    pty.finish();
+    let (code, text) = pty.finish();
+    assert_code(code, 0, &text);
+    assert!(read_back(&dir, vault_arg, &["trash"]).is_empty());
+    assert!(read_back(&dir, vault_arg, &["unlock"]).contains("verified 0 entries"));
 }
