@@ -350,7 +350,7 @@ fn cleanup_never_follows_links() {
         eprintln!("SKIPPED: cannot create a file link: {error}");
         return;
     }
-    assert_eq!(find_work_dirs(&dir).unwrap(), [work.clone()]);
+    assert_eq!(find_work_dirs(&dir).unwrap(), std::slice::from_ref(&work));
     assert_eq!(remove_work_dir(&work), Err(TransferError::NotAWorkDir));
     assert_eq!(fs::read(&outside).unwrap(), b"synthetic file outside");
     assert!(work.join("snapshot.sqlite").exists());

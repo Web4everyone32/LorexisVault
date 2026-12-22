@@ -289,7 +289,7 @@ fn restore_killed_at_each_stage_leaves_only_detectable_leftovers() {
             assert_eq!(read_every(&destination), expected_contents());
         }
         // The leftover is still the only one, and explicit cleanup removes it.
-        assert_eq!(find_work_dirs(&out).unwrap(), [work.clone()]);
+        assert_eq!(find_work_dirs(&out).unwrap(), std::slice::from_ref(&work));
         remove_work_dir(&work).unwrap();
         assert!(find_work_dirs(&out).unwrap().is_empty());
         assert_eq!(listing(&out), ["restored.lvault"], "{stage:?}");
@@ -334,8 +334,7 @@ fn export_killed_at_each_stage_publishes_nothing_partial() {
         }
         if stage == Stage::ExportPublished {
             // Published by a hard link after the read-back check: complete.
-            let summary =
-                verify_package(&package, RECOVERY_PASSPHRASE, VAULT_PASSPHRASE).unwrap();
+            let summary = verify_package(&package, RECOVERY_PASSPHRASE, VAULT_PASSPHRASE).unwrap();
             assert_eq!(summary.records, RECORDS);
         } else {
             assert!(!package.exists(), "{stage:?}: {:?}", listing(&dir));

@@ -22,6 +22,6 @@ mod workdir;
 
 pub use package::{RecoveryError, decrypt_package, encrypt_package};
 pub use transfer::{PackageSummary, TransferError, export_vault, restore_vault, verify_package};
-pub use workdir::{find_work_dirs, remove_work_dir};
 #[doc(hidden)]
 pub use workdir::{Stage, set_stage_hook_for_tests};
+pub use workdir::{find_work_dirs, remove_work_dir};
