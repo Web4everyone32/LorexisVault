@@ -1,0 +1,400 @@
+//! What the commands, the timer and the window events share.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::thread;
+use std::time::Duration;
+
+use serde::Serialize;
+use vault_app::{
+    AppError, ErrorCode, LockReason, PackageInfo, SecretText, Service, SessionPhase, SessionView,
+    Settings, VaultRef,
+};
+
+use crate::clipboard::{Cleared, Keeper};
+use crate::dialogs::vault_ref;
+
+/// Something the interface must hear about without asking.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Notice {
+    Locked(LockReason),
+    ClipboardCleared,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Copied {
+    clears_in_seconds: u16,
+}
+
+pub struct Shell {
+    pub service: Service,
+    clipboard: Mutex<Keeper>,
+    /// Counts session ends. A copy that began before one must not finish
+    /// after it.
+    epoch: AtomicU64,
+    /// The last known settings, readable while the service is busy.
+    settings: Mutex<Settings>,
+    new_vault: Mutex<Option<PathBuf>>,
+    package: Mutex<Option<PathBuf>>,
+    dialog_open: AtomicBool,
+    notify: Box<dyn Fn(Notice) + Send + Sync>,
+}
+
+/// A poisoned lock guards plain values that are valid after any panic.
+fn hold<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+const NOTHING_CHOSEN: AppError = AppError::new(ErrorCode::NothingChosen);
+
+impl Shell {
+    pub fn new(
+        service: Service,
+        clipboard: Keeper,
+        notify: Box<dyn Fn(Notice) + Send + Sync>,
+    ) -> Self {
+        Self {
+            settings: Mutex::new(service.settings()),
+            service,
+            clipboard: Mutex::new(clipboard),
+            epoch: AtomicU64::new(0),
+            new_vault: Mutex::new(None),
+            package: Mutex::new(None),
+            dialog_open: AtomicBool::new(false),
+            notify,
+        }
+    }
+
+    pub fn settings(&self) -> Settings {
+        *hold(&self.settings)
+    }
+
+    pub fn set_settings(&self, settings: Settings) -> Result<Settings, AppError> {
+        let stored = self.service.set_settings(settings)?;
+        *hold(&self.settings) = stored;
+        Ok(stored)
+    }
+
+    pub fn unlocked(&self) -> bool {
+        self.service.session().phase == SessionPhase::Unlocked
+    }
+
+    pub fn require_unlocked(&self) -> Result<(), AppError> {
+        if self.unlocked() {
+            Ok(())
+        } else {
+            Err(AppError::new(ErrorCode::Locked))
+        }
+    }
+
+    // Ending a session.
+
+    /// Lock at the user's request.
+    pub fn lock(&self) {
+        let ended = self.service.lock();
+        self.ended(ended, LockReason::User);
+    }
+
+    /// The part of locking that follows the service: tell the interface once
+    /// if a session really ended, then clear the clipboard, which may be slow.
+    fn ended(&self, was_unlocked: bool, reason: LockReason) {
+        if was_unlocked {
+            (self.notify)(Notice::Locked(reason));
+        }
+        self.drop_copies();
+    }
+
+    fn drop_copies(&self) {
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        hold(&self.clipboard).clear();
+    }
+
+    /// Once a second: lock when idle, and clear the clipboard when due.
+    pub fn tick(&self) {
+        if let Some(reason) = self.service.poll() {
+            self.ended(true, reason);
+        }
+        let cleared = hold(&self.clipboard).tick();
+        if cleared == Cleared::Removed {
+            (self.notify)(Notice::ClipboardCleared);
+        }
+    }
+
+    /// Lock and clear the clipboard before the process ends, waiting only a
+    /// moment for a clipboard that another program holds.
+    pub fn shut_down(self: &Arc<Self>) {
+        self.service.lock();
+        let shell = Arc::clone(self);
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            shell.drop_copies();
+            for _ in 0..20 {
+                if hold(&shell.clipboard).clear() != Cleared::Failed {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            let _ = done.send(());
+        });
+        let _ = finished.recv_timeout(Duration::from_secs(2));
+    }
+
+    // Choosing and opening a vault.
+
+    pub fn choose_new_vault(&self, path: PathBuf) -> VaultRef {
+        let view = vault_ref(&path);
+        *hold(&self.new_vault) = Some(path);
+        view
+    }
+
+    pub fn create_vault(&self, passphrase: SecretText) -> Result<SessionView, AppError> {
+        // The choice stays for another try if the passphrase is refused.
+        let path = hold(&self.new_vault).clone().ok_or(NOTHING_CHOSEN)?;
+        self.switch(false, |service| service.create_vault(&path, passphrase))?;
+        *hold(&self.new_vault) = None;
+        self.opened()
+    }
+
+    pub fn select_vault(&self, path: &Path) -> Result<SessionView, AppError> {
+        self.switch(false, |service| service.select_vault(path))
+    }
+
+    pub fn close_vault(&self) -> Result<SessionView, AppError> {
+        self.switch(false, Service::close_vault)
+    }
+
+    pub fn unlock(&self, passphrase: SecretText) -> Result<SessionView, AppError> {
+        self.service.unlock(passphrase)?;
+        self.opened()
+    }
+
+    /// The session as it is now: it may have been locked again meanwhile, and
+    /// the interface has then already been told.
+    fn opened(&self) -> Result<SessionView, AppError> {
+        let view = self.service.session();
+        if view.phase == SessionPhase::Unlocked {
+            Ok(view)
+        } else {
+            Err(AppError::new(ErrorCode::Locked))
+        }
+    }
+
+    /// Run an operation that replaces or closes the current session. The
+    /// interface learns of the change from the result if that is a new
+    /// session, and otherwise from an event.
+    fn switch<T>(
+        &self,
+        announce: bool,
+        run: impl FnOnce(&Service) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let was_unlocked = self.unlocked();
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        let result = run(&self.service);
+        // A changed epoch means that the end was already announced.
+        let ended = was_unlocked && !self.unlocked() && epoch == self.epoch.load(Ordering::SeqCst);
+        if ended && (announce || result.is_err()) {
+            (self.notify)(Notice::Locked(LockReason::User));
+        }
+        if ended || result.is_ok() {
+            self.drop_copies();
+        }
+        result
+    }
+
+    // Recovery packages.
+
+    pub fn choose_package(&self, path: PathBuf) -> VaultRef {
+        let view = vault_ref(&path);
+        *hold(&self.package) = Some(path);
+        view
+    }
+
+    pub fn package(&self) -> Result<PathBuf, AppError> {
+        hold(&self.package).clone().ok_or(NOTHING_CHOSEN)
+    }
+
+    pub fn restore(
+        &self,
+        package: &Path,
+        recovery: SecretText,
+        passphrase: SecretText,
+        destination: &Path,
+    ) -> Result<PackageInfo, AppError> {
+        self.switch(true, |service| {
+            service.restore_recovery(package, recovery, passphrase, destination)
+        })
+    }
+
+    // Clipboard.
+
+    /// Copy what `read` returns, unless the session ends in between.
+    pub fn copy(
+        &self,
+        read: impl FnOnce(&Service) -> Result<SecretText, AppError>,
+    ) -> Result<Copied, AppError> {
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        let value = read(&self.service)?;
+        let seconds = self.settings().clipboard_seconds.0;
+        let mut clipboard = hold(&self.clipboard);
+        // Locking raises the epoch before it waits for the clipboard, so a
+        // copy that passes this check is cleared by that lock.
+        if epoch != self.epoch.load(Ordering::SeqCst) {
+            return Err(AppError::new(ErrorCode::Locked));
+        }
+        clipboard
+            .copy(value.expose(), Duration::from_secs(seconds.into()))
+            .map_err(|_| AppError::new(ErrorCode::Clipboard))?;
+        Ok(Copied {
+            clears_in_seconds: seconds,
+        })
+    }
+
+    pub fn clear_clipboard(&self) -> Result<(), AppError> {
+        if hold(&self.clipboard).clear() == Cleared::Failed {
+            return Err(AppError::new(ErrorCode::Clipboard));
+        }
+        Ok(())
+    }
+
+    // Dialogs.
+
+    /// Reserve the one native dialog that may be open.
+    pub fn dialog(self: &Arc<Self>) -> Result<DialogTurn, AppError> {
+        if self.dialog_open.swap(true, Ordering::SeqCst) {
+            return Err(AppError::new(ErrorCode::Busy));
+        }
+        Ok(DialogTurn(Arc::clone(self)))
+    }
+}
+
+/// Held while a native dialog is open.
+pub struct DialogTurn(Arc<Shell>);
+
+impl Drop for DialogTurn {
+    fn drop(&mut self) {
+        self.0.dialog_open.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use zeroize::Zeroizing;
+
+    use super::*;
+    use crate::clipboard::tests::Fake;
+
+    type Notices = Arc<Mutex<Vec<Notice>>>;
+
+    /// A directory that does not exist yet, unique to this test.
+    pub(crate) fn scratch(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("lorexis-desktop-{}-{name}", std::process::id()))
+    }
+
+    fn shell(name: &str) -> (Arc<Shell>, Fake, Notices) {
+        let fake = Fake::default();
+        let notices = Notices::default();
+        let sink = Arc::clone(&notices);
+        let shell = Shell::new(
+            Service::new(&scratch(name), Box::new(fake.clone())),
+            fake.keeper(),
+            Box::new(move |notice| sink.lock().unwrap().push(notice)),
+        );
+        (Arc::new(shell), fake, notices)
+    }
+
+    fn secret(text: &str) -> SecretText {
+        SecretText::new(Zeroizing::new(text.to_owned()))
+    }
+
+    #[test]
+    fn a_session_end_is_announced_once_and_clears_the_clipboard() {
+        let (shell, fake, notices) = shell("announce");
+        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        shell.ended(true, LockReason::Idle);
+        assert!(fake.with(|state| state.text.is_none()));
+        shell.ended(false, LockReason::User);
+        // No vault is open, so these end nothing.
+        shell.lock();
+        shell.tick();
+        assert_eq!(*notices.lock().unwrap(), [Notice::Locked(LockReason::Idle)]);
+    }
+
+    #[test]
+    fn the_timer_reports_a_cleared_clipboard() {
+        let (shell, fake, notices) = shell("timer");
+        let copied = shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        shell.tick();
+        assert!(notices.lock().unwrap().is_empty());
+        fake.with(|state| state.monotonic += u64::from(copied.clears_in_seconds));
+        shell.tick();
+        shell.tick();
+        assert_eq!(*notices.lock().unwrap(), [Notice::ClipboardCleared]);
+        assert!(fake.with(|state| state.text.is_none()));
+    }
+
+    #[test]
+    fn a_copy_that_overlaps_a_lock_is_refused() {
+        let (shell, fake, _) = shell("overlap");
+        let result = shell.copy(|_| {
+            shell.lock();
+            Ok(secret("synthetic"))
+        });
+        assert_eq!(result, Err(AppError::new(ErrorCode::Locked)));
+        assert!(fake.with(|state| state.text.is_none()));
+    }
+
+    #[test]
+    fn a_refused_clipboard_is_an_error() {
+        let (shell, fake, _) = shell("refused");
+        fake.with(|state| state.refuse = true);
+        let refused = Err(AppError::new(ErrorCode::Clipboard));
+        assert_eq!(shell.copy(|_| Ok(secret("synthetic"))), refused);
+        assert_eq!(
+            shell.clear_clipboard(),
+            Err(AppError::new(ErrorCode::Clipboard))
+        );
+        fake.with(|state| state.refuse = false);
+        assert_eq!(shell.clear_clipboard(), Ok(()));
+    }
+
+    #[test]
+    fn shutting_down_clears_the_clipboard() {
+        let (shell, fake, _) = shell("exit");
+        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        shell.shut_down();
+        assert!(fake.with(|state| state.text.is_none()));
+    }
+
+    #[test]
+    fn shutting_down_does_not_wait_long_for_a_held_clipboard() {
+        let (shell, fake, _) = shell("held");
+        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        fake.with(|state| state.refuse = true);
+        let start = std::time::Instant::now();
+        shell.shut_down();
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn operations_without_a_choice_say_so() {
+        let (shell, _, _) = shell("choice");
+        assert_eq!(
+            shell.create_vault(secret("synthetic passphrase")),
+            Err(NOTHING_CHOSEN)
+        );
+        assert_eq!(shell.package(), Err(NOTHING_CHOSEN));
+        shell.choose_package(PathBuf::from("a.lvrecovery"));
+        assert_eq!(shell.package(), Ok(PathBuf::from("a.lvrecovery")));
+    }
+
+    #[test]
+    fn only_one_dialog_opens_at_a_time() {
+        let (shell, _, _) = shell("dialog");
+        let turn = shell.dialog().unwrap();
+        assert_eq!(shell.dialog().err(), Some(AppError::new(ErrorCode::Busy)));
+        drop(turn);
+        assert!(shell.dialog().is_ok());
+    }
+}

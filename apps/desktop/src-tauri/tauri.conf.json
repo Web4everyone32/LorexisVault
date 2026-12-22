@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "LorexisVault",
         "width": 1180,
         "height": 760,
@@ -20,6 +21,7 @@
         "incognito": true,
         "generalAutofillEnabled": false,
         "zoomHotkeysEnabled": true,
+        "dragDropEnabled": false,
         "backgroundColor": "#0d1117"
       }
     ],
