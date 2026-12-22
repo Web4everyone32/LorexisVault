@@ -14,6 +14,10 @@
 - Bundled SQLite needs a C compiler. scrypt work factor 18 makes recovery tests slow in debug builds; do not lower production parameters to speed them up.
 - Python interoperability checks need `cryptography==49.0.0`: `cose_fixture.py`, `cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json`, `age_fixture.py`, and `age_fixture.py --verify-rust target/tmp/rust-recovery.age`.
 
+## MCP and Code Mode
+
+[ADR 0009](docs/decisions/ADR-0009-mcp-and-code-mode.md) governs agent access. Keep MCP code out of `vault-core`, `vault-storage`, and `vault-recovery`. Never execute model-generated code in any LorexisVault component, never return secrets through MCP, and never let an MCP tool grant, approve, revoke, disable, or read the audit log. Do not claim token or latency improvements without the benchmark results described in the [MCP architecture](docs/architecture/MCP_ARCHITECTURE.md#measurement).
+
 ## Subagents
 
 Give each subagent exclusive files and an isolated worktree. The lead owns root Cargo metadata, the lockfile, AGENTS.md, this file, the roadmap, and docs/progress, and integrates and re-validates every contribution. An implementing agent never reviews its own work.

@@ -14,11 +14,14 @@ use std::process::ExitCode;
 
 mod args;
 mod commands;
+mod completions;
+mod config;
 mod error;
 mod generate;
 mod help;
 mod paths;
 mod prompt;
+mod text;
 
 use commands::Globals;
 use error::{CliError, OK};

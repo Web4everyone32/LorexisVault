@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request replaces the older run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     name: Rust checks (${{ matrix.os }})
@@ -20,6 +25,11 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # Terminal and shell checks must run on Unix runners: a skip fails the
+      # job there instead of passing. fish is not installed on the runners.
+      LVAULT_REQUIRE_INTERACTIVE_CHECKS: ${{ matrix.os != 'windows-latest' && '1' || '' }}
+      LVAULT_ALLOW_MISSING_FISH: '1'
     steps:
       - name: Check out the workflow commit
         env:
@@ -47,6 +57,10 @@ jobs:
         run: cargo +stable build --workspace --locked
 
       # Also writes target/tmp/rust-v1-vault.json for the independent check below.
+      - name: Install zsh for the completion syntax check
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends zsh
+
       - name: Run tests
         run: cargo +stable test --workspace --locked
 
@@ -84,6 +98,20 @@ jobs:
       # Written by crates/vault-recovery/tests/package.rs during `cargo test`.
       - name: Verify the Rust-written recovery package independently
         run: '"$INTEROP_PYTHON" crates/vault-format/tests/age_fixture.py --verify-rust target/tmp/rust-recovery.age'
+
+      # The reference age binary, built from its tagged source with the Go
+      # checksum database verifying the module. Unix only: the driver types
+      # the passphrase through a pseudo-terminal.
+      - name: Decrypt the Rust-written package with the reference age binary
+        if: runner.os != 'Windows'
+        run: |
+          # The macOS runner image has no Go.
+          if ! command -v go >/dev/null; then
+            brew install --quiet go
+          fi
+          go version
+          go install filippo.io/age/cmd/age@v1.2.1
+          "$INTEROP_PYTHON" crates/vault-format/tests/age_binary_interop.py --age "$(go env GOPATH)/bin/age" target/tmp/rust-recovery.age
 
       - name: Check the 1 GiB recovery input and vault file limits
         if: runner.os == 'Linux'

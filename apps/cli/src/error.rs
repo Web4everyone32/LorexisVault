@@ -11,7 +11,9 @@ use vault_storage::StorageError;
 pub const OK: u8 = 0;
 /// A runtime, file, or vault error.
 pub const RUNTIME: u8 = 1;
-/// Invalid arguments or missing input.
+/// Invalid arguments, or malformed or missing input: an empty or over-long
+/// new passphrase, a mismatched confirmation, a malformed recovery
+/// passphrase, or unread standard input lines.
 pub const USAGE: u8 = 2;
 /// The passphrase did not unlock the vault.
 pub const AUTH: u8 = 3;
@@ -106,9 +108,10 @@ impl From<StorageError> for CliError {
             StorageError::Format(_) => Self::runtime("the vault file is malformed"),
             StorageError::Io(kind) => Self::runtime(format!("file system error: {kind}")),
             StorageError::Sqlite(code) => Self::runtime(format!("storage engine error {code}")),
-            StorageError::ReservedName => {
-                Self::usage("the destination name must not end in -journal, -wal, or -shm")
-            }
+            StorageError::ReservedName => Self::new(
+                USAGE,
+                "the destination name is reserved (it looks like a SQLite sidecar or a temporary file)",
+            ),
             StorageError::UnexpectedSidecar => Self::runtime(
                 "a -wal or -shm file sits next to the vault; move it away after checking what created it",
             ),
@@ -127,9 +130,10 @@ impl From<RecoveryError> for CliError {
                 AUTH,
                 "could not decrypt the recovery package: wrong recovery passphrase or a damaged package",
             ),
-            RecoveryError::InvalidPassphrase => {
-                Self::runtime("the recovery passphrase must be 1 to 1024 bytes of UTF-8")
-            }
+            RecoveryError::InvalidPassphrase => Self::new(
+                USAGE,
+                "the recovery passphrase must be 1 to 1024 bytes of UTF-8",
+            ),
             RecoveryError::TooLarge => {
                 Self::runtime("the vault is too large for a recovery package")
             }
@@ -166,6 +170,14 @@ impl From<EntryError> for CliError {
         match error {
             EntryError::InvalidField(field) => Self::usage(format!("invalid {field} value")),
             EntryError::TooManyTags => Self::usage("too many tags"),
+            EntryError::TooLarge => Self::new(
+                USAGE,
+                "the entry would exceed the 64 KiB limit; nothing was changed",
+            ),
+            EntryError::TooManyCustomFields => Self::new(
+                USAGE,
+                "an entry holds at most 32 custom fields; nothing was changed",
+            ),
             _ => Self::runtime("a vault record is not a supported credential entry"),
         }
     }
@@ -210,10 +222,42 @@ mod tests {
                 RUNTIME,
             ),
             (StorageError::Sqlite(11), RUNTIME),
+            (StorageError::ReservedName, USAGE),
         ];
         for (error, code) in cases {
             assert_eq!(CliError::from(error).code, code, "{error:?}");
         }
+    }
+
+    #[test]
+    fn reserved_names_are_described_without_listing_suffixes() {
+        let message = CliError::from(StorageError::ReservedName).message;
+        assert_eq!(
+            message,
+            "the destination name is reserved (it looks like a SQLite sidecar or a temporary file)"
+        );
+    }
+
+    #[test]
+    fn recovery_errors_map_to_documented_codes() {
+        let cases = [
+            (RecoveryError::DecryptionFailed, AUTH),
+            (RecoveryError::InvalidPassphrase, USAGE),
+            (RecoveryError::TooLarge, RUNTIME),
+            (RecoveryError::Io(std::io::ErrorKind::NotFound), RUNTIME),
+        ];
+        for (error, code) in cases {
+            assert_eq!(CliError::from(error).code, code, "{error:?}");
+        }
+        assert_eq!(
+            CliError::from(TransferError::Recovery(RecoveryError::InvalidPassphrase)).code,
+            USAGE
+        );
+        // A malformed vault passphrase stays an authentication failure.
+        assert_eq!(
+            CliError::from(TransferError::Vault(VaultError::InvalidPassphrase)).code,
+            AUTH
+        );
     }
 
     #[test]
@@ -224,5 +268,24 @@ mod tests {
         );
         assert_eq!(CliError::from(EntryError::TooManyTags).code, USAGE);
         assert_eq!(CliError::from(EntryError::Truncated).code, RUNTIME);
+        for error in [EntryError::TooLarge, EntryError::TooManyCustomFields] {
+            let mapped = CliError::from(error);
+            assert_eq!(mapped.code, USAGE, "{error:?}");
+            assert!(mapped.message.contains("nothing was changed"));
+            assert!(!mapped.message.contains("Unsupported arguments"));
+        }
+        assert!(
+            CliError::from(EntryError::TooLarge)
+                .message
+                .contains("64 KiB")
+        );
+        assert_eq!(
+            CliError::from(EntryError::InvalidField(EntryField::CustomFieldName)).code,
+            USAGE
+        );
+        assert_eq!(
+            CliError::from(EntryError::UnsortedCustomFields).code,
+            RUNTIME
+        );
     }
 }

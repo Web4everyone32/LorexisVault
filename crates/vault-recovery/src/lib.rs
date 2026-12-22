@@ -10,12 +10,18 @@
 //! [`export_vault`], [`verify_package`], and [`restore_vault`] combine those
 //! packages with `vault-storage` and `vault-core`: export writes only from a
 //! vault that unlocks and verifies, and restore re-keys into a new vault
-//! identity at a destination that must not exist.
+//! identity at a destination that must not exist. [`find_work_dirs`] and
+//! [`remove_work_dir`] find and remove the private working directories that
+//! an interrupted export or restore leaves behind.
 
 #[cfg(test)]
 mod hybrid;
 mod package;
 mod transfer;
+mod workdir;
 
 pub use package::{RecoveryError, decrypt_package, encrypt_package};
 pub use transfer::{PackageSummary, TransferError, export_vault, restore_vault, verify_package};
+#[doc(hidden)]
+pub use workdir::{Stage, set_stage_hook_for_tests};
+pub use workdir::{find_work_dirs, remove_work_dir};

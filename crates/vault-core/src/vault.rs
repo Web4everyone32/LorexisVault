@@ -5,6 +5,7 @@
 //! the prior snapshot usable. Durable atomic commit of a staged snapshot is the
 //! storage layer's responsibility.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::num::NonZeroU64;
 
@@ -460,6 +461,15 @@ impl UnlockedVault {
     /// this so a restored, possibly old snapshot never continues the source
     /// vault's identity or key state.
     ///
+    /// Every record also receives a fresh random identifier that differs from
+    /// every source identifier, so the two files share no record identifier.
+    /// Row `i` of the staged snapshot holds the contents of source row `i`;
+    /// record identifiers carry no other meaning, and callers that name
+    /// records across a re-key must look them up again by their contents.
+    /// Storage orders rows by identifier, so the stored order is a fresh
+    /// random permutation. The record count and envelope lengths still
+    /// correspond.
+    ///
     /// # Errors
     ///
     /// Fails on a conflict, a wrong passphrase, an invalid profile, or any
@@ -486,13 +496,24 @@ impl UnlockedVault {
         records
             .try_reserve_exact(snapshot.records.len())
             .map_err(|_| VaultError::Crypto(CryptoError::AllocationFailed))?;
+        // Every identifier in either vault, so a new one is never reused.
+        let mut taken: BTreeSet<RecordId> =
+            snapshot.records.iter().map(|row| row.record_id).collect();
         for row in &snapshot.records {
             let contents = self.open_record(row)?;
+            let record_id = random_id(|bytes| {
+                let id = RecordId::new(bytes)?;
+                if taken.contains(&id) {
+                    return Err(FormatError::InvalidParameters);
+                }
+                Ok(id)
+            })?;
+            taken.insert(record_id);
             records.push(seal_record(
                 &key,
                 &vault_id,
                 generation,
-                &row.record_id,
+                &record_id,
                 contents.expose_secret(),
             )?);
         }

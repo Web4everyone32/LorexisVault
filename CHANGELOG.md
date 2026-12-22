@@ -18,3 +18,9 @@ LorexisVault uses [Semantic Versioning](https://semver.org/). The workspace vers
 - Recorded the post-quantum protocol choice for each use, the age library decision, and the SQLite binding decision with Rust 1.89 for the storage and recovery crates.
 - Added cargo-audit, cargo-deny, Dependabot, and independent interoperability checks to CI, and made the release dry run work under Windows PowerShell 5.1.
 - Enabled private vulnerability reporting.
+- Added `lvault` vault commands for creating, unlocking, editing, searching, backing up, exporting, and restoring vaults, plus `config`, `completions`, and `doctor`.
+- Changed `lvault remove` during development: it now moves an entry to the trash, where all its data stays in the vault and in later backups and exports. Scripts that must destroy an entry need `remove --purge --yes`.
+- Added `trash`, `untrash`, `empty-trash`, `history`, and `duplicates`, and categories and custom fields.
+- Added entry encoding version 2 with length padding. Earlier development builds cannot read entries saved by this one.
+- `--passphrase-stdin` now rejects unread lines, and every command given it waits for standard input to close. `LVAULT_CONFIG` must be an absolute path.
+- Restored vaults now get new record identifiers.

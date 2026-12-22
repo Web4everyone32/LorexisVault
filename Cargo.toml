@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "apps/cli",
+    "crates/vault-agent-auth",
     "crates/vault-core",
     "crates/vault-crypto",
     "crates/vault-format",

@@ -40,6 +40,25 @@ In these arrays, `"LVLT"` is a text string and identifiers, generation, salt, wr
 
 Authenticate the manifest and enforce an exact match of its ordered set to the visible row set before normal use. A record must match its manifest digest and authenticate under its own role, identity, vault, generation, and version before conveying any plaintext to its caller. Missing, duplicate, swapped, or previously revised records fail these checks against the current manifest. A valid whole older snapshot can still be replayed. Standalone v1 does not assert freshness; anti-rollback across complete snapshots requires an independent trusted reference.
 
+## Entry plaintext
+
+The record contents that `lvault` stores are credential entries encoded by [`vault-core`](../../crates/vault-core/src/entry.rs); the vault format still treats them as opaque bytes. The encoding is deterministic and strictly canonical, and integers are big-endian. Writers produce version 2. Readers accept version 2 and version 1; a version 1 entry decodes with empty version 2 fields and is rewritten as version 2 on its next save.
+
+| Field | Encoding |
+| --- | --- |
+| version | one byte, `2` (or `1`) |
+| title, username, password, url, notes | u16 length then UTF-8; limits 256 scalar values (no control characters), 1024, 4096, 4096, and 32768 bytes |
+| favorite | one byte, `0` or `1` |
+| created, modified | u64 Unix seconds each |
+| tags | u8 count (at most 64), each a u8 length then 1–64 bytes without control characters, strictly ascending |
+| category (v2) | u8 length, `0` for none, else 1–64 bytes validated like a tag |
+| trashed (v2) | `0`, or `1` then u64 Unix seconds |
+| password history (v2) | u8 count (at most 20), oldest first, each a u64 replacement time then a u16-prefixed former password of 1–4096 bytes |
+| custom fields (v2) | u8 count (at most 32), strictly ascending by name bytes, each a u16-prefixed name (1–64 scalar values, no control characters), a kind byte (`0` text, `1` hidden), and a u16-prefixed value of up to 32768 bytes |
+| padding (v2) | u16 length then that many `0x00` bytes |
+
+Version 1 ends after the tags. In version 2 the padding brings the whole encoding to exactly the smallest bucket that holds the other fields and the padding prefix. The buckets are 256, 512, 1024, 2048, and 4096 bytes, then every multiple of 4096 up to the 64 KiB entry limit, which includes the padding. Writers keep every entry within that limit, reserving room for the trashed time, and evict the oldest former passwords first when the history would not fit. Readers reject nonzero padding and any other padding length, and reject an entry that is not trashed and whose unpadded length exceeds the limit minus the 8 reserved bytes. This is length padding inside the encrypted plaintext, not a cryptographic construction; the record's ciphertext length still reveals its bucket. ADR 0007 records the decision. Readers also reject unknown versions, truncation, trailing data, invalid UTF-8, oversize fields and lists, unknown flags and kinds, and duplicate or unsorted tags and custom fields.
+
 ## Compatibility, corruption, and migration
 
 Unknown application versions, profile tags, and unsupported encrypted wrapper versions return an incompatibility error. v1 has no pre-v1 reader and no downgrade path. A future migration must open the old vault with its explicit reader, authenticate every source object, create a separate staged destination using fresh keys and the new writer, verify all destination objects, and publish only after success. Preserve the original until the destination is verified and the caller approves a replacement. A failure or interruption must leave the original usable.
