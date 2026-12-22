@@ -1340,6 +1340,12 @@ fn config_manages_non_secret_settings() {
     assert!(stdout(&output).contains("vault source: --vault option"));
 
     // generate.length changes the default generated length only.
+    // A value with surrounding whitespace is refused, not stored and trimmed.
+    for value in [" 40", "40 ", "40\u{a0}"] {
+        let output = sandbox.run(&["config", "set", "generate.length", value], "");
+        expect(&output, 2);
+        assert!(stderr(&output).contains("whitespace"));
+    }
     let output = sandbox.run(&["config", "set", "generate.length", "40"], "");
     expect(&output, 0);
     let output = sandbox.run(&["generate"], "");

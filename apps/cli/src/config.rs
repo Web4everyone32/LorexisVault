@@ -392,9 +392,23 @@ pub fn get(key: &str) -> Result<String, CliError> {
     })
 }
 
+/// Reject a value with leading or trailing whitespace (Unicode whitespace
+/// included). The file trims values on reload, so storing one would change
+/// it silently.
+fn check_untrimmed(value: &str) -> Result<(), CliError> {
+    if value.trim() != value {
+        return Err(CliError::new(
+            USAGE,
+            "invalid value: it must not start or end with whitespace",
+        ));
+    }
+    Ok(())
+}
+
 /// `lvault config set KEY VALUE`: validate and store one value.
 pub fn set(key: &str, value: &str) -> Result<PathBuf, CliError> {
     known_key(key)?;
+    check_untrimmed(value)?;
     let mut probe = Config::default();
     apply(&mut probe, key, value)
         .map_err(|reason| CliError::new(USAGE, format!("invalid value: {reason}")))?;
@@ -485,6 +499,24 @@ mod tests {
         let (_, removed) = unset_in(&next, "generate.length");
         assert!(!removed);
         assert!(set_in("", "vault", ABSOLUTE).starts_with(HEADER));
+    }
+
+    #[test]
+    fn set_rejects_surrounding_whitespace() {
+        for value in [
+            " 12",
+            "12 ",
+            "\t12",
+            "12\u{00a0}",
+            "\u{2003}12",
+            "12\u{3000}",
+        ] {
+            let error = check_untrimmed(value).unwrap_err();
+            assert_eq!(error.code, USAGE, "{value:?}");
+            assert!(!error.message.contains("12"));
+        }
+        assert!(check_untrimmed("12").is_ok());
+        assert!(check_untrimmed(&format!("{ABSOLUTE} with inner space")).is_ok());
     }
 
     #[test]
