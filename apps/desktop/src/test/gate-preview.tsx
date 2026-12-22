@@ -3,6 +3,7 @@
 //   npx vite --port 1432
 //   http://localhost:1432/src/test/gate-preview.html?view=settings&theme=light
 // view: gate, settings, recovery. phase: noVault, locked. reason: idle, sleep, user.
+// delay: milliseconds that a key derivation takes. fail: refuse to save settings.
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
@@ -27,7 +28,7 @@ let settings: Settings = {
   hideFromCapture: true,
   generator: { length: 24, lowercase: true, uppercase: true, digits: true, symbols: true },
 };
-const slow = () => new Promise((resolve) => setTimeout(resolve, 1500));
+const slow = () => new Promise((resolve) => setTimeout(resolve, Number(query.get("delay") ?? 1500)));
 const fail = (code: ErrorCode) => Promise.reject({ code });
 
 /** Any passphrase starting with "wrong" is refused. */

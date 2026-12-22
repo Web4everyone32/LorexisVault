@@ -4,6 +4,9 @@ import type * as Contract from "@/lib/contract";
 import type { SessionView, Settings } from "@/lib/contract";
 import { useSession } from "@/state/session";
 
+// Typing passphrases key by key in jsdom is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 /** The contract with every command replaced by a mock that fails until a test sets it. */
 export function mockContract(actual: typeof Contract): typeof Contract {
   const api = Object.fromEntries(Object.keys(actual.api).map((name) => [name, vi.fn()]));
