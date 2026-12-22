@@ -10,6 +10,10 @@ use vault_agent_auth::{
     Policy, Timestamp,
 };
 
+fn bare() -> Policy {
+    empty_with(Limits::default())
+}
+
 fn add(p: &mut Policy, capability: Capability, c: Constraints) -> Result<u64, AdminError> {
     p.add_grant(agent(1), capability, c, at(0))
         .map(vault_agent_auth::GrantId::as_u64)
@@ -60,7 +64,7 @@ fn grants_need_a_future_expiry_within_the_maximum_lifetime() {
         max_grant_lifetime: Duration::from_secs(60),
         ..Limits::default()
     };
-    let mut short = Policy::new(limits).unwrap();
+    let mut short = empty_with(limits);
     short.add_identity(identity(1, None)).unwrap();
     assert_eq!(
         add(&mut short, Capability::VaultStatus, hour()),
@@ -157,7 +161,7 @@ fn unknown_capability_strings_are_rejected() {
 
 #[test]
 fn grants_need_a_current_identity() {
-    let mut p = Policy::default();
+    let mut p = bare();
     assert_eq!(
         add(&mut p, Capability::VaultStatus, hour()),
         Err(AdminError::UnknownIdentity)
@@ -188,7 +192,7 @@ fn identities_are_validated() {
         Err(IdentityError::ExpiryNotAfterCreation)
     );
     assert!(vault_agent_auth::AgentId::from_bytes([0; 16]).is_err());
-    let mut p = Policy::default();
+    let mut p = bare();
     p.add_identity(identity(1, None)).unwrap();
     assert_eq!(
         p.add_identity(identity(1, None)),
@@ -218,4 +222,55 @@ fn grant_ids_increase_and_revocation_of_unknown_grants_fails() {
         q.grants().last().unwrap().id()
     };
     assert_eq!(p.revoke_grant(missing), Err(AdminError::UnknownGrant));
+}
+
+#[test]
+fn update_grants_that_retag_must_require_approval() {
+    let mut p = policy();
+    for name in ["tags", "category"] {
+        assert_eq!(
+            add(
+                &mut p,
+                Capability::EntriesUpdate,
+                hour().with_parameters([param("title"), param(name)])
+            ),
+            Err(AdminError::RetagRequiresApproval),
+            "{name}"
+        );
+        assert!(
+            add(
+                &mut p,
+                Capability::EntriesUpdate,
+                hour().with_parameters([param(name)]).requiring_approval()
+            )
+            .is_ok()
+        );
+    }
+    // Other capabilities may name the parameters freely.
+    assert!(
+        add(
+            &mut p,
+            Capability::EntriesCreate,
+            hour().with_parameters([param("tags")])
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn administrator_calls_advance_the_clock() {
+    let mut p = policy();
+    p.add_grant(agent(1), Capability::VaultStatus, hour(), at(500))
+        .unwrap();
+    assert_eq!(p.clock(), at(500));
+    // A grant expiring before the high-water mark cannot be added.
+    assert_eq!(
+        p.add_grant(
+            agent(1),
+            Capability::VaultStatus,
+            Constraints::new(at(400)),
+            at(0)
+        ),
+        Err(AdminError::ExpiryNotInFuture)
+    );
 }

@@ -21,7 +21,9 @@ pub enum Capability {
     /// the value is stored, never returned.
     GeneratePassword,
     /// `credential.use`: a server-side operation that uses a credential for an
-    /// allowlisted destination (Phase 27).
+    /// allowlisted destination (Phase 27). A grant allows every selected entry
+    /// at every listed destination; use one grant per entry and destination
+    /// pairing to keep credentials apart.
     CredentialUse,
     /// `vault.status`: lock state and counts.
     VaultStatus,

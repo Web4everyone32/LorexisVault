@@ -2,6 +2,7 @@ use crate::capability::Capability;
 use crate::constraints::Constraints;
 use crate::decision::ReasonCode;
 use crate::ids::{AgentId, GrantId};
+use crate::policy::AdminError;
 use crate::request::{EntryFacts, Request};
 use crate::time::Timestamp;
 
@@ -76,7 +77,9 @@ impl Grant {
     ///
     /// The server uses this to filter list and search results under a grant
     /// that allowed a request made
-    /// [`with_result_filter`](crate::Request::with_result_filter).
+    /// [`with_result_filter`](crate::Request::with_result_filter). Updates
+    /// need no separate call: the engine checks both stored and resulting
+    /// facts.
     #[must_use]
     pub fn covers_entry(&self, facts: &EntryFacts) -> bool {
         self.entry_mismatch(facts).is_none()
@@ -103,6 +106,7 @@ impl Grant {
     pub(crate) fn check_constraints(&self, request: &Request) -> Result<(), ReasonCode> {
         let constraints = &self.constraints;
         let capability = request.capability;
+        check_shape(request)?;
         // A list or search under entry selectors is allowed only if the
         // server promises to filter every result, whatever else the request
         // names: the engine never sees the results.
@@ -129,6 +133,9 @@ impl Grant {
                 }
             }
         }
+        if capability == Capability::EntriesUpdate {
+            self.check_update(request)?;
+        }
         match &request.destination {
             Some(destination) => {
                 let allowed = constraints
@@ -152,6 +159,44 @@ impl Grant {
         }
         if !request.fields.is_subset(&constraints.fields) {
             return Err(ReasonCode::FieldNotAllowed);
+        }
+        if !request.searched.is_subset(&constraints.fields) {
+            return Err(ReasonCode::SearchFieldNotAllowed);
+        }
+        Ok(())
+    }
+
+    /// The extra rules for `entries.update`: resulting facts are required,
+    /// name the same entry, and are covered by the selectors; tags and
+    /// category change only under a grant that names the parameter and
+    /// requires approval.
+    fn check_update(&self, request: &Request) -> Result<(), ReasonCode> {
+        let resulting = request
+            .resulting
+            .as_ref()
+            .ok_or(ReasonCode::ResultingEntryRequired)?;
+        let stored = request.entry.as_ref().ok_or(ReasonCode::EntryRequired)?;
+        if resulting.reference != stored.reference || self.entry_mismatch(resulting).is_some() {
+            return Err(ReasonCode::ResultingEntryMismatch);
+        }
+        let retag = [
+            (RETAG_TAGS, stored.tags != resulting.tags),
+            (RETAG_CATEGORY, stored.category != resulting.category),
+        ];
+        for (name, changed) in retag {
+            let requested = request.parameters.iter().any(|p| p.as_str() == name);
+            if !changed && !requested {
+                continue;
+            }
+            let granted = self.constraints.requires_approval
+                && self
+                    .constraints
+                    .parameters
+                    .as_ref()
+                    .is_some_and(|set| set.iter().any(|p| p.as_str() == name));
+            if !(requested && granted) {
+                return Err(ReasonCode::RetagNotAllowed);
+            }
         }
         Ok(())
     }
@@ -183,4 +228,74 @@ impl Grant {
         }
         None
     }
+}
+
+/// The parameter that changes an entry's tags.
+pub(crate) const RETAG_TAGS: &str = "tags";
+/// The parameter that changes an entry's category.
+pub(crate) const RETAG_CATEGORY: &str = "category";
+
+/// Request-level rules that hold whatever the grant.
+fn check_shape(request: &Request) -> Result<(), ReasonCode> {
+    let capability = request.capability;
+    if request.resulting.is_some() && capability != Capability::EntriesUpdate {
+        return Err(ReasonCode::InvalidRequest);
+    }
+    if !request.searched.is_empty() && capability != Capability::EntriesSearch {
+        return Err(ReasonCode::InvalidRequest);
+    }
+    if capability == Capability::EntriesCreate
+        && request
+            .entry
+            .as_ref()
+            .is_some_and(|facts| facts.reference.is_some())
+    {
+        return Err(ReasonCode::InvalidRequest);
+    }
+    Ok(())
+}
+
+/// Validates constraints for a capability, independent of time. Used when a
+/// grant is added and when state is restored.
+pub(crate) fn validate_constraints(
+    capability: Capability,
+    constraints: &Constraints,
+) -> Result<(), AdminError> {
+    if constraints.max_uses == Some(0) {
+        return Err(AdminError::ZeroMaxUses);
+    }
+    let empty_selector = constraints.entries.as_ref().is_some_and(|s| s.is_empty())
+        || constraints.tags.as_ref().is_some_and(|s| s.is_empty())
+        || constraints
+            .categories
+            .as_ref()
+            .is_some_and(|s| s.is_empty())
+        || constraints
+            .destinations
+            .as_ref()
+            .is_some_and(|s| s.is_empty());
+    if empty_selector {
+        return Err(AdminError::EmptySelector);
+    }
+    if capability.uses_destinations() {
+        if constraints.destinations.is_none() {
+            return Err(AdminError::DestinationsRequired);
+        }
+    } else if constraints.destinations.is_some() {
+        return Err(AdminError::ConstraintNotApplicable);
+    }
+    if constraints.has_entry_selectors() && !capability.accepts_entry_selectors() {
+        return Err(AdminError::ConstraintNotApplicable);
+    }
+    if !constraints.fields.is_empty() && !capability.returns_entry_fields() {
+        return Err(AdminError::ConstraintNotApplicable);
+    }
+    let names_retag = constraints.parameters.as_ref().is_some_and(|set| {
+        set.iter()
+            .any(|p| p.as_str() == RETAG_TAGS || p.as_str() == RETAG_CATEGORY)
+    });
+    if capability == Capability::EntriesUpdate && names_retag && !constraints.requires_approval {
+        return Err(AdminError::RetagRequiresApproval);
+    }
+    Ok(())
 }

@@ -1,21 +1,47 @@
 use std::fmt;
 
-use crate::ids::{ApprovalId, GrantId, OperationDigest};
+use crate::ids::{ApprovalId, GrantId, InstanceId, OperationDigest};
 
-/// The outcome of [`Policy::decide`](crate::Policy::decide).
+/// Proof that one allowed call is in progress.
+///
+/// Returned inside [`Decision::Allow`]. It is neither `Clone` nor `Copy`, so
+/// each allowed call has exactly one. Pass it by reference to
+/// [`AgentGate::revalidate`](crate::AgentGate::revalidate) between steps and
+/// by value to [`AgentGate::finish_call`](crate::AgentGate::finish_call) when
+/// the call ends, whatever its outcome. A token dropped without being finished
+/// keeps its concurrency slot until the policy is dropped, which fails closed.
+/// A token from another policy instance matches nothing.
+#[must_use = "an allowed call holds a concurrency slot until its token is finished"]
+#[derive(Debug, PartialEq, Eq)]
+pub struct CallToken {
+    pub(crate) instance: InstanceId,
+    pub(crate) seq: u64,
+}
+
+impl CallToken {
+    /// The call's sequence number within its policy instance.
+    #[must_use]
+    pub const fn seq(&self) -> u64 {
+        self.seq
+    }
+}
+
+/// The outcome of [`AgentGate::decide`](crate::AgentGate::decide).
 ///
 /// It carries identifiers only, never grant constraints, entry facts, or
-/// destinations, so it is safe to log.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// destinations. `Debug` also omits the operation digest.
+#[must_use = "a decision must be acted on; an allowed call's token must be finished"]
+#[derive(PartialEq, Eq)]
 pub enum Decision {
     /// The operation may run under this grant. The engine has already counted
-    /// the use and taken a concurrency slot; the caller must call
-    /// [`Policy::finish_call`](crate::Policy::finish_call) when it ends.
+    /// the use and taken a concurrency slot, which `call` holds.
     Allow {
         /// The grant that allowed the call. Look it up with
         /// [`Policy::grant`](crate::Policy::grant) to read the fields and
         /// entry selectors results must respect.
         grant: GrantId,
+        /// The token for the call in progress.
+        call: CallToken,
     },
     /// The operation must not run.
     Deny {
@@ -47,14 +73,61 @@ impl Decision {
             _ => None,
         }
     }
+
+    /// The allowing grant, if this is an allow.
+    #[must_use]
+    pub const fn grant(&self) -> Option<GrantId> {
+        match self {
+            Self::Allow { grant, .. } => Some(*grant),
+            _ => None,
+        }
+    }
+
+    /// The pending approval, if this asks for one.
+    #[must_use]
+    pub const fn approval(&self) -> Option<ApprovalId> {
+        match self {
+            Self::ApprovalRequired { approval, .. } => Some(*approval),
+            _ => None,
+        }
+    }
+
+    /// The call token, if this is an allow.
+    #[must_use]
+    pub fn into_call(self) -> Option<CallToken> {
+        match self {
+            Self::Allow { call, .. } => Some(call),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Debug for Decision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Allow { grant, call } => f
+                .debug_struct("Allow")
+                .field("grant", grant)
+                .field("call", &call.seq)
+                .finish(),
+            Self::Deny { reason } => f.debug_struct("Deny").field("reason", reason).finish(),
+            Self::ApprovalRequired { approval, .. } => f
+                .debug_struct("ApprovalRequired")
+                .field("approval", approval)
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 macro_rules! reason_codes {
     ($($(#[$meta:meta])* $variant:ident => $code:literal, $class:literal;)*) => {
         /// A fixed reason for a denial or a limit failure.
         ///
-        /// Codes never carry parameter values or vault data. Their strings are
-        /// stable and suitable for the audit log.
+        /// Codes never carry parameter values or vault data. The detailed
+        /// code is for the audit log and the administrator only: it tells
+        /// which constraint failed, so returning it to an agent would let the
+        /// agent map grants. Agents receive only
+        /// [`ReasonCode::mcp_error_code`]. There is deliberately no `Display`.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum ReasonCode {
             $($(#[$meta])* $variant,)*
@@ -64,16 +137,17 @@ macro_rules! reason_codes {
             /// Every reason code, in declaration order.
             pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
 
-            /// The stable code string, such as `no_grant`.
+            /// The stable audit-log code, such as `no_grant`. Audit and
+            /// administrator use only; never return it to an agent.
             #[must_use]
-            pub const fn as_str(self) -> &'static str {
+            pub const fn audit_code(self) -> &'static str {
                 match self {
                     $(Self::$variant => $code,)*
                 }
             }
 
-            /// The MCP error code the server returns to the client: `denied`
-            /// or `limit_exceeded`. The detailed code is for the audit log.
+            /// The only code the server returns to an agent: `denied` or
+            /// `limit_exceeded`.
             #[must_use]
             pub const fn mcp_error_code(self) -> &'static str {
                 match self {
@@ -132,6 +206,27 @@ reason_codes! {
     OperationDigestRequired => "operation_digest_required", "denied";
     /// The user denied an approval for this operation and it has not expired.
     ApprovalDenied => "approval_denied", "denied";
+    /// The request is malformed for its capability: resulting entry facts on
+    /// anything but an update, searched fields on anything but a search, or a
+    /// create naming an entry that already exists.
+    InvalidRequest => "invalid_request", "denied";
+    /// An update names no resulting entry facts.
+    ResultingEntryRequired => "resulting_entry_required", "denied";
+    /// An update's resulting facts name a different entry, or are not covered
+    /// by the grant's selectors.
+    ResultingEntryMismatch => "resulting_entry_mismatch", "denied";
+    /// An update changes or names tags or category without a grant that names
+    /// that parameter explicitly and requires approval.
+    RetagNotAllowed => "retag_not_allowed", "denied";
+    /// A search matches a field the grant does not allow.
+    SearchFieldNotAllowed => "search_field_not_allowed", "denied";
+    /// An approval exists for this digest but for a different operation or
+    /// description.
+    ApprovalMismatch => "approval_mismatch", "denied";
+    /// A call token is unknown to this policy instance.
+    CallUnknown => "call_unknown", "denied";
+    /// The kill switch was set after the call began.
+    CallInterrupted => "call_interrupted", "denied";
     /// The engine has run out of identifiers. Never expected in practice.
     StateExhausted => "state_exhausted", "denied";
     /// A result has more items than allowed. Returned by result checks, never
@@ -140,12 +235,6 @@ reason_codes! {
     /// A serialized result is larger than allowed. Returned by result checks,
     /// never by `decide`.
     ResultTooLarge => "result_too_large", "limit_exceeded";
-}
-
-impl fmt::Display for ReasonCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 #[cfg(test)]
@@ -157,13 +246,12 @@ mod tests {
     fn codes_are_unique_snake_case() {
         let mut seen = BTreeSet::new();
         for code in ReasonCode::ALL {
-            let text = code.as_str();
+            let text = code.audit_code();
             assert!(seen.insert(text), "duplicate {text}");
             assert!(
                 text.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
                 "{text}"
             );
-            assert_eq!(code.to_string(), text);
             assert!(matches!(code.mcp_error_code(), "denied" | "limit_exceeded"));
         }
     }

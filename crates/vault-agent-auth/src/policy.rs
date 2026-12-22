@@ -4,10 +4,10 @@ use std::fmt;
 use crate::approval::{Approval, ApprovalState};
 use crate::capability::Capability;
 use crate::constraints::Constraints;
-use crate::decision::{Decision, ReasonCode};
-use crate::grant::Grant;
+use crate::decision::{CallToken, Decision, ReasonCode};
+use crate::grant::{Grant, validate_constraints};
 use crate::identity::Identity;
-use crate::ids::{AgentId, ApprovalId, GrantId, OperationDigest};
+use crate::ids::{AgentId, ApprovalId, GrantId, InstanceId, OperationDigest};
 use crate::limits::{LimitError, Limits};
 use crate::request::Request;
 use crate::text::OperationDescription;
@@ -44,8 +44,13 @@ pub enum AdminError {
     /// anything but `credential.use`, entry selectors on `vault.status`, or
     /// fields on a capability that returns no entries.
     ConstraintNotApplicable,
+    /// An `entries.update` grant names the `tags` or `category` parameter but
+    /// does not require approval.
+    RetagRequiresApproval,
     /// No approval has this identifier.
     UnknownApproval,
+    /// The digest presented with an approval decision is not the approval's.
+    DigestMismatch,
     /// The approval has expired.
     ApprovalExpired,
     /// The approval was already approved or denied.
@@ -71,7 +76,11 @@ impl fmt::Display for AdminError {
             Self::EmptySelector => "grant selectors and allowlists must not be empty",
             Self::DestinationsRequired => "credential.use grants need a destination allowlist",
             Self::ConstraintNotApplicable => "a grant constraint does not apply to its capability",
+            Self::RetagRequiresApproval => {
+                "update grants that change tags or category must require approval"
+            }
             Self::UnknownApproval => "unknown approval",
+            Self::DigestMismatch => "the operation digest does not match the approval",
             Self::ApprovalExpired => "approval has expired",
             Self::ApprovalNotPending => "approval was already answered",
             Self::KillSwitchEngaged => "agent access is disabled",
@@ -86,7 +95,7 @@ impl std::error::Error for AdminError {}
 enum Plan {
     Allow {
         grant: GrantId,
-        approval: Option<ApprovalId>,
+        digest: Option<OperationDigest>,
     },
     ExistingApproval {
         approval: ApprovalId,
@@ -99,60 +108,121 @@ enum Plan {
     },
 }
 
+/// One allowed call in progress.
+#[derive(Debug)]
+struct CallRecord {
+    agent: AgentId,
+    grant: GrantId,
+    epoch: u64,
+}
+
 /// The authorization state: identities, grants, approvals, the kill switch,
-/// limits, and per-identity call accounting.
+/// limits, the clock high-water mark, and per-identity call accounting.
 ///
 /// # Who calls what
 ///
-/// [`Policy::decide`], [`Policy::finish_call`], [`Policy::revalidate`], and
-/// the read-only accessors are for the MCP server. Every other mutating
-/// method ([`add_identity`](Policy::add_identity),
-/// [`revoke_identity`](Policy::revoke_identity),
-/// [`add_grant`](Policy::add_grant), [`revoke_grant`](Policy::revoke_grant),
-/// [`approve`](Policy::approve), [`deny_approval`](Policy::deny_approval),
-/// [`set_kill_switch`](Policy::set_kill_switch)) is for the LorexisVault
-/// administrator surface and must never be reachable through an MCP tool.
-#[derive(Clone, Debug)]
+/// The MCP server reaches decisions only through an [`AgentGate`], borrowed
+/// with [`Policy::gate`] for the one identity the server process
+/// authenticated. The gate exposes only `decide`, `finish_call`, and
+/// `revalidate`. Every other mutating method here ([`add_identity`],
+/// [`revoke_identity`], [`add_grant`], [`revoke_grant`], [`approve`],
+/// [`deny_approval`], [`set_kill_switch`], [`reset_clock`]) is for the
+/// LorexisVault administrator surface and must never be reachable through an
+/// MCP tool. The separation is by type, inside one process; it is not a
+/// security boundary against code that holds the `Policy` itself.
+///
+/// [`add_identity`]: Policy::add_identity
+/// [`revoke_identity`]: Policy::revoke_identity
+/// [`add_grant`]: Policy::add_grant
+/// [`revoke_grant`]: Policy::revoke_grant
+/// [`approve`]: Policy::approve
+/// [`deny_approval`]: Policy::deny_approval
+/// [`set_kill_switch`]: Policy::set_kill_switch
+/// [`reset_clock`]: Policy::reset_clock
+///
+/// # Time
+///
+/// The policy keeps a high-water mark of every time it has been given, by any
+/// method, and uses the later of that mark and the supplied `now`. A clock
+/// that moves backwards therefore never revives an expired grant or approval,
+/// never frees rate-limit capacity, and never makes a record "not yet valid"
+/// again. A clock that jumps far ahead fails closed: grants and approvals
+/// expire, new grants are rejected as already expired, and the policy stays
+/// that way after the clock returns. The administrator recovers with
+/// [`Policy::reset_clock`] after confirming the system time.
+///
+/// # Several processes
+///
+/// The policy is plain in-memory state. Several server processes, and the
+/// administrator surface, must share one stored state under an exclusive
+/// lock held around load ([`Policy::restore`]), every decision or
+/// administrator change, and save ([`Policy::export_state`]). Without that
+/// lock, use counts, rate limits, and single-use approvals can be exceeded.
+/// Each process restores with its own fresh [`InstanceId`], so approval
+/// identifiers and call tokens never collide across processes or runs. Calls
+/// in progress are not part of the stored state: each process tracks its own.
+///
+/// `Policy` is deliberately not `Clone`, so a stale copy cannot keep deciding
+/// after a revocation or kill switch.
+#[derive(Debug)]
 pub struct Policy {
     limits: Limits,
+    instance: InstanceId,
     kill_switch: bool,
+    epoch: u64,
+    clock: Timestamp,
     identities: BTreeMap<AgentId, Identity>,
     grants: BTreeMap<GrantId, Grant>,
     approvals: BTreeMap<ApprovalId, Approval>,
     next_grant: u64,
     next_approval: u64,
-    in_flight: BTreeMap<AgentId, u32>,
+    next_call: u64,
+    calls: BTreeMap<u64, CallRecord>,
     rate_log: BTreeMap<AgentId, Vec<Timestamp>>,
 }
 
-impl Default for Policy {
-    fn default() -> Self {
-        Self::with_valid_limits(Limits::default())
-    }
-}
-
 impl Policy {
-    /// An empty policy with these limits and the kill switch off.
+    /// An empty policy.
+    ///
+    /// `kill_switch` is the switch's state from the vault's local
+    /// configuration; pass it explicitly so a server never starts enabled by
+    /// accident. `instance` is a fresh random value for this process run.
     ///
     /// # Errors
     ///
     /// Returns a [`LimitError`] if the limits are unusable.
-    pub fn new(limits: Limits) -> Result<Self, LimitError> {
+    pub fn new(
+        limits: Limits,
+        kill_switch: bool,
+        instance: InstanceId,
+    ) -> Result<Self, LimitError> {
         limits.validate()?;
-        Ok(Self::with_valid_limits(limits))
+        Ok(Self::empty(limits, kill_switch, instance))
     }
 
-    const fn with_valid_limits(limits: Limits) -> Self {
+    pub(crate) const fn empty(limits: Limits, kill_switch: bool, instance: InstanceId) -> Self {
         Self {
             limits,
-            kill_switch: false,
+            instance,
+            kill_switch,
+            epoch: 0,
+            clock: Timestamp::EPOCH,
             identities: BTreeMap::new(),
             grants: BTreeMap::new(),
             approvals: BTreeMap::new(),
             next_grant: 1,
             next_approval: 1,
-            in_flight: BTreeMap::new(),
+            next_call: 1,
+            calls: BTreeMap::new(),
             rate_log: BTreeMap::new(),
+        }
+    }
+
+    /// Borrows the decision interface for one authenticated identity.
+    pub const fn gate(&mut self, agent: AgentId) -> AgentGate<'_> {
+        AgentGate {
+            policy: self,
+            agent,
         }
     }
 
@@ -162,10 +232,22 @@ impl Policy {
         &self.limits
     }
 
+    /// This instance's value.
+    #[must_use]
+    pub const fn instance(&self) -> InstanceId {
+        self.instance
+    }
+
     /// Whether the kill switch is set.
     #[must_use]
     pub const fn kill_switch(&self) -> bool {
         self.kill_switch
+    }
+
+    /// The clock high-water mark: the latest time the policy has seen.
+    #[must_use]
+    pub const fn clock(&self) -> Timestamp {
+        self.clock
     }
 
     /// An identity by identifier.
@@ -202,10 +284,21 @@ impl Policy {
         self.approvals.values()
     }
 
-    /// Calls in progress for an identity.
+    /// Calls in progress for an identity in this instance.
     #[must_use]
-    pub fn in_flight(&self, agent: &AgentId) -> u32 {
-        self.in_flight.get(agent).copied().unwrap_or(0)
+    pub fn in_flight(&self, agent: &AgentId) -> usize {
+        self.calls
+            .values()
+            .filter(|call| call.agent == *agent)
+            .count()
+    }
+
+    /// Advances the high-water mark and returns the effective time.
+    fn observe(&mut self, now: Timestamp) -> Timestamp {
+        if now > self.clock {
+            self.clock = now;
+        }
+        self.clock
     }
 
     // ----- Administrator surface -------------------------------------------
@@ -226,8 +319,8 @@ impl Policy {
     }
 
     /// Revokes an identity, effective from the next decision, and removes its
-    /// approval records. The record stays so the identifier is never reused.
-    /// Administrator surface only.
+    /// approval records (and no one else's). The record stays so the
+    /// identifier is never reused. Administrator surface only.
     ///
     /// # Errors
     ///
@@ -243,11 +336,15 @@ impl Policy {
         Ok(())
     }
 
-    /// Validates and adds a grant, returning its identifier. `now` becomes its
-    /// creation time. Administrator surface only.
+    /// Validates and adds a grant, returning its identifier. The effective
+    /// time becomes its creation time. Administrator surface only.
     ///
     /// Callers parse capability strings with [`Capability::from_str`], which
     /// rejects unknown names.
+    ///
+    /// For `credential.use`, every listed entry may be used at every listed
+    /// destination. To pair one credential with one destination, add one grant
+    /// per pairing.
     ///
     /// [`Capability::from_str`]: std::str::FromStr::from_str
     ///
@@ -256,8 +353,9 @@ impl Policy {
     /// Returns an [`AdminError`] if the identity is unknown, revoked, or not
     /// current, if the expiry is not in the future or exceeds the maximum
     /// lifetime, if `max_uses` is zero, if a selector or allowlist is empty,
-    /// if a `credential.use` grant has no destinations, or if a constraint
-    /// does not apply to the capability.
+    /// if a `credential.use` grant has no destinations, if a constraint does
+    /// not apply to the capability, or if an update grant names `tags` or
+    /// `category` without requiring approval.
     pub fn add_grant(
         &mut self,
         agent: AgentId,
@@ -265,6 +363,7 @@ impl Policy {
         constraints: Constraints,
         now: Timestamp,
     ) -> Result<GrantId, AdminError> {
+        let now = self.observe(now);
         let identity = self
             .identities
             .get(&agent)
@@ -283,35 +382,7 @@ impl Policy {
         if lifetime > self.limits.max_grant_lifetime {
             return Err(AdminError::LifetimeTooLong);
         }
-        if constraints.max_uses == Some(0) {
-            return Err(AdminError::ZeroMaxUses);
-        }
-        let empty_selector = constraints.entries.as_ref().is_some_and(|s| s.is_empty())
-            || constraints.tags.as_ref().is_some_and(|s| s.is_empty())
-            || constraints
-                .categories
-                .as_ref()
-                .is_some_and(|s| s.is_empty())
-            || constraints
-                .destinations
-                .as_ref()
-                .is_some_and(|s| s.is_empty());
-        if empty_selector {
-            return Err(AdminError::EmptySelector);
-        }
-        if capability.uses_destinations() {
-            if constraints.destinations.is_none() {
-                return Err(AdminError::DestinationsRequired);
-            }
-        } else if constraints.destinations.is_some() {
-            return Err(AdminError::ConstraintNotApplicable);
-        }
-        if constraints.has_entry_selectors() && !capability.accepts_entry_selectors() {
-            return Err(AdminError::ConstraintNotApplicable);
-        }
-        if !constraints.fields.is_empty() && !capability.returns_entry_fields() {
-            return Err(AdminError::ConstraintNotApplicable);
-        }
+        validate_constraints(capability, &constraints)?;
         let id = GrantId(self.next_grant);
         let next = self
             .next_grant
@@ -334,7 +405,7 @@ impl Policy {
     }
 
     /// Revokes a grant, effective from the next decision, and removes its
-    /// approval records. Administrator surface only.
+    /// approval records (and no other grant's). Administrator surface only.
     ///
     /// # Errors
     ///
@@ -350,24 +421,50 @@ impl Policy {
     }
 
     /// Sets or clears the kill switch. Setting it deletes every approval
-    /// record, so clearing it later revives none. Administrator surface only.
+    /// record, so clearing it later revives none, and interrupts every call
+    /// in progress: their next [`AgentGate::revalidate`] fails even if the
+    /// switch has been cleared again. Administrator surface only.
     pub fn set_kill_switch(&mut self, engaged: bool) {
         self.kill_switch = engaged;
         if engaged {
             self.approvals.clear();
+            self.epoch = self.epoch.saturating_add(1);
         }
     }
 
-    /// Approves a pending approval. The approval stays valid until its
-    /// original expiry and is consumed by the next identical request.
-    /// Administrator surface only.
+    /// Recovers from a clock that ran ahead. Administrator surface only.
+    ///
+    /// Sets the high-water mark to `now`, which may be earlier than the mark,
+    /// deletes every approval record, clears the rate logs (whose times may lie
+    /// in the false future), and interrupts calls in progress. Grants and
+    /// identities keep their stored times and use counts, so a grant that only
+    /// seemed expired during the excursion is valid again, and a grant added
+    /// during the excursion is not yet valid; review grants afterwards. Call it
+    /// only after confirming the system time.
+    pub fn reset_clock(&mut self, now: Timestamp) {
+        self.clock = now;
+        self.approvals.clear();
+        self.rate_log.clear();
+        self.epoch = self.epoch.saturating_add(1);
+    }
+
+    /// Approves a pending approval. `digest` must be the digest the approval
+    /// surface showed the user with it, so an identifier alone never approves
+    /// anything. The approval stays valid until its original expiry and is
+    /// consumed by the next identical request. Administrator surface only.
     ///
     /// # Errors
     ///
     /// Returns an [`AdminError`] if the kill switch is set, the approval is
-    /// unknown, expired, or already answered, or its identity or grant is
-    /// revoked.
-    pub fn approve(&mut self, approval: ApprovalId, now: Timestamp) -> Result<(), AdminError> {
+    /// unknown, the digest differs, the approval is expired or already
+    /// answered, or its identity or grant is revoked.
+    pub fn approve(
+        &mut self,
+        approval: ApprovalId,
+        digest: &OperationDigest,
+        now: Timestamp,
+    ) -> Result<(), AdminError> {
+        let now = self.observe(now);
         if self.kill_switch {
             return Err(AdminError::KillSwitchEngaged);
         }
@@ -375,6 +472,9 @@ impl Policy {
             .approvals
             .get(&approval)
             .ok_or(AdminError::UnknownApproval)?;
+        if record.digest != *digest {
+            return Err(AdminError::DigestMismatch);
+        }
         if !record.is_live(now) {
             return Err(AdminError::ApprovalExpired);
         }
@@ -402,17 +502,22 @@ impl Policy {
     ///
     /// # Errors
     ///
-    /// Returns an [`AdminError`] if the approval is unknown, expired, or
-    /// already answered.
+    /// Returns an [`AdminError`] if the approval is unknown, the digest
+    /// differs, or the approval is expired or already answered.
     pub fn deny_approval(
         &mut self,
         approval: ApprovalId,
+        digest: &OperationDigest,
         now: Timestamp,
     ) -> Result<(), AdminError> {
+        let now = self.observe(now);
         let record = self
             .approvals
             .get_mut(&approval)
             .ok_or(AdminError::UnknownApproval)?;
+        if record.digest != *digest {
+            return Err(AdminError::DigestMismatch);
+        }
         if !record.is_live(now) {
             return Err(AdminError::ApprovalExpired);
         }
@@ -424,9 +529,14 @@ impl Policy {
     }
 
     /// Removes expired approval records and rate-log entries that no longer
-    /// count. [`Policy::decide`] does this itself whenever it changes state;
-    /// calling it otherwise only reclaims memory.
+    /// count. Decisions do this themselves whenever they change state; calling
+    /// it otherwise only reclaims memory.
     pub fn prune(&mut self, now: Timestamp) {
+        let now = self.observe(now);
+        self.prune_at(now);
+    }
+
+    fn prune_at(&mut self, now: Timestamp) {
         self.approvals.retain(|_, approval| now < approval.expires);
         let window = self.limits.rate_window;
         self.rate_log.retain(|_, log| {
@@ -435,81 +545,65 @@ impl Policy {
         });
     }
 
-    // ----- MCP server ------------------------------------------------------
+    // ----- Decisions (through AgentGate) -----------------------------------
 
-    /// Decides one request at time `now`.
-    ///
-    /// Applies the specification's four checks in order and returns the first
-    /// failure. When several grants for the capability exist, a grant that
-    /// passes every check is chosen in this order: the lowest-numbered grant
-    /// without an approval requirement; otherwise an approval-requiring grant
-    /// that already holds an approval for this digest; otherwise the
-    /// lowest-numbered approval-requiring grant. Grants are never combined.
-    /// When every grant fails, the reason comes from the grant that got
-    /// furthest (revoked, then not yet valid, then expired, then out of uses,
-    /// then a constraint), the lowest-numbered on a tie.
-    ///
-    /// On [`Decision::Allow`] the engine records the grant use, a rate-limit
-    /// slot, and a concurrency slot, and consumes the approval used; the
-    /// caller must call [`Policy::finish_call`] when the operation ends. On
-    /// [`Decision::ApprovalRequired`] it records a rate-limit slot and, if
-    /// none exists, a pending approval. A denial changes nothing.
-    ///
-    /// Never panics; the same state, request, and time always give the same
-    /// decision.
-    pub fn decide(&mut self, request: &Request, now: Timestamp) -> Decision {
-        match self.evaluate(request, now) {
-            Ok(plan) => self.commit(request, now, plan),
+    fn decide(&mut self, agent: AgentId, request: &Request, now: Timestamp) -> Decision {
+        let now = self.observe(now);
+        let (slot, outcome) = self.evaluate(agent, request, now);
+        if slot {
+            self.prune_at(now);
+            self.rate_log.entry(agent).or_default().push(now);
+        }
+        match outcome {
+            Ok(plan) => self.commit(agent, request, now, plan),
             Err(reason) => Decision::Deny { reason },
         }
     }
 
-    /// Releases the concurrency slot an allowed call took. Call it exactly
-    /// once per [`Decision::Allow`], whatever the operation's outcome.
-    ///
-    /// Tracking is a per-identity count, not a per-call token: a call finished
-    /// twice while other calls of the same identity are in progress frees one
-    /// of their slots and so weakens the concurrency cap. Only a finish with no
-    /// calls in progress is ignored.
-    pub fn finish_call(&mut self, agent: &AgentId) {
-        if let Some(count) = self.in_flight.get_mut(agent) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                self.in_flight.remove(agent);
-            }
+    fn finish_call(&mut self, agent: AgentId, call: CallToken) {
+        if call.instance != self.instance {
+            return;
+        }
+        if self
+            .calls
+            .get(&call.seq)
+            .is_some_and(|record| record.agent == agent)
+        {
+            self.calls.remove(&call.seq);
         }
     }
 
-    /// Checks, between steps of a call in progress, that the kill switch is
-    /// off and the identity and grant are still current. A call that fails
-    /// this must stop after its current step. The grant's use count is not
-    /// checked, because the call itself may have taken the last use.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reason the call may no longer continue.
-    pub fn revalidate(
-        &self,
-        agent: &AgentId,
-        grant: GrantId,
+    fn revalidate(
+        &mut self,
+        agent: AgentId,
+        call: &CallToken,
         now: Timestamp,
     ) -> Result<(), ReasonCode> {
+        let now = self.observe(now);
+        let record = self
+            .calls
+            .get(&call.seq)
+            .filter(|record| call.instance == self.instance && record.agent == agent)
+            .ok_or(ReasonCode::CallUnknown)?;
         if self.kill_switch {
             return Err(ReasonCode::KillSwitchEngaged);
         }
-        self.check_identity(agent, now)?;
-        let record = self
+        if record.epoch != self.epoch {
+            return Err(ReasonCode::CallInterrupted);
+        }
+        self.check_identity(&agent, now)?;
+        let grant = self
             .grants
-            .get(&grant)
-            .filter(|record| record.agent == *agent)
+            .get(&record.grant)
+            .filter(|grant| grant.agent == agent)
             .ok_or(ReasonCode::NoGrant)?;
-        if record.revoked {
+        if grant.revoked {
             return Err(ReasonCode::GrantRevoked);
         }
-        if now < record.created {
+        if now < grant.created {
             return Err(ReasonCode::GrantNotYetValid);
         }
-        if now >= record.constraints.expires {
+        if now >= grant.constraints.expires {
             return Err(ReasonCode::GrantExpired);
         }
         Ok(())
@@ -539,15 +633,40 @@ impl Policy {
             .count()
     }
 
-    fn evaluate(&self, request: &Request, now: Timestamp) -> Result<Plan, ReasonCode> {
-        let agent = request.agent;
-        // Check 1: kill switch and identity.
-        if self.kill_switch {
-            return Err(ReasonCode::KillSwitchEngaged);
+    /// Returns whether the request takes a rate slot, and the plan or the
+    /// reason for denial.
+    fn evaluate(
+        &self,
+        agent: AgentId,
+        request: &Request,
+        now: Timestamp,
+    ) -> (bool, Result<Plan, ReasonCode>) {
+        // Identity, kill switch, and limits: no rate slot.
+        if let Err(reason) = self.check_identity(&agent, now) {
+            return (false, Err(reason));
         }
-        self.check_identity(&agent, now)?;
+        if self.kill_switch {
+            return (false, Err(ReasonCode::KillSwitchEngaged));
+        }
+        let max_concurrent =
+            usize::try_from(self.limits.max_concurrent_calls).unwrap_or(usize::MAX);
+        if self.in_flight(&agent) >= max_concurrent {
+            return (false, Err(ReasonCode::ConcurrencyLimit));
+        }
+        let max_rate = usize::try_from(self.limits.max_calls_per_window).unwrap_or(usize::MAX);
+        if self.rate_count(&agent, now) >= max_rate {
+            return (false, Err(ReasonCode::RateLimit));
+        }
+        // From here every outcome takes a rate slot, so probing is bounded.
+        (true, self.evaluate_grants(agent, request, now))
+    }
 
-        // Check 2: one grant covering the request.
+    fn evaluate_grants(
+        &self,
+        agent: AgentId,
+        request: &Request,
+        now: Timestamp,
+    ) -> Result<Plan, ReasonCode> {
         let mut named = false;
         let mut furthest: Option<(u8, ReasonCode)> = None;
         let mut direct: Option<GrantId> = None;
@@ -579,61 +698,63 @@ impl Policy {
         if !named {
             return Err(ReasonCode::NoGrant);
         }
-        if direct.is_none() && needs_approval.is_empty() {
-            return Err(furthest.map_or(ReasonCode::NoGrant, |(_, reason)| reason));
-        }
-
-        // Check 3: resource limits.
-        let max_concurrent =
-            usize::try_from(self.limits.max_concurrent_calls).unwrap_or(usize::MAX);
-        let in_flight = usize::try_from(self.in_flight(&agent)).unwrap_or(usize::MAX);
-        if in_flight >= max_concurrent {
-            return Err(ReasonCode::ConcurrencyLimit);
-        }
-        let max_rate = usize::try_from(self.limits.max_calls_per_window).unwrap_or(usize::MAX);
-        if self.rate_count(&agent, now) >= max_rate {
-            return Err(ReasonCode::RateLimit);
-        }
-
-        // Check 4: approval.
         if let Some(grant) = direct {
             return Ok(Plan::Allow {
                 grant,
-                approval: None,
+                digest: request.approval.as_ref().map(|c| c.digest),
             });
+        }
+        if needs_approval.is_empty() {
+            return Err(furthest.map_or(ReasonCode::NoGrant, |(_, reason)| reason));
         }
         let context = request
             .approval
             .as_ref()
             .ok_or(ReasonCode::OperationDigestRequired)?;
+
+        let mut approved: Option<GrantId> = None;
         let mut denied = false;
+        let mut mismatch = false;
         let mut pending: Option<ApprovalId> = None;
-        for grant in &needs_approval {
-            for approval in self.approvals.values().filter(|a| {
-                a.agent == agent
-                    && a.capability == request.capability
-                    && a.grant == *grant
-                    && a.digest == context.digest
-                    && a.is_live(now)
-            }) {
-                match approval.state {
-                    ApprovalState::Approved => {
-                        return Ok(Plan::Allow {
-                            grant: *grant,
-                            approval: Some(approval.id),
-                        });
+        for approval in self
+            .approvals
+            .values()
+            .filter(|a| a.agent == agent && a.digest == context.digest && a.is_live(now))
+        {
+            let same = approval.operation.same_operation(request)
+                && approval.description == context.description;
+            if !same {
+                mismatch = true;
+                continue;
+            }
+            if !needs_approval.contains(&approval.grant) {
+                continue;
+            }
+            match approval.state {
+                ApprovalState::Approved => {
+                    if approved.is_none() {
+                        approved = Some(approval.grant);
                     }
-                    ApprovalState::Denied => denied = true,
-                    ApprovalState::Pending => {
-                        if pending.is_none() {
-                            pending = Some(approval.id);
-                        }
+                }
+                ApprovalState::Denied => denied = true,
+                ApprovalState::Pending => {
+                    if pending.is_none() {
+                        pending = Some(approval.id);
                     }
                 }
             }
         }
+        if mismatch {
+            return Err(ReasonCode::ApprovalMismatch);
+        }
         if denied {
             return Err(ReasonCode::ApprovalDenied);
+        }
+        if let Some(grant) = approved {
+            return Ok(Plan::Allow {
+                grant,
+                digest: Some(context.digest),
+            });
         }
         if let Some(approval) = pending {
             return Ok(Plan::ExistingApproval {
@@ -656,17 +777,21 @@ impl Policy {
         })
     }
 
-    fn commit(&mut self, request: &Request, now: Timestamp, plan: Plan) -> Decision {
-        let agent = request.agent;
-        self.prune(now);
+    fn commit(
+        &mut self,
+        agent: AgentId,
+        request: &Request,
+        now: Timestamp,
+        plan: Plan,
+    ) -> Decision {
         match plan {
-            Plan::Allow { grant, approval } => {
-                let in_flight = self.in_flight(&agent).checked_add(1);
+            Plan::Allow { grant, digest } => {
+                let next_call = self.next_call.checked_add(1);
                 let uses = self
                     .grants
                     .get(&grant)
                     .and_then(|record| record.uses.checked_add(1));
-                let (Some(in_flight), Some(uses)) = (in_flight, uses) else {
+                let (Some(next_call), Some(uses)) = (next_call, uses) else {
                     return Decision::Deny {
                         reason: ReasonCode::StateExhausted,
                     };
@@ -674,15 +799,31 @@ impl Policy {
                 if let Some(record) = self.grants.get_mut(&grant) {
                     record.uses = uses;
                 }
-                self.in_flight.insert(agent, in_flight);
-                self.record_rate(agent, now);
-                if let Some(approval) = approval {
-                    self.approvals.remove(&approval);
+                let seq = self.next_call;
+                self.next_call = next_call;
+                self.calls.insert(
+                    seq,
+                    CallRecord {
+                        agent,
+                        grant,
+                        epoch: self.epoch,
+                    },
+                );
+                if let Some(digest) = digest {
+                    // Any allowed call with this digest ends every approval
+                    // record for it, so none is left over for reuse.
+                    self.approvals
+                        .retain(|_, a| !(a.agent == agent && a.digest == digest));
                 }
-                Decision::Allow { grant }
+                Decision::Allow {
+                    grant,
+                    call: CallToken {
+                        instance: self.instance,
+                        seq,
+                    },
+                }
             }
             Plan::ExistingApproval { approval, digest } => {
-                self.record_rate(agent, now);
                 Decision::ApprovalRequired { approval, digest }
             }
             Plan::NewApproval {
@@ -695,23 +836,25 @@ impl Policy {
                         reason: ReasonCode::StateExhausted,
                     };
                 };
-                let id = ApprovalId(self.next_approval);
+                let id = ApprovalId {
+                    instance: self.instance,
+                    seq: self.next_approval,
+                };
                 self.next_approval = next;
                 self.approvals.insert(
                     id,
                     Approval {
                         id,
                         agent,
-                        capability: request.capability,
                         grant,
                         digest,
+                        operation: request.operation(),
                         description,
                         requested: now,
                         expires: now.saturating_add(self.limits.approval_ttl),
                         state: ApprovalState::Pending,
                     },
                 );
-                self.record_rate(agent, now);
                 Decision::ApprovalRequired {
                     approval: id,
                     digest,
@@ -720,8 +863,154 @@ impl Policy {
         }
     }
 
-    fn record_rate(&mut self, agent: AgentId, now: Timestamp) {
-        self.rate_log.entry(agent).or_default().push(now);
+    // ----- State export and restore ----------------------------------------
+
+    pub(crate) const fn parts(&self) -> PolicyParts<'_> {
+        PolicyParts {
+            kill_switch: self.kill_switch,
+            epoch: self.epoch,
+            clock: self.clock,
+            next_grant: self.next_grant,
+            next_approval: self.next_approval,
+            identities: &self.identities,
+            grants: &self.grants,
+            approvals: &self.approvals,
+            rate_log: &self.rate_log,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_parts(
+        limits: Limits,
+        instance: InstanceId,
+        kill_switch: bool,
+        epoch: u64,
+        clock: Timestamp,
+        next_grant: u64,
+        next_approval: u64,
+        identities: BTreeMap<AgentId, Identity>,
+        grants: BTreeMap<GrantId, Grant>,
+        approvals: BTreeMap<ApprovalId, Approval>,
+        rate_log: BTreeMap<AgentId, Vec<Timestamp>>,
+    ) -> Self {
+        let mut policy = Self {
+            kill_switch,
+            epoch,
+            clock,
+            next_grant,
+            next_approval,
+            identities,
+            grants,
+            approvals,
+            rate_log,
+            ..Self::empty(limits, kill_switch, instance)
+        };
+        policy.prune_at(clock);
+        policy
+    }
+}
+
+/// Borrowed view of the stored parts of a policy, for export.
+pub(crate) struct PolicyParts<'a> {
+    pub(crate) kill_switch: bool,
+    pub(crate) epoch: u64,
+    pub(crate) clock: Timestamp,
+    pub(crate) next_grant: u64,
+    pub(crate) next_approval: u64,
+    pub(crate) identities: &'a BTreeMap<AgentId, Identity>,
+    pub(crate) grants: &'a BTreeMap<GrantId, Grant>,
+    pub(crate) approvals: &'a BTreeMap<ApprovalId, Approval>,
+    pub(crate) rate_log: &'a BTreeMap<AgentId, Vec<Timestamp>>,
+}
+
+/// The decision interface for one authenticated identity, borrowed from a
+/// [`Policy`] with [`Policy::gate`].
+///
+/// This is all an MCP server needs per call: [`decide`](AgentGate::decide),
+/// [`revalidate`](AgentGate::revalidate) between steps, and
+/// [`finish_call`](AgentGate::finish_call) at the end. It cannot change
+/// grants, approvals, identities, or the kill switch.
+#[derive(Debug)]
+pub struct AgentGate<'a> {
+    policy: &'a mut Policy,
+    agent: AgentId,
+}
+
+impl AgentGate<'_> {
+    /// The identity this gate decides for.
+    #[must_use]
+    pub const fn agent(&self) -> AgentId {
+        self.agent
+    }
+
+    /// One of this identity's grants, for filtering results under the grant
+    /// that allowed a call. Other identities' grants are not visible.
+    #[must_use]
+    pub fn grant(&self, grant: GrantId) -> Option<&Grant> {
+        self.policy
+            .grants
+            .get(&grant)
+            .filter(|record| record.agent == self.agent)
+    }
+
+    /// Decides one request at time `now`.
+    ///
+    /// Checks, in order, and returns the first failure:
+    ///
+    /// 1. the identity exists, is not revoked, and is current;
+    /// 2. the kill switch is off;
+    /// 3. the identity has fewer calls in progress than the concurrency limit;
+    /// 4. the identity is under its rate limit;
+    /// 5. one grant names the capability, is current, has uses left, and its
+    ///    constraints match every parameter;
+    /// 6. if that grant requires approval, an approved, unexpired record
+    ///    exists for this identity, grant, digest, operation, and description.
+    ///
+    /// Every request that passes checks 1 to 4 takes a rate slot, whatever
+    /// the outcome, so an agent cannot probe its grants without limit. A
+    /// denial at checks 1 to 4 changes nothing except the clock.
+    ///
+    /// When several grants for the capability pass, the lowest-numbered grant
+    /// without an approval requirement is chosen; otherwise an
+    /// approval-requiring grant holding an approval for this operation;
+    /// otherwise the lowest-numbered approval-requiring grant. Grants are
+    /// never combined. When every grant fails, the reason comes from the grant
+    /// that got furthest (revoked, then not yet valid, then expired, then out
+    /// of uses, then a constraint), the lowest-numbered on a tie.
+    ///
+    /// On [`Decision::Allow`] the engine records the grant use, takes a
+    /// concurrency slot held by the returned [`CallToken`], and removes every
+    /// approval record of this identity with the request's digest. On
+    /// [`Decision::ApprovalRequired`] it records a pending approval if none
+    /// exists for this operation. An existing live record with the same
+    /// digest but a different operation or description denies with
+    /// [`ReasonCode::ApprovalMismatch`].
+    ///
+    /// Never panics; the same state, request, and time always give the same
+    /// decision.
+    pub fn decide(&mut self, request: &Request, now: Timestamp) -> Decision {
+        self.policy.decide(self.agent, request, now)
+    }
+
+    /// Ends an allowed call and releases its concurrency slot. Call it exactly
+    /// once per [`Decision::Allow`], whatever the operation's outcome. A token
+    /// from another instance or another identity's gate changes nothing.
+    pub fn finish_call(&mut self, call: CallToken) {
+        self.policy.finish_call(self.agent, call);
+    }
+
+    /// Checks, between steps of a call in progress, that the call is known to
+    /// this instance and identity, that the kill switch is off and has not
+    /// been set since the call began, and that the identity and grant are
+    /// still current. A call that fails this must stop after its current
+    /// step. The grant's use count is not checked, because the call itself
+    /// may have taken the last use.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason the call may no longer continue.
+    pub fn revalidate(&mut self, call: &CallToken, now: Timestamp) -> Result<(), ReasonCode> {
+        self.policy.revalidate(self.agent, call, now)
     }
 }
 

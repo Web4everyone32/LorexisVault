@@ -17,7 +17,7 @@ use crate::time::Timestamp;
 /// | --- | --- |
 /// | Entry selectors (references, tags, categories) | Any entry |
 /// | Destinations | No destination is allowed; `credential.use` grants must set it |
-/// | Parameters | Any parameter name the tool schema defines; an empty set allows none |
+/// | Parameters | Any parameter name the tool schema defines, except `tags` and `category` on updates; an empty set allows none |
 /// | Fields | Results carry the handle and title only |
 /// | Maximum uses | No count limit; the expiry still applies |
 /// | Requires approval | No per-use approval |
@@ -90,6 +90,10 @@ impl Constraints {
 
     /// Allows exactly these destinations. Only `credential.use` grants accept
     /// a destination allowlist, and they require one.
+    ///
+    /// Every selected entry may be used at every listed destination: the
+    /// grant is a cross product. To pair one credential with one destination,
+    /// add one grant per pairing.
     #[must_use]
     pub fn with_destinations(
         mut self,
@@ -100,6 +104,11 @@ impl Constraints {
     }
 
     /// Allows requests to name only these parameters.
+    ///
+    /// An `entries.update` grant may change an entry's tags or category only
+    /// if it names the `tags` or `category` parameter here and requires
+    /// approval; [`Policy::add_grant`](crate::Policy::add_grant) rejects such a
+    /// grant without the approval requirement.
     #[must_use]
     pub fn with_parameters(mut self, parameters: impl IntoIterator<Item = ParameterName>) -> Self {
         self.parameters = Some(parameters.into_iter().collect());

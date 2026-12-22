@@ -3,16 +3,16 @@ use std::fmt;
 
 use crate::capability::{Capability, EntryField};
 use crate::destination::Destination;
-use crate::ids::{AgentId, OperationDigest};
+use crate::ids::OperationDigest;
 use crate::text::{Category, EntryRef, OperationDescription, ParameterName, Tag};
 
 /// Server-side facts about the entry an operation touches.
 ///
-/// The server reads these from the vault, never from the agent's arguments.
-/// For an update they describe the entry as stored before the change; a
-/// server that lets an update change tags or category should also check the
-/// resulting facts with [`Grant::covers_entry`](crate::Grant::covers_entry).
-/// For a create they describe the entry to be created and have no reference.
+/// The server reads stored facts from the vault, never from the agent's
+/// arguments. For an update, [`Request::with_entry`] carries the entry as
+/// stored and [`Request::with_resulting_entry`] the entry as it would be after
+/// the change; the grant must cover both. For a create, the facts describe the
+/// entry to be created and have no reference.
 #[derive(Clone, PartialEq, Eq)]
 pub struct EntryFacts {
     pub(crate) reference: Option<EntryRef>,
@@ -123,45 +123,61 @@ impl ApprovalContext {
     }
 }
 
-/// One call to be authorized.
+/// One call to be authorized, for the identity of the
+/// [`AgentGate`](crate::AgentGate) it is passed to.
 ///
 /// The MCP server builds it after authenticating its identity and after schema
 /// validation and server-side checks (destination parsing, entry existence,
 /// size limits). Nothing in it comes unvalidated from the agent. `Debug`
 /// shows the capability and the shape of the request, never entry facts or
 /// destinations.
+///
+/// Everything except the approval context is the *operation*. An approval is
+/// bound to the operation as well as to its digest: a later request with the
+/// same digest but a different operation or description does not use it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Request {
-    pub(crate) agent: AgentId,
     pub(crate) capability: Capability,
     pub(crate) entry: Option<EntryFacts>,
+    pub(crate) resulting: Option<EntryFacts>,
     pub(crate) result_filter: bool,
     pub(crate) destination: Option<Destination>,
     pub(crate) parameters: BTreeSet<ParameterName>,
     pub(crate) fields: BTreeSet<EntryField>,
+    pub(crate) searched: BTreeSet<EntryField>,
     pub(crate) approval: Option<ApprovalContext>,
 }
 
 impl Request {
-    /// A request by `agent` for `capability` with no parameters.
+    /// A request for `capability` with no parameters.
     #[must_use]
-    pub const fn new(agent: AgentId, capability: Capability) -> Self {
+    pub const fn new(capability: Capability) -> Self {
         Self {
-            agent,
             capability,
             entry: None,
+            resulting: None,
             result_filter: false,
             destination: None,
             parameters: BTreeSet::new(),
             fields: BTreeSet::new(),
+            searched: BTreeSet::new(),
             approval: None,
         }
     }
 
-    /// Names the entry the operation touches.
+    /// Names the entry the operation touches, as stored (or, for a create, as
+    /// it will be created).
     #[must_use]
     pub fn with_entry(mut self, entry: EntryFacts) -> Self {
         self.entry = Some(entry);
+        self
+    }
+
+    /// For an `entries.update`, the facts of the entry as it would be after
+    /// the change. Required for every update; denied on other capabilities.
+    #[must_use]
+    pub fn with_resulting_entry(mut self, entry: EntryFacts) -> Self {
+        self.resulting = Some(entry);
         self
     }
 
@@ -170,9 +186,10 @@ impl Request {
     /// allowing grant and drop the entries it rejects.
     ///
     /// Without this, a list or search under a grant with entry selectors is
-    /// denied, even if the request also names an entry, with [`ReasonCode::EntryRequired`](crate::ReasonCode::EntryRequired),
-    /// because the engine cannot see the results. It has no effect on other
-    /// capabilities.
+    /// denied with
+    /// [`ReasonCode::EntryRequired`](crate::ReasonCode::EntryRequired), even if
+    /// the request also names an entry, because the engine cannot see the
+    /// results. It has no effect on other capabilities.
     #[must_use]
     pub const fn with_result_filter(mut self) -> Self {
         self.result_filter = true;
@@ -200,18 +217,22 @@ impl Request {
         self
     }
 
+    /// For an `entries.search`, the fields the query matches against besides
+    /// the title, which is always searchable. Each must be a field the grant
+    /// allows results to include, so that a search cannot reveal a field the
+    /// agent may not read. Denied on other capabilities.
+    #[must_use]
+    pub fn with_searched_fields(mut self, fields: impl IntoIterator<Item = EntryField>) -> Self {
+        self.searched.extend(fields);
+        self
+    }
+
     /// Supplies the approval binding. Required when the matching grant needs
     /// approval; ignored otherwise.
     #[must_use]
     pub fn with_approval_context(mut self, approval: ApprovalContext) -> Self {
         self.approval = Some(approval);
         self
-    }
-
-    /// The identity making the request.
-    #[must_use]
-    pub const fn agent(&self) -> AgentId {
-        self.agent
     }
 
     /// The requested capability.
@@ -226,23 +247,58 @@ impl Request {
         self.entry.as_ref()
     }
 
+    /// The resulting entry facts of an update, if any.
+    #[must_use]
+    pub const fn resulting_entry(&self) -> Option<&EntryFacts> {
+        self.resulting.as_ref()
+    }
+
     /// The destination, if any.
     #[must_use]
     pub const fn destination(&self) -> Option<&Destination> {
         self.destination.as_ref()
+    }
+
+    /// The parameter names.
+    #[must_use]
+    pub const fn parameters(&self) -> &BTreeSet<ParameterName> {
+        &self.parameters
+    }
+
+    /// Whether two requests describe the same operation: every field except
+    /// the approval context is equal.
+    #[must_use]
+    pub fn same_operation(&self, other: &Self) -> bool {
+        self.capability == other.capability
+            && self.entry == other.entry
+            && self.resulting == other.resulting
+            && self.result_filter == other.result_filter
+            && self.destination == other.destination
+            && self.parameters == other.parameters
+            && self.fields == other.fields
+            && self.searched == other.searched
+    }
+
+    /// This request without its approval context.
+    pub(crate) fn operation(&self) -> Self {
+        Self {
+            approval: None,
+            ..self.clone()
+        }
     }
 }
 
 impl fmt::Debug for Request {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Request")
-            .field("agent", &self.agent)
             .field("capability", &self.capability)
             .field("entry", &self.entry)
+            .field("resulting", &self.resulting)
             .field("result_filter", &self.result_filter)
             .field("destination", &self.destination.is_some())
             .field("parameters", &self.parameters.len())
             .field("fields", &self.fields)
+            .field("searched", &self.searched)
             .field("approval", &self.approval.is_some())
             .finish()
     }

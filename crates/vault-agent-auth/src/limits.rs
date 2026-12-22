@@ -26,13 +26,15 @@ pub const DEFAULT_MAX_PENDING_APPROVALS: u32 = 16;
 ///
 /// # Rate limit
 ///
-/// The rate limit is a sliding log: each allowed or approval-required decision
-/// records its time, and a request is denied when `max_calls_per_window`
-/// recorded times fall inside the window `(now - rate_window, now]`. A call at
-/// time `t` therefore stops counting at exactly `t + rate_window`. Recorded
-/// times later than `now`, which a clock moving backwards produces, keep
-/// counting until the clock passes them, so turning the clock back never
-/// frees capacity. Denied requests are not recorded.
+/// The rate limit is a sliding log over the window `(now - rate_window, now]`,
+/// where `now` is the policy's clock (see [`Policy`](crate::Policy) on time).
+/// Every decision for a known, current identity that passes the kill-switch,
+/// concurrency, and rate checks records its time, whatever the outcome after
+/// that: allowed, approval required, or denied by a grant or constraint. So an
+/// agent cannot probe its grants faster than the rate limit. A denial by the
+/// concurrency or rate check itself is not recorded, so the log of one
+/// identity never holds more than `max_calls_per_window` entries. A call at
+/// time `t` stops counting at exactly `t + rate_window`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Maximum calls in progress per identity.
@@ -167,7 +169,7 @@ impl ResultLimitExceeded {
 
 impl fmt::Display for ResultLimitExceeded {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.reason_code().as_str())
+        f.write_str(self.reason_code().mcp_error_code())
     }
 }
 
