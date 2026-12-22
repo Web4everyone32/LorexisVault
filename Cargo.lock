@@ -876,6 +876,8 @@ version = "0.0.0"
 dependencies = [
  "rpassword",
  "vault-core",
+ "vault-crypto",
+ "vault-format",
  "vault-recovery",
  "vault-storage",
  "zeroize",

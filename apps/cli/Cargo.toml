@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 rpassword = "=7.5.5"
 vault-core = { path = "../../crates/vault-core" }
+vault-crypto = { path = "../../crates/vault-crypto" }
+vault-format = { path = "../../crates/vault-format" }
 vault-recovery = { path = "../../crates/vault-recovery" }
 vault-storage = { path = "../../crates/vault-storage" }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
