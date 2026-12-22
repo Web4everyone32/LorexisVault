@@ -49,7 +49,7 @@ Confirm that the run used the expected commit and that the Ubuntu, Windows, and 
 
 ## Desktop packages
 
-[desktop-release.yml](../.github/workflows/desktop-release.yml) builds the Windows EXE and MSI, a universal macOS DMG, and the Linux DEB, RPM and AppImage. It installs, starts and removes them on fresh runners, then writes the SBOM and `SHA256SUMS`. A dispatched run is a dry run by default and keeps its files as workflow artifacts:
+[desktop-release.yml](../.github/workflows/desktop-release.yml) builds the Windows EXE and MSI, a universal macOS DMG, and the Linux DEB, RPM and AppImage. It installs, starts and removes them on fresh runners, runs `cargo audit` and `cargo deny`, then writes the SBOM and `SHA256SUMS`. A dispatched run is a dry run by default and keeps its files as workflow artifacts:
 
 ```sh
 gh workflow run desktop-release.yml --repo Web4everyone32/LorexisVault --ref <branch-or-tag>
@@ -87,11 +87,27 @@ The tag starts the workflow. It stops if the tag, a version, the notes or the br
 
 The workflow has no pull request trigger, needs no secret, and refuses files that reach GitHub's 2 GiB limit for one release asset.
 
+### Third-party notices
+
+`apps/desktop/src/generated/third-party-notices.txt` holds the license texts of the third-party code in the application. It is committed, shown in the application, and installed by every package. After a dependency change, write it again and commit it:
+
+```sh
+cargo fetch --locked
+npm ci --prefix apps/desktop
+node scripts/desktop-notices.mjs
+```
+
+The release workflow runs it with `--check` and stops if the file is stale. A package without a license text is an error. Look up the text in its repository and add it to `scripts/desktop-notices.json` with the exact version and the reason.
+
 ### What the evidence covers
 
-- The SBOM is CycloneDX 1.5. `scripts/desktop-sbom.mjs` writes it from `cargo tree`, `cargo metadata`, `Cargo.lock` and `npm sbom`, so it needs no extra tool. It also lists the bundled SQLite source and the embedded WebView2 installer. It does not list the system libraries inside the AppImage.
+- On Windows the workflow drives the installed application through its interface, with a real vault, native dialogs and the clipboard.
+- On macOS and Linux it checks that the installed application shows the first screen: it captures the window and looks for the colors of the interface. It keeps the images as artifacts. The packaged application refuses test drivers there, so `ci.yml` tests its functions on Linux in a separate test build, and on macOS they are not tested end to end.
+- Linux is checked on Ubuntu 22.04, the newest hosted Ubuntu, and Fedora 44. Debian is not checked.
+
+- The SBOM is CycloneDX 1.5. `scripts/desktop-sbom.mjs` writes it from `cargo tree`, `cargo metadata`, `Cargo.lock` and `npm sbom`, so it needs no extra tool. It also lists the bundled SQLite source, Tailwind CSS and the embedded WebView2 installer. It does not list the system libraries inside the AppImage, the AppImage runtime, or the code that NSIS and WiX add to the installers. The document names these gaps.
 - Tauri downloads the WebView2 installer, NSIS, WiX and the AppImage tools during the build. The workflow checks Microsoft's signature on the WebView2 installer. It does not check the other tools itself.
-- Hosted Windows runners already have WebView2, so the embedded installer is not exercised there. Test it on a machine without WebView2 and without a network.
+- Hosted Windows runners already have WebView2, so installing offline on a computer without it is untested. Test it on a machine without WebView2 and without a network.
 - The Windows and macOS packages have no trusted signature. That needs a Windows code signing certificate and an Apple Developer ID.
 
 ### Open item: signed updates

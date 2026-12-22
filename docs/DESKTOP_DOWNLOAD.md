@@ -11,11 +11,11 @@ Download only from [GitHub Releases](https://github.com/Web4everyone32/LorexisVa
 | Windows, 64-bit Intel or AMD | `LorexisVault_<version>_x64-setup.exe` | Recommended. Installs for your account only |
 | Windows, all users | `LorexisVault_<version>_x64_en-US.msi` | Needs administrator rights |
 | macOS 13.3 or later | `LorexisVault_<version>_universal.dmg` | Apple silicon and Intel |
-| Debian, Ubuntu 22.04 or later | `LorexisVault_<version>_amd64.deb` | 64-bit Intel or AMD. Needs WebKitGTK 4.1, version 2.40 or later |
-| Fedora | `LorexisVault-<version>-1.x86_64.rpm` | 64-bit Intel or AMD |
+| Ubuntu 22.04 or later | `LorexisVault_<version>_amd64.deb` | 64-bit Intel or AMD. Needs WebKitGTK 4.1, version 2.40 or later. Debian should work with the same packages but has not been tested |
+| Fedora | `LorexisVault-<version>-1.x86_64.rpm` | 64-bit Intel or AMD. The release workflow checks one Fedora version |
 | Other Linux | `LorexisVault_<version>_amd64.AppImage` | Runs without installation. Needs glibc 2.35 or later |
 
-The Windows files are large because they contain Microsoft's WebView2 installer. It runs only if WebView2 is missing, so installing needs no network.
+The Windows files are large because they contain Microsoft's WebView2 installer. It runs only if WebView2 is missing, and it is meant to work without a network. That case has not been tested yet.
 
 Use either the EXE or the MSI, not both. To change, uninstall the first one before installing the other.
 
@@ -37,11 +37,12 @@ shasum -a 256 LorexisVault_<version>_universal.dmg
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-The checksum file comes from the same place as the download. For a stronger check, install the [GitHub CLI](https://cli.github.com), sign in, and verify the build attestation. It proves that this repository's release workflow built the file.
+The checksum file comes from the same place as the download. For a stronger check, install the [GitHub CLI](https://cli.github.com), sign in, and verify the build attestation. `<tag>` is the tag of the release, such as `v0.1.0-alpha.1`. The check shows that this repository's release workflow built the file from that tag.
 
 ```sh
 gh attestation verify <file> --repo Web4everyone32/LorexisVault \
-  --signer-workflow Web4everyone32/LorexisVault/.github/workflows/desktop-release.yml
+  --signer-workflow Web4everyone32/LorexisVault/.github/workflows/desktop-release.yml \
+  --source-ref refs/tags/<tag>
 ```
 
 If a check fails, delete the file and [report it](https://github.com/Web4everyone32/LorexisVault/security/policy).
@@ -116,6 +117,20 @@ If it reports that FUSE is missing, install your distribution's FUSE 2 package, 
 Uninstalling removes the application and its shortcuts. It leaves your vaults, backups, settings and webview files. On Windows it can also leave a registry key named `LorexisVault contributors` that remembers the installation folder, and the shared WebView2 runtime.
 
 Delete the settings folder yourself if you no longer want it. Never save a vault inside it.
+
+## Licenses
+
+LorexisVault is licensed under Apache 2.0. The notices of the third-party code in it are shown in the application and installed as a file:
+
+| Package | File |
+| --- | --- |
+| EXE and MSI | `third-party-notices.txt` in the installation folder |
+| DMG | `LorexisVault.app/Contents/Resources/third-party-notices.txt` |
+| DEB | `/usr/share/doc/lorexis-vault/copyright` |
+| RPM | `/usr/share/licenses/lorexis-vault/third-party-notices.txt` |
+| AppImage | `usr/share/doc/lorexis-vault/copyright`, after `--appimage-extract` |
+
+The AppImage also contains system libraries from Ubuntu 22.04. Their notices are in `usr/share/doc` inside it.
 
 ## Get help
 
