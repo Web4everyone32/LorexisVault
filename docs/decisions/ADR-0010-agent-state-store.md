@@ -16,6 +16,8 @@
 6. **Disabling without the key.** `lvault agent disable` has to work while the vault is locked. It sets the unauthenticated disable flag. The next authenticated transaction turns the flag into the engine's kill switch, which voids approvals and interrupts calls, and clears the flag. Only the key can clear the kill switch.
 7. **Leases.** Calls in progress are stored so the concurrency limit and interruption hold across processes. Each lasts one call timeout. After that its slot is free and the call can no longer be revalidated, so a crashed process cannot hold a slot for longer.
 8. **Limits are stored** with the state, so processes with different settings cannot disagree about the same counters.
+9. **Durable commits.** Connections use `synchronous = EXTRA`, which flushes the directory after the journal is removed, and `fullfsync` for macOS. Without this a power loss could undo a commit that was already reported.
+10. **Bounded size.** The sealed state is at most 1 MiB. Selector sets and requests have member limits, and the last 256 KiB are kept for what agents add, so adding grants is refused before decisions fail. Ended grants are removed only by an explicit administrator action, because a clock reset can revive a grant that only seemed expired.
 
 `vault-storage` owns the file, its schema, and its transactions, and sees only opaque bytes. A new crate, `vault-agent-store`, owns sealing, encoding, and the locked use of the engine. The engine keeps its empty dependency list.
 
@@ -24,6 +26,9 @@
 - **No rollback protection.** Someone who can write the file can replace it with an older valid copy. That restores spent uses, consumed approvals, revoked grants, and a cleared kill switch, up to the grants' expiry. They can also delete the file or clear the disable flag before it takes effect. Detecting this needs the trusted freshness reference that the vault itself also lacks.
 - **The server process is trusted.** It holds the state key, so a compromised server could write any state. The separation between the agent and administrator interfaces is by type, not a security boundary.
 - **A step can outlast its lease.** Revalidation happens between steps. A call that passes it just before the lease ends finishes that step. Operations need their own timeout shorter than the lease.
+- **Windows and power loss.** SQLite does not flush directories on Windows, so a power loss right after a commit might still undo it there.
+- An administrator who clears the kill switch at the moment a disable request arrives clears that request too. Calls are still interrupted and approvals voided.
+- The file must always be opened by the same path. Through a link, SQLite could miss a crashed writer's journal.
 - Every call costs at least two synchronized writes. That cost has not been measured.
 - The state is never created or repaired automatically. Missing, damaged, or foreign state denies.
 

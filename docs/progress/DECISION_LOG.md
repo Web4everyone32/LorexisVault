@@ -16,3 +16,4 @@
 | Use `age` 0.13.0 only in `vault-recovery` | [ADR 0005](../decisions/ADR-0005-recovery-library.md) |
 | Use `rusqlite` 0.44.0 with bundled SQLite 3.55.0 and Rust 1.89 for storage and recovery | [ADR 0006](../decisions/ADR-0006-sqlite-binding.md) |
 | Raise the workspace MSRV to Rust 1.89, replacing the interim 1.88/1.89 split, because the CLI depends on storage | [ADR 0006](../decisions/ADR-0006-sqlite-binding.md) |
+| Keep agent authorization state in its own sealed SQLite file, one locked transaction per operation, under a subkey of the vault key | [ADR 0010](../decisions/ADR-0010-agent-state-store.md) |

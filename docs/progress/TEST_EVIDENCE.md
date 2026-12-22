@@ -150,3 +150,22 @@ Validated the integration of `agent-auth-engine` at `91c5d6b` on Windows with st
 | Dependency review | NOT APPLICABLE | No dependencies or lockfile changes in this integration. |
 
 The library tests exercise decisions and in-memory state. Server transport, durable shared state, result filtering, audit logging, and cross-process enforcement require separate validation.
+
+## Agent state store
+
+Branch `feat/agent-state-store`, 2026-12-22, Windows 11, stable Rust 1.100.1 and Rust 1.89.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| `cargo +stable fmt --all -- --check`, `git diff --check` | PASSED | Workspace |
+| `cargo +stable clippy --workspace --all-targets --locked --offline -- -D warnings` | PASSED | Workspace |
+| Workspace tests, `--locked --offline --no-fail-fast`, run as five package groups | PASSED | 470 passed, 0 failed, 2 ignored (the two 1 GiB tests) |
+| `cargo +1.89 test -p vault-agent-auth -p vault-agent-store -p vault-storage --locked --offline` | PASSED | 205 passed, 1 ignored |
+| `RUSTDOCFLAGS="-D warnings" cargo +stable doc --workspace --no-deps --locked --offline` | PASSED | Workspace |
+| `cargo deny --locked check`, `cargo audit` with the accepted RUSTSEC-2026-0374 | PASSED | No new registry package |
+| Several processes on one state (`vault-agent-store/tests/processes.rs`) | PASSED on Windows | Six processes racing: a use limit of 17, a rate limit of 11, a concurrency limit of 5, and one approval are met exactly. Kill switch, disable request, and revocation stop a call in another process. A dead process frees its slot when its lease ends |
+| Disabling agents while six processes flood the lock | PASSED on Windows | 20 to 111 ms in three runs |
+| Interrupted write of the state file (`vault-storage/tests/agent_state.rs`) | PASSED on Windows | A child aborts with a hot journal; the old row is restored |
+| Independent development review (AI subagent, not an external audit) | PASSED after fixes | No uncommitted allow and no lost disable request found. Fixed: a full state could not be emptied, commits were not flushed with their directory, a flood test depended on disk speed, and records in another order were accepted. The fixes were not reviewed again |
+| Power loss after a commit | NOT RUN | The flush settings are tested, not their effect |
+| Linux and macOS | NOT RUN locally | See the pull request's hosted checks |

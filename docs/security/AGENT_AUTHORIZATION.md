@@ -1,6 +1,6 @@
 # Agent authorization
 
-This specifies how the MCP server ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)) decides whether an AI agent may perform an operation. The [authorization library](../../crates/vault-agent-auth/src/lib.rs) implements policy and decisions in memory. Transport authentication, durable state, operation execution, result filtering, and audit logging belong to the server and administrator integration.
+This specifies how the MCP server ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)) decides whether an AI agent may perform an operation. The [authorization library](../../crates/vault-agent-auth/src/lib.rs) implements policy and decisions in memory, and the [state store](../../crates/vault-agent-store/src/lib.rs) keeps that policy sealed on disk and shares it between processes ([ADR 0010](../decisions/ADR-0010-agent-state-store.md)). Transport authentication, operation execution, result filtering, and audit logging belong to the server and administrator integration.
 
 ## Principles
 
@@ -48,11 +48,11 @@ When approval is required, the server records a pending request containing the i
 
 ## Revocation and kill switch
 
-Revoking an identity or grant takes effect for the next decision; calls in progress finish their current step and then fail. The kill switch is a flag in the vault's local configuration that the user sets with `lvault agent disable`; while it is set, every decision is deny, the server refuses new calls, and pending approvals are void. Neither can be changed through MCP.
+Revoking an identity or grant takes effect for the next decision; calls in progress finish their current step and then fail. The kill switch is part of the sealed agent state. `lvault agent disable` works without unlocking the vault: it leaves an unauthenticated request in the state file that the next operation turns into the kill switch. Clearing the switch needs the state key. While it is set, every decision is deny, the server refuses new calls, and pending approvals are void. Neither can be changed through MCP.
 
-The caller revalidates the call token between steps and finishes it when the call exits. Engaging the kill switch and resetting the clock interrupt live calls even after the switch is cleared. Interrupted calls still occupy their concurrency slots until finished. A clock reset discards approvals and rate logs. A grant whose creation time is later than the reset clock survives export and restore and remains inactive until its creation time.
+The caller revalidates the call token between steps and finishes it when the call exits. Engaging the kill switch and resetting the clock interrupt live calls even after the switch is cleared. Every call holds a lease of one call timeout. When it ends, the call can no longer be revalidated and its concurrency slot is free, even if the process died. Interrupted calls occupy their slots until they finish or their lease ends. A clock reset discards approvals and rate logs. A grant whose creation time is later than the reset clock survives export and restore and remains inactive until its creation time.
 
-The engine exports plain state and validates it on restore. Durable persistence must authenticate stored state, serialize load/decision/save across processes, and enforce concurrency and interruption across process boundaries. The server must derive the digest from the exact operation to execute and verify the selected result filter before returning data.
+The state store runs every decision, revalidation, finished call, and administrator change as one transaction under an exclusive file lock, and returns a result only after it is committed. Use counts, approvals, rate limits, concurrency, and interruption therefore hold across processes. Any storage or authentication failure denies. Replacing the file with an older valid copy is not detected. A call that passes revalidation just before its lease ends still finishes that step, so operations need their own shorter timeout. The server must derive the digest from the exact operation to execute and verify the selected result filter before returning data.
 
 ## Audit log
 

@@ -5,6 +5,7 @@ LorexisVault uses [Semantic Versioning](https://semver.org/). The workspace vers
 ## Unreleased
 
 - Added a pure Rust agent authorization engine with capability grants, operation-bound approvals, rate and concurrency accounting, revocation, and a kill switch.
+- Added sealed agent authorization state that several processes share, with call leases and a way to disable agents without unlocking the vault. No command uses it yet.
 
 - Established the Rust workspace, `lvault` help and version commands, and contributor documentation.
 - Documented architecture and foundation requirements for the first vault format and key lifecycle.

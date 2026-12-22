@@ -2,7 +2,7 @@
 
 ## Workspace dependencies
 
-The workspace has six local members. The locked graph has 171 registry packages: 30 reviewed for `vault-crypto`, 16 added with `coset` for `vault-format`, and 125 added with `rusqlite` for `vault-storage` and `age` for `vault-recovery`. `vault-core` depends on the local format and crypto libraries and on the existing exact `zeroize` release, and has no `age` or SQLite dependency. The CLI remains dependency-free.
+The workspace has eight local members. `vault-agent-auth` has no dependencies, and `vault-agent-store` adds no registry package: it uses the locked `coset` for its CBOR encoding. The locked graph has 171 registry packages: 30 reviewed for `vault-crypto`, 16 added with `coset` for `vault-format`, and 125 added with `rusqlite` for `vault-storage` and `age` for `vault-recovery`. `vault-core` depends on the local format and crypto libraries and on the existing exact `zeroize` release, and has no `age` or SQLite dependency. The CLI remains dependency-free.
 
 | Direct dependency | Version and enabled features | Purpose | Declared MSRV |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ The workspace has six local members. The locked graph has 171 registry packages:
 | [hkdf](https://docs.rs/crate/hkdf/0.13.0) | 0.13.0, defaults disabled | HKDF extract and expand | 1.85 |
 | [sha2](https://docs.rs/crate/sha2/0.11.3) | 0.11.3, `zeroize` | SHA-256 for HKDF | 1.88 |
 | [zeroize](https://docs.rs/crate/zeroize/1.9.2) | 1.9.2, `alloc` | Wipe owned keys, plaintext, and temporary buffers | 1.85 |
-| [coset](https://docs.rs/crate/coset/0.4.2) | 0.4.2, defaults disabled, used by `vault-format` | Standard COSE_Encrypt structures and RFC 9052 Enc_structure through the bounded `ciborium` decoder | 1.81 |
+| [coset](https://docs.rs/crate/coset/0.4.2) | 0.4.2, defaults disabled, used by `vault-format` and `vault-agent-store` | Standard COSE_Encrypt structures and RFC 9052 Enc_structure through the bounded `ciborium` decoder | 1.81 |
 
 Default features are disabled on all direct dependencies. RustCrypto publishes the algorithm and zeroization crates. The Rust Random Project publishes getrandom. Every locked registry artifact offered an MIT or Apache-2.0 license selection consistent with [the policy](../../deny.toml). See [ADR 0002](../decisions/ADR-0002-cryptographic-libraries.md).
 

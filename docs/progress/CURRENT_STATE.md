@@ -12,7 +12,10 @@ Updated 2026-12-22. `main` is at `9fc2da2`, the merge of [pull request 3](https:
 
 ## In progress
 
-Branch `feat/agent-authorization` integrates the pure `vault-agent-auth` engine from `agent-auth-engine` through `91c5d6b`, with independent review fixes for clock-reset restore and in-flight interruption. The MCP SDK decision is recorded. The standalone server, administrator commands, authenticated durable policy state, and cross-process enforcement remain open.
+- [Pull request 4](https://github.com/Web4everyone32/LorexisVault/pull/4), branch `feat/agent-authorization`: the pure `vault-agent-auth` engine. Every hosted job passed at `b160383` except macOS, which never started because GitHub had no free runner. Rerun it; do not merge before it passes.
+- Branch `feat/agent-state-store`, stacked on it: calls with leases in the engine, the agent state file in `vault-storage`, and `vault-agent-store`, which seals the state and shares it between processes ([ADR 0010](../decisions/ADR-0010-agent-state-store.md)). Verified on Windows; Linux and macOS depend on its hosted checks. Merge it after pull request 4, with `main` as its base.
+
+The standalone server and the administrator commands remain open.
 
 ## Not implemented
 
