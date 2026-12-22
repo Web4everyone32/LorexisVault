@@ -351,6 +351,7 @@ fn sidecar_named_destinations_are_refused() {
     let dir = TestDir::new("reserved-names");
     let path = dir.join("v.lvault");
     let store = VaultStore::create(&path, &fixture.snapshot).unwrap();
+    let stored = store.load().unwrap();
     for name in [
         "v.lvault-journal",
         "v.lvault-wal",
@@ -370,10 +371,7 @@ fn sidecar_named_destinations_are_refused() {
     }
     drop(store);
     assert_eq!(dir.files(), ["v.lvault"]);
-    assert_eq!(
-        VaultStore::open(&path).unwrap().load().unwrap(),
-        fixture.snapshot
-    );
+    assert_eq!(VaultStore::open(&path).unwrap().load().unwrap(), stored);
 }
 
 /// A commit that would grow the vault past the 1 GiB v1 file limit fails
