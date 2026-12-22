@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BusyButton } from "@/components/form/BusyButton";
 import { FormError } from "@/components/form/ErrorMessage";
 import { FileChoice } from "@/components/form/FileChoice";
@@ -29,6 +29,12 @@ export function PackageForm({ task, onRestored, onVerified, onCancel }: Props) {
   const recovery = useRef<PassphraseHandle>(null);
   const passphrase = useRef<PassphraseHandle>(null);
   const busy = task.busy !== null;
+
+  // On the welcome side the heading takes focus; here nothing else does.
+  const standalone = !onRestored;
+  useEffect(() => {
+    if (standalone) fileButton.current?.focus();
+  }, [standalone]);
 
   const choose = () =>
     task.run("dialog", async () => {

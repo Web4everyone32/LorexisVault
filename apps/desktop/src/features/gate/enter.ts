@@ -26,7 +26,12 @@ export async function enter(work: () => Promise<SessionView | null>): Promise<Se
 
 /** Take the session from Rust, keeping the reason for the last lock. */
 async function refresh(): Promise<SessionView> {
-  const session = await api.session();
-  useSession.setState({ session });
-  return session;
+  // A lock can also arrive while this answer is on its way.
+  for (;;) {
+    const before = useSession.getState().session;
+    const session = await api.session();
+    if (useSession.getState().session !== before) continue;
+    useSession.setState({ session });
+    return session;
+  }
 }

@@ -106,6 +106,21 @@ test("a refused change does not undo a newer one", async () => {
   expect(settings()).toEqual(expected);
 });
 
+test("a refused save names every setting it held, also after leaving the page", async () => {
+  const first = deferred<Settings>();
+  vi.mocked(api.setSettings).mockReturnValueOnce(first.promise).mockRejectedValueOnce({ code: "io" });
+  changeSettings("Theme", { theme: "dark" });
+  changeSettings("Length", { generator: { length: 30 } });
+  changeSettings("Lock when idle", { autoLockMinutes: 9 });
+  first.resolve({ ...defaults, theme: "dark" });
+  await waitFor(() => expect(useSaveStatus.getState().state).toBe("failed"));
+  expect(settings()).toEqual({ ...defaults, theme: "dark" });
+  render(<SettingsPage />);
+  expect(
+    screen.getByText(/^Length and Lock when idle were not saved and have been changed back/),
+  ).toBeVisible();
+});
+
 test("a number is saved when finished, and one out of range is refused", async () => {
   const user = userEvent.setup();
   render(<SettingsPage />);

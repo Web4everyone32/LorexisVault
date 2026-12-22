@@ -108,6 +108,7 @@ test("a package is checked with both passphrases", async () => {
   const user = userEvent.setup();
   render(<RecoveryPage />);
   await user.click(button("Check package"));
+  expect(button("Choose package")).toHaveFocus();
   vi.mocked(api.recoveryChoose).mockResolvedValueOnce(null).mockResolvedValueOnce(packed);
   await user.click(button("Choose package"));
   expect(screen.getByText("No package chosen")).toBeInTheDocument();

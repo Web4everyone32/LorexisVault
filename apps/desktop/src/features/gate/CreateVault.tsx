@@ -38,6 +38,8 @@ export function CreateVault({ task, onBack }: { task: Task; onBack: () => void }
     });
 
   const submit = () => {
+    // Also while a dialog is open, or the typed text would be dropped for nothing.
+    if (busy) return;
     const value = passphrase.current?.read() ?? "";
     const problems = {
       place: place ? undefined : "Choose where to save the vault.",

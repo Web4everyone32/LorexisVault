@@ -1,7 +1,7 @@
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
+import { BusyButton } from "@/components/form/BusyButton";
 import { FieldError } from "@/components/form/ErrorMessage";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 interface Props {
@@ -36,16 +36,15 @@ export function NumberSetting({ id, label, unit, value, min, max, step, onChange
   return (
     <div className="grid justify-items-end gap-1.5">
       <div className="flex items-center gap-1.5">
-        <Button
-          type="button"
+        <BusyButton
           variant="ghost"
           size="icon-sm"
           aria-label={`Decrease ${label.toLowerCase()}`}
-          disabled={value <= min}
+          busy={value <= min}
           onClick={() => move(-step)}
         >
           <Minus aria-hidden />
-        </Button>
+        </BusyButton>
         <div className="relative">
           <Input
             id={id}
@@ -83,16 +82,15 @@ export function NumberSetting({ id, label, unit, value, min, max, step, onChange
             {unit}
           </span>
         </div>
-        <Button
-          type="button"
+        <BusyButton
           variant="ghost"
           size="icon-sm"
           aria-label={`Increase ${label.toLowerCase()}`}
-          disabled={value >= max}
+          busy={value >= max}
           onClick={() => move(step)}
         >
           <Plus aria-hidden />
-        </Button>
+        </BusyButton>
       </div>
       <div role="alert">
         {error && (

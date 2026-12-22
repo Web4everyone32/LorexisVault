@@ -28,7 +28,7 @@ function undo<T extends object>(now: T, change: Partial<T>, before: T, newer: Pa
   return result;
 }
 
-let waiting: { label: string; change: SettingsChange } | null = null;
+let waiting: { labels: string[]; change: SettingsChange } | null = null;
 let running = false;
 
 /**
@@ -42,7 +42,7 @@ export function changeSettings(label: string, change: SettingsChange): void {
   if (!settings) return;
   setSettings(merge(settings, change));
   waiting = {
-    label,
+    labels: [...new Set([...(waiting?.labels ?? []), label])],
     change: {
       ...waiting?.change,
       ...change,
@@ -58,7 +58,8 @@ async function save(confirmed: Settings): Promise<void> {
   running = true;
   let failure: string | null = null;
   while (waiting) {
-    const { label, change } = waiting;
+    const { labels, change } = waiting;
+    const names = new Intl.ListFormat("en").format(labels);
     waiting = null;
     const sent = useSession.getState().settings;
     if (!sent) break;
@@ -66,7 +67,7 @@ async function save(confirmed: Settings): Promise<void> {
     try {
       confirmed = await api.setSettings(sent);
       if (useSession.getState().settings === sent) useSession.getState().setSettings(confirmed);
-      if (!failure) useSaveStatus.setState({ state: "saved", text: `${label} saved` });
+      if (!failure) useSaveStatus.setState({ state: "saved", text: `${names} saved` });
     } catch (error) {
       const now = useSession.getState().settings;
       // Typed again: TypeScript cannot see that a change may have arrived meanwhile.
@@ -79,7 +80,7 @@ async function save(confirmed: Settings): Promise<void> {
           generator: undo(now.generator, options ?? {}, confirmed.generator, newerOptions),
         });
       }
-      failure = `${label} was not saved and has been changed back. ${errorMessage(toAppError(error), { io: "The settings file could not be written." })}`;
+      failure = `${names} ${labels.length === 1 ? "was not saved and has" : "were not saved and have"} been changed back. ${errorMessage(toAppError(error), { io: "The settings file could not be written." })}`;
     }
     if (failure) useSaveStatus.setState({ state: "failed", text: failure });
   }

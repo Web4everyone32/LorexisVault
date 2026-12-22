@@ -127,6 +127,19 @@ test("create clears both fields at once, reports progress and unlocks", async ()
   expect(session()).toEqual(unlocked);
 });
 
+test("Enter while a dialog is open keeps what was typed", async () => {
+  const user = await openCreate();
+  await fillCreate(user);
+  const choosing = deferred<null>();
+  vi.mocked(api.vaultChooseNew).mockReturnValue(choosing.promise);
+  await user.click(button("Change"));
+  await user.type(field("Passphrase"), "{Enter}");
+  expect(field("Passphrase")).toHaveValue(PASSPHRASE);
+  expect(field("Repeat passphrase")).toHaveValue(PASSPHRASE);
+  expect(api.vaultCreate).not.toHaveBeenCalled();
+  await act(async () => choosing.resolve(null));
+});
+
 test("a name that is taken asks for another location", async () => {
   const user = await openCreate();
   await fillCreate(user);
@@ -200,6 +213,23 @@ test("a lock that arrives during an unlock wins over its answer", async () => {
   expect(session()).toEqual(locked);
   expect(useSession.getState().lockReason).toBe("sleep");
   expect(screen.getByRole("alert")).toHaveTextContent(/locked again while it was opening/);
+});
+
+test("a lock that arrives while the session is asked for again is not overwritten", async () => {
+  const user = userEvent.setup();
+  useSession.setState({ session: locked });
+  render(<Gate />);
+  const unlocking = deferred<SessionView>();
+  const asking = deferred<SessionView>();
+  vi.mocked(api.unlock).mockReturnValue(unlocking.promise);
+  vi.mocked(api.session).mockReturnValueOnce(asking.promise).mockResolvedValueOnce(locked);
+  await user.type(field("Passphrase"), `${PASSPHRASE}{Enter}`);
+  act(() => useSession.getState().locked("idle"));
+  await act(async () => unlocking.resolve(unlocked));
+  act(() => useSession.getState().locked("sleep"));
+  await act(async () => asking.resolve(unlocked));
+  expect(api.session).toHaveBeenCalledTimes(2);
+  expect(session()).toEqual(locked);
 });
 
 test("a lock during creation ends on the unlock screen of the new vault", async () => {

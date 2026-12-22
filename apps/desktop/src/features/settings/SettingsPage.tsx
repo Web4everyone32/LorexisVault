@@ -27,9 +27,9 @@ export function SettingsPage() {
   const id = useId();
   const settings = useSession((state) => state.settings);
   const info = useSession((state) => state.info);
-  // A message from an earlier visit is no longer news.
+  // An old success is no longer news. A failure stays until the next change.
   useEffect(() => {
-    if (useSaveStatus.getState().state !== "saving") useSaveStatus.setState({ state: "idle", text: "" });
+    if (useSaveStatus.getState().state === "saved") useSaveStatus.setState({ state: "idle", text: "" });
   }, []);
   if (!settings) return null;
   const { generator } = settings;

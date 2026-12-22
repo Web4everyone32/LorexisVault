@@ -21,6 +21,8 @@ export function UnlockVault({ task }: { task: Task }) {
   useEffect(() => passphrase.current?.focus(), []);
 
   const submit = () => {
+    // Also while a dialog is open, or the typed text would be dropped for nothing.
+    if (busy) return;
     const value = passphrase.current?.take() ?? "";
     if (value === "") return fail({ passphrase: "Enter your passphrase." }, passphrase.current);
     void task.run("work", async () => {
