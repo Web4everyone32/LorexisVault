@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { useFocusTarget } from "@/features/vault/hooks";
+import { listCovered, useFocusTarget } from "@/features/vault/hooks";
 import { useVault, useVaultStore } from "@/features/vault/store";
 import type { View } from "@/lib/contract";
 import { useSession } from "@/state/session";
@@ -54,6 +54,12 @@ function Search() {
       });
   };
 
+  const toList = () => {
+    const { guard, back, focusOn } = store.getState();
+    if (page === "vault" && listCovered()) guard(back);
+    else focusOn("list");
+  };
+
   return (
     <search className="relative min-w-0 max-w-md flex-1">
       <SearchIcon aria-hidden className="absolute top-2 left-2.5 size-4 text-muted-foreground" />
@@ -73,11 +79,11 @@ function Search() {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "ArrowDown" || event.key === "Enter") {
             event.preventDefault();
-            store.getState().focusOn("list");
+            toList();
           } else if (event.key === "Escape") {
             event.preventDefault();
             if (text) search("");
-            else store.getState().focusOn("list");
+            else toList();
           }
         }}
         className="h-8 bg-surface pr-8 pl-8.5 text-sm sm:pr-16"

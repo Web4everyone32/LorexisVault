@@ -27,7 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { EntrySummary, NamedCount } from "@/lib/contract";
 import { cn } from "@/lib/utils";
 import { errorText } from "./errors";
-import { useFocusTarget } from "./hooks";
+import { listCovered, useFocusTarget } from "./hooks";
 import { Monogram } from "./Monogram";
 import { useVault, useVaultStore, viewNames } from "./store";
 
@@ -147,7 +147,7 @@ function EntryListbox({ entries, label }: { entries: EntrySummary[]; label: stri
     guard(() => {
       select(entry.id, { open });
       // At narrow widths the detail has just replaced the list.
-      if (open) requestAnimationFrame(() => list.current?.checkVisibility?.() === false && focusOn("detail"));
+      if (open) requestAnimationFrame(() => listCovered() && focusOn("detail"));
     });
   };
   const onKeyDown = (event: React.KeyboardEvent) => {

@@ -192,7 +192,10 @@ function PasswordField({
             onChange({ mode: "set", value, changed: false });
             setShownFor(Date.now());
           }}
-          onReplace={() => onChange({ mode: "set", value: "", changed: true })}
+          onReplace={() => {
+            setShownFor(null);
+            onChange({ mode: "set", value: "", changed: true });
+          }}
         >
           <Button type="button" size="sm" variant="outline" onClick={generate}>
             <DicesIcon />
@@ -304,11 +307,14 @@ function TagsField({
   tags,
   suggestions,
   problem,
+  onTyping,
   onChange,
 }: {
   tags: string[];
   suggestions: string[];
   problem?: string;
+  /** Text that is not a tag yet is already an unsaved change. */
+  onTyping: () => void;
   onChange: (tags: string[]) => void;
 }) {
   const id = useId();
@@ -358,6 +364,7 @@ function TagsField({
         onChange={(event) =>
           event.target.value.includes(",") ? add(event.target.value) : setText(event.target.value)
         }
+        onInput={onTyping}
         onBlur={() => add(text)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
@@ -429,7 +436,10 @@ function CustomField({
             id={`${id}-hidden`}
             checked={row.hidden}
             disabled={kept}
-            onCheckedChange={(checked) => onChange({ ...row, hidden: checked === true })}
+            onCheckedChange={(checked) => {
+              setShownFor(null);
+              onChange({ ...row, hidden: checked === true });
+            }}
           />
           <label htmlFor={`${id}-hidden`}>Hidden</label>
         </span>
@@ -453,7 +463,10 @@ function CustomField({
               setValue(value, false);
               setShownFor(Date.now());
             }}
-            onReplace={() => setValue("")}
+            onReplace={() => {
+              setShownFor(null);
+              setValue("");
+            }}
           />
         ) : (
           <>
@@ -540,6 +553,11 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  /** The entry behind this editor is gone, so nothing may show it once the editor closes. */
+  const deleted = () => {
+    store.setState({ selected: null, detail: null });
+    setBlocked("deleted");
+  };
   /** Find out what a conflict means for this entry. Nothing has been saved. */
   const explainConflict = async () => {
     void store.getState().refresh();
@@ -551,6 +569,8 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
     }
     try {
       const current = await api.entry(entry.id);
+      // Leaving the editor must not bring back the outdated entry.
+      store.setState({ detail: current });
       if (current.revision === entry.revision)
         setProblems({
           form: "Another program changed the vault, but not this entry. Your changes are not saved yet. Save them again.",
@@ -558,7 +578,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
       else setBlocked("changed");
     } catch (error) {
       const failure = store.getState().fail(error);
-      if (failure.code === "notFound") setBlocked("deleted");
+      if (failure.code === "notFound") deleted();
       else setProblems({ form: errorText(failure) });
     }
   };
@@ -575,8 +595,10 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
     } catch (error) {
       const failure = store.getState().fail(toAppError(error));
       if (failure.code === "conflict") await explainConflict();
-      else if (failure.code === "notFound") setBlocked("deleted");
-      else if (failure.code === "invalidInput") setProblems(problemsFrom(failure));
+      else if (failure.code === "notFound") {
+        deleted();
+        void store.getState().refresh();
+      } else if (failure.code === "invalidInput") setProblems(problemsFrom(failure));
       else setProblems({ form: `${errorText(failure)} Your changes are not saved.` });
     } finally {
       setSaving(false);
@@ -709,6 +731,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
             tags={draft.tags}
             suggestions={list?.tags.map(({ name }) => name) ?? []}
             problem={problems.tags}
+            onTyping={() => store.getState().setDirty(true)}
             onChange={(tags) => patch({ tags })}
           />
           <div className="flex items-center gap-2.5">

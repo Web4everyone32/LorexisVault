@@ -565,6 +565,39 @@ describe("editor", () => {
     await waitFor(() => expect(vault.get("e01").title).toBe("Changed elsewhere!"));
   });
 
+  test("shows the current entry when a conflict is left without loading it", async () => {
+    const { vault, user } = await editBank();
+    vault.get("e01").revision = 7;
+    vault.get("e01").title = "Changed elsewhere";
+    await user.type(field("Title"), " mine");
+    await user.click(button("Save"));
+    await screen.findByText("This entry changed somewhere else after you opened it.");
+    await user.click(button("Cancel"));
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+    expect(await screen.findByRole("heading", { name: "Changed elsewhere" })).toBeInTheDocument();
+    await user.click(button("Edit"));
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(lastDraft(vault).revision).toBe("7"));
+    expect(await screen.findByRole("heading", { name: "Changed elsewhere" })).toBeInTheDocument();
+  });
+
+  test("asks about a tag that was typed but not added", async () => {
+    const { user } = await editBank();
+    await user.type(field("Tags"), "half");
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("alertdialog", { name: "Discard your changes?" })).toBeInTheDocument();
+  });
+
+  test("masks a replacement typed after a reveal was undone", async () => {
+    const { user } = await editBank();
+    await user.click(button("Reveal and edit password"));
+    await waitFor(() => expect(field("Password")).toHaveAttribute("type", "text"));
+    await user.click(button("Keep the saved password"));
+    await user.click(button("Replace password"));
+    expect(field("Password")).toHaveAttribute("type", "password");
+    expect(field("Password").value).toBe("");
+  });
+
   test("tells a change to the vault apart from a change to this entry", async () => {
     const { vault, user } = await editBank();
     vault.overrides.set("entry_save", () => Promise.reject({ code: "conflict" }));
@@ -583,7 +616,21 @@ describe("editor", () => {
     await user.click(button("Save"));
     expect(await screen.findByText("This entry was deleted somewhere else.")).toBeInTheDocument();
     expect(field("Title").value).toBe("Birchwood Bank mine");
+    await user.click(button("Cancel"));
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+    expect(await screen.findByText("No entry selected")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/Birchwood/)).not.toBeInTheDocument());
   });
+});
+
+test("removing a favorite from the favorites view keeps focus in the list", async () => {
+  const { user } = await openWorkspace();
+  await user.click(await screen.findByRole("button", { name: /Favorites\s*3/ }));
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(3));
+  await user.click(await option(/Birchwood/));
+  await user.click(await screen.findByRole("button", { name: "Remove from favorites" }));
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+  await waitFor(() => expect(screen.getByRole("listbox")).toHaveFocus());
 });
 
 test("favorite toggles through Rust and is announced", async () => {

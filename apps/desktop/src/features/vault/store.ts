@@ -361,11 +361,14 @@ export function createVaultStore() {
         else get().notify({ text: "This login has no password.", tone: "info" });
       },
       setFavorite: (id, favorite) =>
-        change(async () => {
-          const detail = await api.setFavorite(id, favorite);
-          if (running && get().selected === id) set({ detail });
-          return { text: favorite ? "Added to favorites." : "Removed from favorites." };
-        }),
+        change(
+          async () => {
+            const detail = await api.setFavorite(id, favorite);
+            if (running && get().selected === id) set({ detail });
+            return { text: favorite ? "Added to favorites." : "Removed from favorites." };
+          },
+          !favorite && get().query.view === "favorites",
+        ),
       trash: (id) =>
         change(async () => {
           await api.trash(id);

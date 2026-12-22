@@ -152,5 +152,7 @@ export function problemsFrom(error: AppError): Problems {
   const message = known[field];
   return message
     ? { [field]: message }
-    : { form: "LorexisVault did not accept this entry. It may be too large: an entry holds at most 64 KB." };
+    : {
+        form: "LorexisVault did not accept this entry. Check its fields. An entry can hold at most 64 KB in total.",
+      };
 }

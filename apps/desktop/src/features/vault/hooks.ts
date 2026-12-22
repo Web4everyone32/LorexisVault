@@ -8,6 +8,14 @@ import { type FocusTarget, useVault, useVaultStore } from "./store";
 export const inSentence = (label: string) =>
   /^(Username|Password|Notes?|Previous password \d+)$/.test(label) ? label.toLowerCase() : label;
 
+export const ENTRIES_ID = "entries";
+
+/** At narrow widths the detail or the editor covers the list. */
+export function listCovered() {
+  const pane = document.getElementById(ENTRIES_ID);
+  return pane !== null && getComputedStyle(pane).display === "none";
+}
+
 /** Move focus here when the store asks for it. */
 export function useFocusTarget(target: FocusTarget, ref: RefObject<HTMLElement | null>) {
   const store = useVaultStore();
