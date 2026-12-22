@@ -34,7 +34,9 @@
 //! cryptographic construction.
 //!
 //! A whole encoding, padding included, is at most [`MAX_ENTRY_BYTES`]. Every
-//! mutator keeps that true, so an `Entry` always encodes. Decoding rejects
+//! mutator keeps that true, so an `Entry` always encodes. Mutators also reserve
+//! the 8 bytes of the trashed time, so readers reject a version 2 entry that
+//! is not trashed and whose unpadded length exceeds `MAX_ENTRY_BYTES - 8`. Decoding rejects
 //! unknown versions, truncation, trailing data, invalid UTF-8, oversize fields
 //! or lists, out-of-range flags and kinds, duplicate or unsorted tags and custom
 //! fields, nonzero padding, and any padding length other than the canonical
@@ -522,8 +524,10 @@ impl Entry {
         let mut kept = self.password_history.len() + 1;
         while kept > MAX_PASSWORD_HISTORY || base > MAX_ENTRY_BYTES {
             if evict == self.password_history.len() {
-                // Only the new history item is left; drop it as well.
-                if self.budget_len() - self.password.len() + password.len() > MAX_ENTRY_BYTES {
+                // Only the new history item is left; drop it as well. `base`
+                // now counts the new password with an empty history plus
+                // that item.
+                if base - pushed > MAX_ENTRY_BYTES {
                     return Err(EntryError::TooLarge);
                 }
                 self.password_history.clear();
@@ -1059,4 +1063,70 @@ fn check_len(value: &str, max: usize, field: EntryField) -> Result<(), EntryErro
         return Err(EntryError::InvalidField(field));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A near-limit entry whose budget leaves `slack` bytes free.
+    fn near_limit(password: &str, history: &str, slack: usize) -> Entry {
+        let mut entry = Entry::new("t", 0).unwrap();
+        entry
+            .set_password(Zeroizing::new(password.to_owned()))
+            .unwrap();
+        entry.password_history.push(PasswordHistoryItem {
+            password: Zeroizing::new(history.to_owned()),
+            replaced_at: 1,
+        });
+        let mut i = 0;
+        while entry.budget_len() + slack < MAX_ENTRY_BYTES {
+            let room = MAX_ENTRY_BYTES - slack - entry.budget_len();
+            let field = CustomField {
+                name: format!("{i:02}"),
+                kind: CustomFieldKind::Text,
+                value: Zeroizing::new(String::new()),
+            };
+            let value = (room - field.encoded_len()).min(MAX_CUSTOM_FIELD_VALUE_BYTES);
+            entry
+                .set_custom_field(
+                    &field.name,
+                    Zeroizing::new("v".repeat(value)),
+                    CustomFieldKind::Text,
+                )
+                .unwrap();
+            i += 1;
+        }
+        assert_eq!(entry.budget_len() + slack, MAX_ENTRY_BYTES);
+        entry
+    }
+
+    #[test]
+    fn change_password_fits_after_evicting_the_whole_history() {
+        // Growing the password by 1096 bytes fits once the 1110-byte history
+        // item is evicted, but recording the 3000-byte old password does not,
+        // so the whole history including the new item is dropped.
+        let mut entry = near_limit(&"o".repeat(3000), &"h".repeat(1100), 0);
+        let next = "n".repeat(MAX_PASSWORD_BYTES);
+        entry
+            .change_password(Zeroizing::new(next.clone()), 2)
+            .unwrap();
+        assert_eq!(entry.password(), next);
+        assert!(entry.password_history().is_empty());
+        assert!(entry.budget_len() <= MAX_ENTRY_BYTES);
+        assert_eq!(Entry::decode(&entry.encode().unwrap()).unwrap(), entry);
+    }
+
+    #[test]
+    fn change_password_refuses_when_even_an_empty_history_overflows() {
+        let mut entry = near_limit("old", "h", 0);
+        let before = entry.clone();
+        // Removing the one-byte history item frees 11 bytes; the new password
+        // needs far more.
+        assert_eq!(
+            entry.change_password(Zeroizing::new("n".repeat(100)), 2),
+            Err(EntryError::TooLarge)
+        );
+        assert_eq!(entry, before);
+    }
 }
