@@ -144,6 +144,7 @@ Validated the integration of `agent-auth-engine` at `91c5d6b` on Windows with st
 | Check | Outcome | Evidence |
 | --- | --- | --- |
 | Stable formatting, strict workspace Clippy, locked offline build and documentation | PASSED | All workspace members. |
+| `cargo +stable test --workspace --locked --offline --no-fail-fast` | PASSED | 424 passed, 0 failed, 2 existing 1 GiB tests ignored on Windows. |
 | `cargo +1.89 test -p vault-agent-auth --locked --offline` | PASSED | 109 tests, including authorization decisions, approvals, calls, state restore, and retagging. |
 | Independent development review | PASSED after fixes | Clock reset can preserve future grants across restore without making them active early. The kill switch and clock reset interrupt live calls even when the persisted counter is saturated. Both fixes passed the seven targeted state tests. |
 | Dependency review | NOT APPLICABLE | No dependencies or lockfile changes in this integration. |
