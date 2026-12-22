@@ -524,11 +524,12 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
     if (!loaded) store.getState().setDirty(true);
   };
 
-  // Go to the first field that needs attention.
+  // Go to the first field that needs attention, once the form is not inert any more.
   useEffect(() => {
+    if (saving) return;
     if (blocked || Object.keys(problems).length > 0)
       form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus();
-  }, [problems, blocked]);
+  }, [problems, blocked, saving]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!modifierHeld(event) || event.shiftKey || event.key.toLowerCase() !== "s") return;
