@@ -4,7 +4,7 @@ An open-source, offline-first password and secrets manager built in Rust for ind
 
 **Repository** `lorexis-vault` · **CLI** `lvault` · **Proposed license** Apache 2.0
 
-All features are planned. Check a task only when its implementation and verification evidence are available. Each phase should link to its acceptance criteria, tests and unresolved risks.
+Check a task only when its implementation and verification evidence are available. See [master progress](docs/progress/MASTER_PROGRESS.md) for acceptance criteria, tests and unresolved risks.
 
 ## Release milestones
 
@@ -58,7 +58,7 @@ Distribution references · [GitHub Releases](https://docs.github.com/en/reposito
 | Mobile | Kotlin and Swift with shared Rust core |
 | Backend | Axum, Tokio |
 | Local encryption | AES-256-GCM, Argon2id, HKDF |
-| Key establishment | ML-KEM-1024 and X25519 through a reviewed hybrid protocol |
+| Key establishment | Hybrid ML-KEM through published protocols: age `mlkem768x25519` (X-Wing) for recipient files and RFC 10024 groups for TLS ([ADR 0004](docs/decisions/ADR-0004-post-quantum-protocols.md)) |
 | Signatures | ML-DSA-87 |
 | Memory handling | Zeroize, Secrecy |
 | Authentication | FIDO2, WebAuthn |
@@ -95,49 +95,49 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 0 — Research and specification
 
-- [ ] Study existing password managers
-- [ ] Review NIST post-quantum standards
-- [ ] Define product requirements
-- [ ] Write the threat model
-- [ ] Map trust boundaries
-- [ ] Design the cryptographic architecture
-- [ ] Define key lifecycles
-- [ ] Specify the vault file format
-- [ ] Set library selection criteria
-- [ ] Record architecture decisions
+- [x] Study existing password managers
+- [x] Review NIST post-quantum standards
+- [x] Define product requirements
+- [x] Write the threat model
+- [x] Map trust boundaries
+- [x] Design the cryptographic architecture
+- [x] Define key lifecycles
+- [x] Specify the vault file format
+- [x] Set library selection criteria
+- [x] Record architecture decisions
 
 ### Phase 1 — Repository and engineering foundation
 
-- [ ] Initialize Rust workspace
-- [ ] Separate crates by responsibility
-- [ ] Configure rustfmt and Clippy
+- [x] Initialize Rust workspace
+- [x] Separate crates by responsibility
+- [x] Configure rustfmt and Clippy
 - [ ] Configure GitHub Actions and dry-run the release workflow without publishing
-- [ ] Audit dependencies
-- [ ] Set up test fixtures
-- [ ] Write contribution guidelines
-- [ ] Publish a private vulnerability reporting process
-- [ ] Adopt semantic versioning
-- [ ] Generate documentation
+- [x] Audit dependencies
+- [x] Set up test fixtures
+- [x] Write contribution guidelines
+- [x] Publish a private vulnerability reporting process
+- [x] Adopt semantic versioning
+- [x] Generate documentation
 
 ### Phase 2 — Cryptographic engine
 
-- [ ] Use OS-backed secure randomness
-- [ ] Derive keys with Argon2id
-- [ ] Authenticate and encrypt records with AES-256-GCM
-- [ ] Derive purpose-specific keys with HKDF
-- [ ] Wrap encryption keys
-- [ ] Zeroize sensitive buffers
-- [ ] Enforce nonce uniqueness per key
-- [ ] Version cryptographic formats
-- [ ] Isolate cryptographic library interfaces
-- [ ] Verify standard test vectors
+- [x] Use OS-backed secure randomness
+- [x] Derive keys with Argon2id
+- [x] Authenticate and encrypt records with AES-256-GCM
+- [x] Derive purpose-specific keys with HKDF
+- [x] Wrap encryption keys
+- [x] Zeroize sensitive buffers
+- [x] Enforce nonce uniqueness per key
+- [x] Version cryptographic formats
+- [x] Isolate cryptographic library interfaces
+- [x] Verify standard test vectors
 
 ### Phase 3 — Post-quantum cryptography
 
-- [ ] Integrate ML-KEM-1024
-- [ ] Integrate ML-DSA-87
-- [ ] Integrate X25519
-- [ ] Select a reviewed hybrid key establishment protocol
+- [ ] Evaluate the age `mlkem768x25519` (X-Wing, ML-KEM-768 + X25519) recipient through the age crate
+- [ ] Integrate ML-DSA-87 with a selected signature container and versioned context
+- [ ] Evaluate RFC 10024 hybrid TLS groups through a maintained TLS library without classical-only fallback
+- [ ] Verify the selected hybrid protocols against vectors and independent peers
 - [ ] Authenticate device identities
 - [ ] Sign encrypted exports
 - [ ] Encrypt for specific recipients
@@ -148,12 +148,12 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 ### Phase 4 — Key management system
 
 - [ ] Manage master passphrases
-- [ ] Generate random vault keys
+- [x] Generate random vault keys
 - [ ] Generate per-entry keys
 - [ ] Manage device-specific keys
-- [ ] Rotate keys
+- [x] Rotate keys
 - [ ] Revoke keys
-- [ ] Change the master passphrase
+- [x] Change the master passphrase
 - [ ] Manage recovery keys
 - [ ] Integrate hardware-backed key storage
 - [ ] Document and test key disposal
@@ -162,15 +162,15 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 5 — Encrypted storage engine
 
-- [ ] Encrypt SQLite records
+- [x] Encrypt SQLite records
 - [ ] Encrypt sensitive metadata
-- [ ] Create a vault
-- [ ] Open and lock vaults
-- [ ] Manage transactions
-- [ ] Implement atomic writes
-- [ ] Detect corruption
+- [x] Create a vault
+- [x] Open and lock vaults
+- [x] Manage transactions
+- [x] Implement atomic writes
+- [x] Detect corruption
 - [ ] Migrate schemas
-- [ ] Recover from interrupted writes
+- [x] Recover from interrupted writes
 - [ ] Isolate multiple vaults
 
 ### Phase 6 — Password management
@@ -260,7 +260,7 @@ lvault lock
 ### Phase 11 — Backup and recovery
 
 - [ ] Export encrypted vaults
-- [ ] Protect recovery packages with post-quantum key establishment
+- [ ] Protect recovery packages with the age hybrid post-quantum recipient profile, separate from the scrypt v1 passphrase profile
 - [ ] Automate encrypted backups
 - [ ] Verify backup integrity
 - [ ] Create recovery kits
@@ -551,12 +551,12 @@ flowchart TD
 
 ### Phase 34 — Open-source ecosystem
 
-- [ ] Contributor documentation
+- [x] Contributor documentation
 - [ ] Architecture documentation
 - [ ] Developer tutorials
 - [ ] Good first issues
-- [ ] Issue templates
-- [ ] Pull request templates
+- [x] Issue templates
+- [x] Pull request templates
 - [ ] Community governance
 - [ ] Responsible disclosure program
 - [ ] Public benchmarks

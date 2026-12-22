@@ -1,0 +1,23 @@
+# Threat model
+
+Scope covers the planned offline CLI vault and its local backups. Future device pairing, sync, and sharing are included only where they constrain current design. The current scaffold handles no vault data.
+
+| Asset | Security objective |
+| --- | --- |
+| Passphrase, vault key, recovery keys | Restrict access to the authorized local process and intended recovery holder. |
+| Stored credentials and sensitive metadata | Keep contents confidential and authenticate each record and its context. |
+| Vault configuration and key metadata | Authenticate security-relevant parameters and keep untrusted resource requests bounded. |
+| Local data and backups | Preserve a recoverable copy through interrupted or failed writes. |
+
+| Threat | Control and verification |
+| --- | --- |
+| Theft of an encrypted vault or backup | Protect independent vault keys with a passphrase-derived key or authorized recovery path. Verify with standard vectors and export and restore tests. Offline guessing remains possible, so document the importance of passphrase strength. |
+| Modified, truncated, or substituted storage | Authenticate ciphertext and bind it to vault, object, version, and intended purpose. Test cross-record and cross-vault substitution, altered headers, and truncated inputs. |
+| Untrusted or hostile file inputs | Reject unsupported versions and invalid lengths before allocation or derivation. Test oversized headers, resource requests, and malformed units. |
+| Crashes or concurrent writers | Use atomic storage transactions and a nonce design that accounts for failed writes and concurrent updates. Test crash recovery and concurrent writers before storage ships. |
+| Accidental disclosure through diagnostics or OS facilities | Keep secrets out of arguments and logs, redact errors and debug output, shorten plaintext lifetimes, and test entry points using synthetic data. |
+| A compromised dependency or distribution channel | Review pinned direct and transitive packages. Verify release provenance and signatures before trusting updates. |
+
+Trust assumes an uncompromised OS, random source, application build, and authorized device while processing plaintext. Malware or a privileged user on that device can defeat local protections. Encryption provides no guarantee of freshness for a restored standalone snapshot without a separate trusted freshness reference. Availability after loss of all usable credentials or all copies depends on the user's recovery material and backups.
+
+See [security boundaries](SECURITY_BOUNDARIES.md), [key management](KEY_MANAGEMENT.md), and [recovery](RECOVERY_MODEL.md).

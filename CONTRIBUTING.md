@@ -19,15 +19,18 @@ Use the [feature request template](.github/ISSUE_TEMPLATE/feature_request.md).
 
 ## Local checks
 
-Install stable Rust with Cargo, rustfmt, and Clippy, then run the checks from the repository root.
+Install Rust through rustup. The repository selects stable Cargo, rustfmt, and Clippy. The workspace supports Rust 1.89.0 and newer, and building it needs a C compiler for the bundled SQLite. Run the checks from the repository root.
 
 ```sh
 rustup component add rustfmt clippy --toolchain stable
 cargo +stable fmt --all -- --check
 cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+cargo +stable build --workspace --locked
 cargo +stable test --workspace --locked
 cargo +stable doc --workspace --no-deps --locked
 ```
+
+See the [release guide](docs/RELEASING.md) for the packaging dry run and [project progress](docs/progress/MASTER_PROGRESS.md) for verification evidence.
 
 ## Pull request format
 

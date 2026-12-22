@@ -1,0 +1,23 @@
+# Claude Code instructions for LorexisVault
+
+[AGENTS.md](AGENTS.md) holds the shared engineering, security, dependency, validation, and Git rules. Follow it; this file adds only Claude Code session practice and must not contradict it.
+
+## Session start
+
+1. Read [ROADMAP.md](ROADMAP.md), [current state](docs/progress/CURRENT_STATE.md), [next tasks](docs/progress/NEXT_TASKS.md), and [test evidence](docs/progress/TEST_EVIDENCE.md).
+2. Inspect `git status`, branches, `git worktree list`, and unpushed commits. Preserve existing work in agent worktrees under `.claude/worktrees/`.
+3. Verify the last recorded milestone against the code before resuming the next dependency-ready task.
+
+## Build notes
+
+- The workspace MSRV is Rust 1.89 ([ADR 0006](docs/decisions/ADR-0006-sqlite-binding.md)).
+- Bundled SQLite needs a C compiler. scrypt work factor 18 makes recovery tests slow in debug builds; do not lower production parameters to speed them up.
+- Python interoperability checks need `cryptography==49.0.0`: `cose_fixture.py`, `cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json`, `age_fixture.py`, and `age_fixture.py --verify-rust target/tmp/rust-recovery.age`.
+
+## Subagents
+
+Give each subagent exclusive files and an isolated worktree. The lead owns root Cargo metadata, the lockfile, AGENTS.md, this file, the roadmap, and docs/progress, and integrates and re-validates every contribution. An implementing agent never reviews its own work.
+
+## Before handoff
+
+Update docs/progress with verified facts, commit hashes, CI results, and the next executable tasks.

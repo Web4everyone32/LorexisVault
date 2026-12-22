@@ -1,0 +1,105 @@
+# Test evidence
+
+## Baseline
+
+At `11d5d65` on Windows, stable Rust passed formatting, strict Clippy, a locked build, the Cargo test command with zero tests, and documentation generation. GitHub's initial scaffold run also passed on Linux, macOS, and Windows. That hosted run predates the changes below. [Baseline workflow run](https://github.com/Web4everyone32/LorexisVault/actions/runs/50882469226)
+
+## Initial engineering milestone
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| `cargo +stable fmt --all -- --check` | PASSED | Workspace formatting on Windows. |
+| `cargo +stable clippy --workspace --all-targets --locked --offline -- -D warnings` | PASSED | Strict Clippy on Windows. |
+| `cargo +stable build --workspace --locked --offline` | PASSED | Both workspace members built on Windows. |
+| `cargo +stable test --workspace --locked --offline` | PASSED | Nine tests on Windows with Rust 1.100.1. Five CLI integration tests and four core unit tests passed. Zero doctests. |
+| `cargo +1.88 build --workspace --locked --offline` and `cargo +1.88 test --workspace --locked --offline` | PASSED | Windows MSRV 1.88.0 built and passed the same nine tests. |
+| `cargo +stable doc --workspace --no-deps --locked --offline` | PASSED | Documentation generated on Windows. |
+| `scripts/release-dry-run.ps1 -ExpectedTag v0.0.0` | PASSED | Built an offline native Windows ZIP, checked extracted file hashes and help and version output, and independently verified the archive checksum. Rejected the mismatched tag `v9.9.9`. |
+| `git diff --check`, TOML and YAML parsing, Markdown links, and checklist totals | PASSED | Static consistency checks on the local changes. |
+| `cargo +stable tree --workspace --locked --offline --edges all` | PASSED | Two local packages and zero third-party Cargo dependencies. |
+| `cargo audit` and `cargo deny check` | BLOCKED | Cargo reported that both subcommands were unavailable. Config syntax was checked as TOML. Runtime policy and advisory checks remain unverified. |
+| New hosted CI, Unix-only CLI test, Linux and macOS archives | NOT RUN | An authorized push and dispatch are needed for hosted runs. The existing local Ubuntu distributions checked did not supply Rust or PowerShell. |
+| Cryptographic vectors, vault reopens, migration, restore, and signed publication | NOT APPLICABLE | The implementation has no cryptographic backend or vault file format, and no release was attempted. |
+
+CLI tests use synthetic inputs for default help, short and long flags, excess input, input redaction, and non-UTF-8 arguments on Unix. Core tests verify the initial generation, zero rejection, monotonic increment, and overflow rejection. The independently assigned reviewer repeated Windows formatting, Clippy, and test checks and found two packaging issues. The archive now includes a download-specific README, and tag validation checks every workspace member.
+
+## Format and cryptography milestone
+
+The starting local commits were `82b2d2a` and `5f671de`. Commands using `--offline` used the verified package cache under `target/phase2-review/registry` as their process-local Cargo home.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| Stable workspace formatting, strict Clippy, locked offline build, test, and docs | PASSED | Windows Rust 1.100.1. All 32 Rust tests passed. Five CLI integration tests, four core tests, eight format preflight tests, and 15 crypto tests. Zero doctests. |
+| Rust 1.88.0 workspace build and tests, locked and offline | PASSED | All 32 tests passed on Windows. The Unix-only CLI argument test is excluded on Windows. |
+| `python crates/vault-format/tests/sqlite_schema.py` | PASSED | Six independent SQLite tests passed on Windows and again in the installed Ubuntu WSL distribution. |
+| `python crates/vault-format/tests/cose_fixture.py` | PASSED | The independent Python cryptography vector reproduced both objects, validated slot unwrap, and rejected changed AAD. A separate reviewer independently decoded the fixture and verified content-key unwrap, decrypted manifest and record, record digest, and rejection of changed tags and wrapped keys. |
+| Windows native release rehearsal | PASSED | Ran the 32-test suite and built the ZIP at development tag `v0.0.0`. The extracted executable passed help/version checks, the checksum was independently verified, and tag `v9.9.9` was rejected. SHA-256 of the verified archive was `96db736de98d6384db3257e73f6c475454650224590df87e57506143e0d2cb17`. |
+| Cross-platform release configuration | PASSED for available checks | Workflow YAML, Bash, and PowerShell syntax passed. GNU tar on Ubuntu WSL and BSD tar on Windows passed tests on synthetic archive contents. The GNU tar check verified executable mode. Full native Linux and macOS archive runs are pending. |
+| Exact dependency evidence | PASSED | The integrated lock and 30 staged registry checksums matched the reviewed graphs. License alternatives and declared MSRVs were checked. OSV returned zero advisory IDs for the exact versions. [Dependency evidence](DEPENDENCY_REGISTER.md) |
+| Hosted CI, hosted release rehearsal, and Unix-only Rust test | NOT RUN | Hosted validation is prepared and awaits an authorized push and dispatch. [Pending authorization](AUTHORIZATION.md) |
+| `cargo audit`, `cargo deny check`, and Dependabot | BLOCKED | No approved complete extension coverage for these tools or the hosted service. The static dependency review above did not install or activate them. |
+| Production COSE and age interoperability, vault unlock, and recovery | NOT RUN | Await the production codecs and authenticated storage path. SQLite and age header fixtures exercise structural checks. |
+
+Independent review aligned the SQL KWP slot to exactly 40 bytes and the passphrase-change requirement to atomic re-encryption of the manifest alongside the slot. It also verified the final public seal/open API and the exact-length check that rejects valid but shorter wrapped KWP payloads.
+
+## COSE codec and lifecycle milestone
+
+The starting checkout was clean on `main` at `0c1c348`, six commits ahead of `origin/main`. The 32-test baseline, formatting, strict Clippy, and the Python fixture checks were reproduced before editing. Commands using `--offline` used the process-local Cargo home `target/phase3-review/registry`, a copy of the earlier cache plus the 16 `coset` packages. Platform: Windows 11, Rust 1.100.1 stable and Rust 1.88.0, Python 3.11 with cryptography 49.0.0 and SQLite 3.45.1.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| `cargo +stable fmt --all -- --check` | PASSED | Workspace formatting. |
+| `cargo +stable clippy --workspace --all-targets --locked --offline -- -D warnings` | PASSED | Strict Clippy. The same command with `+1.88` also passed. |
+| `cargo +stable build --workspace --locked --offline` | PASSED | All four members. |
+| `cargo +stable test --workspace --locked --offline` | PASSED | 73 tests: 5 CLI, 4 core unit, 4 core interoperability, 14 core lifecycle, 16 crypto, 3 format unit, 14 COSE codec, 8 framing, and 5 recovery header tests. Zero doctests. |
+| `cargo +1.88 test --workspace --locked --offline` | PASSED | The same 73 tests. The Unix-only CLI argument test is excluded on Windows. |
+| `cargo +stable doc --workspace --no-deps --locked --offline` and `git diff --check` | PASSED | Documentation generated without warnings. |
+| `python crates/vault-format/tests/cose_fixture.py` | PASSED | The independent COSE vector is unchanged. Rust reproduces its contexts and encodings, derives and unwraps its slot, opens both objects, and unlocks it end to end. |
+| `python crates/vault-format/tests/cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json` | PASSED | Python independently derived the slot key, unwrapped the vault key, opened the manifest and record of a Rust-written vault, matched the record digest, and rejected the record under the manifest context. |
+| `python crates/vault-format/tests/age_fixture.py` | PASSED | The synthetic age package matched its deterministic build, decrypted to the SQLite fixture, and its wrong passphrase, header, MAC, payload, and truncation changes were rejected. This is the generator checking itself. |
+| `python crates/vault-format/tests/sqlite_schema.py` | PASSED | Six SQLite tests on Windows. |
+| Rust age decryption of the synthetic package | BLOCKED | Awaits the age implementation decision. |
+| `scripts/release-dry-run.ps1 -ExpectedTag v0.0.0` | BLOCKED | The script requires PowerShell 7, which is not installed in this environment. Windows PowerShell 5.1 refused it. |
+| SQLite read and write, durable commit, interrupted writes | NOT APPLICABLE | No storage layer exists yet. Lifecycle tests show that failures return errors and that input snapshots stay usable. |
+| Hosted CI and Linux or macOS builds | NOT RUN | Await an authorized push. The workflow runs the Rust checks and `sqlite_schema.py`. The COSE and age Python checks need the `cryptography` package and are not wired into CI, so they ran only locally. |
+
+Before decoding, `decode_object` checks the fixed v1 byte layout, so only the ciphertext length varies. A full 16 MiB object with a recipients array of about 16 million items is rejected promptly. `decode_manifest` checks the declared entry count and the exact 61-byte entry length before decoding. Negative coverage in the codec tests includes unknown and non-minimal tags, untagged input, A128GCM and A128KW, extra protected and unprotected labels, short IVs, detached and short ciphertext, zero or two recipients, a wrong wrapped key length, recipient key IDs, a recipient header encoded as an empty map, non-minimal and indefinite lengths, duplicate labels, trailing data, truncation, oversize input, declared lengths of 2^32 - 1, unsorted or duplicate manifest entries, zero identifiers and generations, and unknown wrapper versions. Lifecycle tests cover wrong passphrases and altered salt, parameters, wrapped key, manifest, and vault identifier, all reported alike as `UnlockFailed`. They also cover structural errors before derivation, missing, extra, renamed, swapped, altered, and cross-vault records, single-record rollback, row order independence, stale snapshot conflicts, fresh content keys on identical updates, passphrase change with a partially committed slot, rotation to generation 2, mixed-generation rows, and the accepted whole-snapshot replay limitation.
+
+### Independent review
+
+A separate read-only reviewer examined the codec, recovery preflight, lifecycle, and their tests against the specifications. It reran 52 format and core tests, all passing, and reported no high or medium findings.
+
+| Finding | Disposition |
+| --- | --- |
+| Low: `put_record` accepted caller-chosen identifiers for new records | Fixed. `put_record` replaces existing records only, and `insert_record` is the sole creation path with CSPRNG identifiers. A test covers `RecordNotFound`. |
+| Low: key duplication left a by-value stack copy | Fixed. `SecretKey::duplicate` copies directly into a new wiped buffer. |
+| Low: unlock documentation overstated error indistinguishability | Fixed. Out-of-bounds or malformed public data returns a format error before derivation. In-bounds alterations and wrong passphrases return `UnlockFailed`. |
+| Informational: manifest entries could expand into many decoded values after authentication | Fixed. Each 61-byte entry template is checked before decoding, with a test. |
+| Informational: about three transient copies of an object up to 16 MiB before derivation | Accepted as bounded defense in depth. |
+| Informational: every operation hashes every row | Accepted for now. Revisit with the storage layer. |
+| Informational: a tampered manifest costs one AES-GCM pass more than a wrong passphrase | Accepted. Only observable by a holder of the correct passphrase. |
+
+After these fixes, formatting, strict Clippy on stable and Rust 1.88, documentation, `git diff --check`, all 73 tests on both toolchains, and both COSE Python checks passed again.
+
+## Storage and recovery milestone
+
+Integrated on `main` (pull request 1) on 2026-12-22, Windows 11, stable Rust 1.100.1, with the process-local Cargo home `target/phase4-review/registry` and `--offline`.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| `cargo +stable fmt --all -- --check` | PASSED | Workspace |
+| `cargo +stable clippy --workspace --all-targets --locked --offline -- -D warnings` | PASSED | Workspace |
+| `cargo +stable test --workspace --locked --offline` | PASSED | 111 passed, 1 ignored (the 1 GiB recovery input test, run in release), 0 failed; 1 m 34 s |
+| `cargo +stable test -p vault-recovery --release --test package -- --ignored` | PASSED | Run by the recovery implementer on Windows; 1 GiB input refused in 1.74 s |
+| `cargo +1.88 test --workspace --exclude vault-storage --exclude vault-recovery --locked --offline` | PASSED | 74 passed |
+| `cargo +1.89 test -p vault-storage -p vault-recovery --locked --offline` | PASSED | 37 passed |
+| `RUSTDOCFLAGS="-D warnings" cargo +stable doc --workspace --no-deps --locked --offline` | PASSED | Workspace |
+| `cose_fixture.py`, `cose_fixture.py --verify-rust`, `age_fixture.py`, `age_fixture.py --verify-rust target/tmp/rust-recovery.age`, `sqlite_schema.py` | PASSED | Python 3.11.9 with cryptography 49.0.0 |
+| `cargo audit` (0.23.0) | PASSED | 177 lock entries; only RUSTSEC-2026-0374, accepted in ADR 0005 |
+| `cargo deny --locked check` (0.22.3) | PASSED | advisories, bans, licenses, sources ok |
+| `scripts/release-dry-run.ps1 -ExpectedTag v0.0.0 -Offline` under Windows PowerShell 5.1 | PASSED | Run by the CI subagent at `a105042`: `lvault-0.0.0-x86_64-pc-windows-msvc.zip`, SHA-256 `8fcece5ddecf745193f50413ec443cb41984eea6071074ed3e852be019b8f2fa`; `v9.9.9` rejected |
+| `git diff --check` | PASSED | |
+| Hosted CI on Linux, Windows, and macOS | PENDING | [Pull request 1](https://github.com/Web4everyone32/LorexisVault/pull/1) |
+| Publishing on FAT32 or exFAT volumes, rollback detection | NOT RUN | Hard-link fallback and freshness checks are not implemented yet |
+
+Storage tests cover persistence of passphrase changes and rotation, compare-and-swap conflicts with two stores and four threads, a held write lock reported as busy, an aborted writer process recovered from its hot journal, schema deviations through both open paths, corrupt files, and absence of a plaintext marker and passphrase in the database and sidecars. Recovery tests cover the Python package, chunk-boundary round trips, wrong passphrases, altered salt, MAC, nonce, and payload, truncation at a chunk boundary, unsupported headers rejected before derivation in under a second, binding of the stream to the preflighted prefix and length, and passphrase validation without normalization.

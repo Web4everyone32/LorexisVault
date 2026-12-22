@@ -1,0 +1,85 @@
+name: Release dry run
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Verify CLI archive (${{ matrix.os }}, ${{ matrix.powershell }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # PowerShell 7 (pwsh) is preinstalled on all GitHub-hosted runners.
+          - os: ubuntu-latest
+            powershell: pwsh
+          - os: macos-latest
+            powershell: pwsh
+          - os: windows-latest
+            powershell: pwsh
+          # The script also supports Windows PowerShell 5.1.
+          - os: windows-latest
+            powershell: powershell
+    steps:
+      - name: Check out the selected commit
+        shell: bash
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up stable Rust
+        shell: bash
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Reject a mismatched tag
+        shell: bash
+        env:
+          POWERSHELL: ${{ matrix.powershell }}
+        run: |
+          if output=$("$POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+              -File scripts/release-dry-run.ps1 -ExpectedTag v999.999.999-mismatch 2>&1); then
+            echo "$output"
+            echo '::error::The dry run accepted a tag that does not match the package versions'
+            exit 1
+          fi
+          echo "$output"
+          if ! printf '%s\n' "$output" | grep -q "Tag 'v999.999.999-mismatch' does not match"; then
+            echo '::error::The dry run failed for a reason other than the tag mismatch'
+            exit 1
+          fi
+          echo 'Mismatched tag rejected as expected'
+
+      # Workspace tests compile bundled SQLite C sources; hosted runners provide
+      # MSVC on Windows and cc on Linux and macOS.
+      - name: Test, package, and verify (PowerShell 7)
+        if: matrix.powershell == 'pwsh'
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+              ./scripts/release-dry-run.ps1 -ExpectedTag $env:GITHUB_REF_NAME
+          } else {
+              ./scripts/release-dry-run.ps1
+          }
+
+      - name: Test, package, and verify (Windows PowerShell 5.1)
+        if: matrix.powershell == 'powershell'
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+              ./scripts/release-dry-run.ps1 -ExpectedTag $env:GITHUB_REF_NAME
+          } else {
+              ./scripts/release-dry-run.ps1
+          }

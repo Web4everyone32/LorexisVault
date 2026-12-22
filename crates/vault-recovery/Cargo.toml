@@ -1,0 +1,16 @@
+[package]
+name = "vault-recovery"
+description = "age v1 recovery packages and staged restore for LorexisVault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+age = { version = "=0.13.0", default-features = false }
+vault-format = { path = "../vault-format" }
+
+[lints]
+workspace = true
