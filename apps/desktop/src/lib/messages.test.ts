@@ -12,6 +12,7 @@ const codes = Object.keys({
   notFound: 0,
   conflict: 0,
   busy: 0,
+  dialogOpen: 0,
   alreadyExists: 0,
   unsupportedFile: 0,
   damaged: 0,

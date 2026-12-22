@@ -1,6 +1,7 @@
-import { Check } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { BusyButton } from "@/components/form/BusyButton";
+import { JobResult } from "@/components/form/JobResult";
+import type { JobOutcome } from "@/components/form/vault-job";
 
 interface Props {
   title: string;
@@ -11,8 +12,10 @@ interface Props {
   busy: boolean;
   onOpen: () => void;
   onClose: () => void;
-  /** What the last run achieved. Announced politely. */
-  result?: ReactNode;
+  /** The action is running, perhaps since before this page was opened. */
+  running: boolean;
+  /** How the last run ended. Announced politely. */
+  outcome: JobOutcome | null;
   /** The form. Mounted only while open, so closing it drops what was typed. */
   children: ReactNode;
 }
@@ -26,7 +29,8 @@ export function ActionRow({
   busy,
   onOpen,
   onClose,
-  result,
+  running,
+  outcome,
   children,
 }: Props) {
   const id = useId();
@@ -56,10 +60,12 @@ export function ActionRow({
         )}
       </div>
       <div role="status">
-        {result && !open && (
-          <div className="mt-3 flex gap-2.5 text-emerald leading-snug">
-            <Check aria-hidden className="mt-0.5 size-4 shrink-0" />
-            <div className="min-w-0 max-w-[62ch]">{result}</div>
+        {!open && running && (
+          <p className="mt-3 text-muted-foreground">Still running. You can leave this page.</p>
+        )}
+        {!open && !running && outcome && (
+          <div className="mt-3">
+            <JobResult outcome={outcome} />
           </div>
         )}
       </div>

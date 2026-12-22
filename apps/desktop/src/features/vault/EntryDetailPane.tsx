@@ -143,7 +143,9 @@ function SecretRow({
 }
 
 function History({ entry }: { entry: EntryDetail }) {
+  const store = useVaultStore();
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
   if (entry.history.length === 0) return null;
   return (
     <section className="mt-6">
@@ -165,7 +167,7 @@ function History({ entry }: { entry: EntryDetail }) {
             <SecretRow
               key={index}
               id={entry.id}
-              field={{ kind: "history", index }}
+              field={{ kind: "history", index, revision: entry.revision }}
               label={`Previous password ${index + 1}`}
               caption={
                 <>
@@ -176,6 +178,24 @@ function History({ entry }: { entry: EntryDetail }) {
           ))}
         </dl>
       )}
+      {open && (
+        <Button size="sm" variant="outline" className="mt-2 text-destructive" onClick={() => setAsking(true)}>
+          Delete previous passwords
+        </Button>
+      )}
+      <ConfirmDialog
+        open={asking}
+        title="Delete the previous passwords?"
+        action="Delete previous passwords"
+        destructive
+        onAnswer={(agreed) => {
+          setAsking(false);
+          if (agreed) void store.getState().clearHistory(entry.id);
+        }}
+      >
+        The previous passwords of “{entry.title}” will be removed from this vault. The current password stays.
+        This cannot be undone. Backups you made earlier still contain them.
+      </ConfirmDialog>
     </section>
   );
 }
@@ -354,7 +374,7 @@ export function EntryDetailPane() {
           </div>
         )}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]">
         {entry && <Detail key={`${entry.id}/${entry.revision}`} entry={entry} />}
         {!entry && !error && (
           <div

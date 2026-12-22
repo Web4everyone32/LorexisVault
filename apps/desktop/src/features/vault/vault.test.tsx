@@ -192,7 +192,7 @@ describe("secrets in the detail", () => {
     await user.click(button("Reveal previous password 1"));
     await screen.findByRole("button", { name: "Hide previous password 1" });
     expect(document.body).toHaveTextContent(OLD);
-    expect(vault.called("entry_reveal").at(-1)?.field).toEqual({ kind: "history", index: 0 });
+    expect(vault.called("entry_reveal").at(-1)?.field).toEqual({ kind: "history", index: 0, revision: "1" });
   });
 
   test("hide after 20 seconds", async () => {
@@ -276,7 +276,7 @@ describe("copy", () => {
     expect(vault.called("entry_copy")).toEqual([{ id: "e01", field: { kind: "password" } }]);
     expect(vault.called("entry_reveal")).toEqual([]);
     expectNowhere(PASSWORD);
-    act(() => vault.emit("clipboard-cleared"));
+    act(() => vault.emit("clipboard-clear", "removed"));
     expect(notifications()).toHaveTextContent("Clipboard cleared.");
   });
 
@@ -448,7 +448,11 @@ describe("editor", () => {
   test("says that saving a replaced password empty removes it", async () => {
     const { user } = await editBank();
     await user.click(button("Replace password"));
-    expect(screen.getByText("Saving this empty removes the saved password.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Saving this empty leaves the login without a password. The saved one moves to Previous passwords.",
+      ),
+    ).toBeInTheDocument();
   });
 
   test("adds a login and selects it even when the filter would hide it", async () => {
@@ -552,9 +556,7 @@ describe("editor", () => {
     vault.get("e01").title = "Changed elsewhere";
     await user.type(field("Title"), " mine");
     await user.click(button("Save"));
-    expect(
-      await screen.findByText("This entry changed somewhere else after you opened it."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("This entry changed after you opened it.")).toBeInTheDocument();
     expect(field("Title").value).toBe("Birchwood Bank mine");
     expect(button("Save")).toBeDisabled();
     expect(vault.get("e01").title).toBe("Changed elsewhere");
@@ -571,7 +573,7 @@ describe("editor", () => {
     vault.get("e01").title = "Changed elsewhere";
     await user.type(field("Title"), " mine");
     await user.click(button("Save"));
-    await screen.findByText("This entry changed somewhere else after you opened it.");
+    await screen.findByText("This entry changed after you opened it.");
     await user.click(button("Cancel"));
     await user.click(await screen.findByRole("button", { name: "Discard changes" }));
     expect(await screen.findByRole("heading", { name: "Changed elsewhere" })).toBeInTheDocument();
@@ -614,7 +616,7 @@ describe("editor", () => {
     vault.entries = vault.entries.filter(({ id }) => id !== "e01");
     await user.type(field("Title"), " mine");
     await user.click(button("Save"));
-    expect(await screen.findByText("This entry was deleted somewhere else.")).toBeInTheDocument();
+    expect(await screen.findByText("This entry is no longer in the vault.")).toBeInTheDocument();
     expect(field("Title").value).toBe("Birchwood Bank mine");
     await user.click(button("Cancel"));
     await user.click(await screen.findByRole("button", { name: "Discard changes" }));

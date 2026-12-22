@@ -1,5 +1,6 @@
 import axe from "axe-core";
 import { expect, vi } from "vitest";
+import { useVaultJob } from "@/components/form/vault-job";
 import type * as Contract from "@/lib/contract";
 import type { SessionView, Settings } from "@/lib/contract";
 import { useSession } from "@/state/session";
@@ -36,11 +37,13 @@ export function start(api: typeof Contract.api, session: SessionView) {
       .mockReset()
       .mockRejectedValue(new Error("unexpected command"));
   }
+  useVaultJob.setState(useVaultJob.getInitialState(), true);
   useSession.setState({
     info: { version: "9.9.9", experimental: true },
     session,
     settings: defaults,
     lockReason: null,
+    unsaved: false,
     page: "vault",
   });
   const spies = [

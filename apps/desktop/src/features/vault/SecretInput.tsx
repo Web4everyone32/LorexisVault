@@ -79,7 +79,7 @@ export function SecretInput({
   );
 }
 
-/** Notes stay visible while they are being written; a text area cannot be masked. */
+/** A text area cannot be masked; whoever uses this decides when to take it away. */
 export function SecretTextarea({ invalid, describedBy, value, onChange, ...props }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useValueProperty(ref, value);

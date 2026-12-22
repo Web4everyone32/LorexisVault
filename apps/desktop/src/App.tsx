@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { modifierHeld } from "@/components/common/platform";
+import { JobStatus } from "@/components/form/JobStatus";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Gate } from "@/features/gate/Gate";
 import { Workspace } from "@/features/shell/Workspace";
@@ -6,11 +8,30 @@ import { useTheme } from "@/hooks/use-theme";
 import { events } from "@/lib/contract";
 import { useSession } from "@/state/session";
 
+/**
+ * Stop the webview from reloading, which would drop unsaved work, and from
+ * printing, which would put the vault on paper or in a file. Zoom stays.
+ */
+function blockBrowserKeys(event: KeyboardEvent) {
+  const is = (letter: string) =>
+    // The key's position decides only where the layout has no Latin letters.
+    /^[a-z]$/i.test(event.key)
+      ? event.key.toLowerCase() === letter
+      : event.code === `Key${letter.toUpperCase()}`;
+  const reload = event.key === "F5" || event.key === "BrowserRefresh";
+  if (reload || (modifierHeld(event) && (is("r") || is("p")))) event.preventDefault();
+}
+
 export function App() {
   const phase = useSession((state) => state.session?.phase);
   const vault = useSession((state) => state.session?.vault);
   const [failed, setFailed] = useState(false);
   useTheme(useSession((state) => state.settings?.theme ?? "system"));
+
+  useEffect(() => {
+    window.addEventListener("keydown", blockBrowserKeys, { capture: true });
+    return () => window.removeEventListener("keydown", blockBrowserKeys, { capture: true });
+  }, []);
 
   useEffect(() => {
     const { load, locked } = useSession.getState();
@@ -33,7 +54,16 @@ export function App() {
   // A new key unmounts everything that held vault data.
   return (
     <TooltipProvider delayDuration={400}>
-      {phase === "unlocked" ? <Workspace key={`${vault?.location}/${vault?.name}`} /> : <Gate key={phase} />}
+      {phase === "unlocked" ? (
+        <div className="flex h-full flex-col">
+          <JobStatus />
+          <div className="min-h-0 flex-1">
+            <Workspace key={`${vault?.location}/${vault?.name}`} />
+          </div>
+        </div>
+      ) : (
+        <Gate key={phase} />
+      )}
     </TooltipProvider>
   );
 }

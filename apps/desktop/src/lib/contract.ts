@@ -103,7 +103,7 @@ export interface EntryDetail {
 export type FieldRef =
   | { kind: "username" | "url" | "password" | "notes" }
   | { kind: "custom"; name: string }
-  | { kind: "history"; index: number };
+  | { kind: "history"; index: number; revision: string };
 export type SecretEdit = { action: "keep" } | { action: "set"; value: string };
 export interface EntryDraft {
   id: string | null;

@@ -31,7 +31,8 @@ async function refresh(): Promise<SessionView> {
     const before = useSession.getState().session;
     const session = await api.session();
     if (useSession.getState().session !== before) continue;
-    useSession.setState({ session });
+    if (session.phase === "locked") useSession.setState({ session });
+    else useSession.getState().setSession(session);
     return session;
   }
 }

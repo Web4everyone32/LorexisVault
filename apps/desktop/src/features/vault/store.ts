@@ -3,7 +3,9 @@ import { createStore, useStore } from "zustand";
 import {
   type AppError,
   api,
+  type ClipboardResult,
   type EntryDetail,
+  type EntryDraft,
   type EntryKind,
   type EntryList,
   type FieldRef,
@@ -27,6 +29,12 @@ export interface Notice {
   clearsAt?: number;
   undo?: () => void;
 }
+
+const clearedText: Record<Exclude<ClipboardResult, "failed">, string> = {
+  removed: "Clipboard cleared.",
+  replaced: "Something else was copied since, so there was nothing to clear.",
+  nothing: "No copied value was waiting to be cleared.",
+};
 
 export interface EditorTarget {
   key: number;
@@ -60,6 +68,8 @@ export interface VaultState {
   /** What to do once the user agrees to discard those changes. */
   leaving: (() => void) | null;
   notice: Notice | null;
+  /** The copied value is overdue but could not be removed. Shown until that changes. */
+  clipboardFailed: boolean;
   focus: { target: FocusTarget; tick: number } | null;
 
   start: () => () => void;
@@ -77,17 +87,27 @@ export interface VaultState {
   search: (text: string) => void;
   select: (id: string | null, options?: { open?: boolean }) => void;
   back: () => void;
-  /** Fetch the selected entry again: changing the vault key gives every entry a new revision. */
+  /** Fetch the selected entry again, since other pages can change the vault. */
   reloadDetail: () => void;
 
   create: (kind: EntryKind) => void;
-  edit: () => void;
+  /** Open the editor, after the answer to any change that is still on its way. */
+  edit: () => Promise<void>;
   closeEditor: () => void;
   setDirty: (dirty: boolean) => void;
   saved: (entry: EntryDetail, editorKey: number) => Promise<void>;
   /** Replace the open editor with the stored state of its entry. */
   reloadEditor: () => Promise<void>;
 
+  /** Save, and hold back editing until the answer brings the new revision. */
+  save: (draft: EntryDraft, editorKey: number) => Promise<EntryDetail>;
+  clearHistory: (id: string) => Promise<void>;
+  /** A copy succeeded and will be cleared after so many seconds. */
+  copied: (text: string, clearsInSeconds: number) => void;
+  clipboardCleared: (result: ClipboardResult) => void;
+  clearClipboard: () => Promise<void>;
+  /** A reveal or a copy failed. An entry that changed meanwhile is loaded again. */
+  failedRead: (error: unknown, what: "shown" | "copied") => void;
   copy: (id: string, field: FieldRef, label: string) => Promise<boolean>;
   copyPassword: () => void;
   setFavorite: (id: string, favorite: boolean) => Promise<void>;
@@ -107,8 +127,10 @@ export function createVaultStore() {
   let overviewRequest = 0;
   let detailRequest = 0;
   let searchTimer: number | undefined;
+  /** Settles, without failing, once every change on its way has been answered. */
+  let changing: Promise<unknown> | null = null;
 
-  return createStore<VaultState>()((set, get) => {
+  const store = createStore<VaultState>()((set, get) => {
     async function loadList() {
       clearTimeout(searchTimer);
       const request = ++listRequest;
@@ -161,8 +183,30 @@ export function createVaultStore() {
       set({ selected: null, detail: null, detailError: null, detailOpen: false });
     }
 
-    /** Make a change, then show what the vault holds, also after a failure. */
-    async function change(run: () => Promise<Omit<Notice, "id" | "tone"> | undefined>, focusList = false) {
+    /** Load the selected entry again. Its controls are replaced, so focus goes to its title. */
+    async function reloadSelected() {
+      const { selected } = get();
+      if (selected === null) return;
+      await loadDetail(selected);
+      if (running && get().selected === selected) get().focusOn("detail");
+    }
+
+    /** The answer to a change is newer than any detail still on its way. */
+    function showChanged(detail: EntryDetail) {
+      if (!running || get().selected !== detail.id) return;
+      detailRequest++;
+      set({ detail, detailError: null });
+    }
+
+    function track<T>(work: Promise<T>): Promise<T> {
+      const all: Promise<unknown> = Promise.allSettled([changing, work]).then(() => {
+        if (changing === all) changing = null;
+      });
+      changing = all;
+      return work;
+    }
+
+    async function perform(run: () => Promise<Omit<Notice, "id" | "tone"> | undefined>, focusList: boolean) {
       try {
         const done = await run();
         if (!running) return;
@@ -172,9 +216,14 @@ export function createVaultStore() {
         if (!running) return;
         const { code } = get().fail(error);
         get().notify({ text: errorText(toAppError(error)), tone: "error" });
-        const { selected } = get();
-        if ((code === "conflict" || code === "notFound") && selected) void loadDetail(selected);
+        if (code === "conflict" || code === "notFound") await reloadSelected();
       }
+    }
+
+    /** Make a change, then show what the vault holds, also after a failure. */
+    async function change(run: () => Promise<Omit<Notice, "id" | "tone"> | undefined>, focusList = false) {
+      await track(perform(run, focusList));
+      if (!running) return;
       await get().refresh();
       if (focusList && running) get().focusOn("list");
     }
@@ -199,6 +248,7 @@ export function createVaultStore() {
       dirty: false,
       leaving: null,
       notice: null,
+      clipboardFailed: false,
       focus: null,
 
       start: () => {
@@ -286,8 +336,12 @@ export function createVaultStore() {
           useSession.getState().setPage("vault");
           openEditor(kind, null);
         }),
-      edit: () => {
+      edit: async () => {
+        const { selected } = get();
+        // Its answer has the revision to edit. The one shown now would only cause a conflict.
+        while (changing) await changing;
         const { detail, editor } = get();
+        if (!running || get().selected !== selected || useSession.getState().page !== "vault") return;
         if (detail && !editor && detail.trashedAt === null) openEditor(detail.kind, detail);
       },
       closeEditor: () =>
@@ -301,7 +355,13 @@ export function createVaultStore() {
       },
       saved: async (entry, editorKey) => {
         if (!running) return;
-        get().notify({ text: "Saved.", tone: "info" });
+        if (entry.historyDropped)
+          // The tone of an error, because it stays until it is dismissed.
+          get().notify({
+            text: "Saved. The old password did not fit into this entry, so it was not kept, and all previous passwords are gone.",
+            tone: "error",
+          });
+        else get().notify({ text: "Saved.", tone: "info" });
         if (get().editor?.key !== editorKey) return get().refresh();
         detailRequest++;
         set({
@@ -332,6 +392,21 @@ export function createVaultStore() {
         try {
           const entry = await api.entry(target.id);
           if (!running || get().editor?.key !== before) return;
+          if (entry.trashedAt !== null) {
+            detailRequest++;
+            set({
+              editor: null,
+              dirty: false,
+              query: { ...EVERYTHING, view: "trash" },
+              selected: entry.id,
+              detail: entry,
+              detailError: null,
+              detailOpen: true,
+            });
+            get().notify({ text: "This entry is in the trash now. Restore it to edit it.", tone: "info" });
+            get().focusOn("detail");
+            return await get().refresh();
+          }
           set({ detail: entry });
           openEditor(entry.kind, entry);
         } catch (error) {
@@ -346,18 +421,67 @@ export function createVaultStore() {
         }
       },
 
+      save: (draft, editorKey) =>
+        track(
+          api.save(draft).then((entry) => {
+            // The editor may have been closed meanwhile; what is shown must still be current.
+            if (get().editor?.key !== editorKey) showChanged(entry);
+            return entry;
+          }),
+        ),
+      clearHistory: (id) =>
+        change(async () => {
+          showChanged(await api.clearHistory(id));
+          if (running && get().selected === id) get().focusOn("detail");
+          return { text: "Previous passwords deleted." };
+        }),
+      copied: (text, clearsInSeconds) => {
+        // The new value took the place of any that could not be cleared.
+        set({ clipboardFailed: false });
+        get().notify({ text, tone: "info", clearsAt: Date.now() + clearsInSeconds * 1000 });
+      },
+      clipboardCleared: (result) => {
+        const { notice } = get();
+        set({ clipboardFailed: result === "failed" });
+        // Another message, perhaps with an undo, is worth more than this one.
+        if (notice !== null && notice.clearsAt === undefined) return;
+        get().notify(result === "failed" ? null : { text: clearedText[result], tone: "info" });
+      },
+      clearClipboard: async () => {
+        try {
+          const result = await api.clearClipboard();
+          if (!running) return;
+          // Asked for, so it is answered whatever is on screen.
+          set({ clipboardFailed: false });
+          get().notify({ text: clearedText[result], tone: "info" });
+        } catch (error) {
+          if (!running) return;
+          const failure = get().fail(error);
+          if (failure.code === "clipboard") get().clipboardCleared("failed");
+          else get().notify({ text: errorText(failure), tone: "error" });
+        }
+      },
+      failedRead: (cause, what) => {
+        const error = get().fail(cause);
+        if (error.code !== "conflict") {
+          get().notify({ text: errorText(error), tone: "error" });
+          return;
+        }
+        get().notify({
+          text: `This entry changed, so nothing was ${what}. Its current version is loaded.`,
+          tone: "error",
+        });
+        void track(reloadSelected());
+        void get().refresh();
+      },
       copy: async (id, field, label) => {
         try {
           const { clearsInSeconds } = await api.copy(id, field);
           if (!running) return false;
-          get().notify({
-            text: `${label} copied.`,
-            tone: "info",
-            clearsAt: Date.now() + clearsInSeconds * 1000,
-          });
+          get().copied(`${label} copied.`, clearsInSeconds);
           return true;
         } catch (error) {
-          if (running) get().notify({ text: errorText(get().fail(error)), tone: "error" });
+          if (running) get().failedRead(error, "copied");
           return false;
         }
       },
@@ -370,8 +494,7 @@ export function createVaultStore() {
       setFavorite: (id, favorite) =>
         change(
           async () => {
-            const detail = await api.setFavorite(id, favorite);
-            if (running && get().selected === id) set({ detail });
+            showChanged(await api.setFavorite(id, favorite));
             return { text: favorite ? "Added to favorites." : "Removed from favorites." };
           },
           !favorite && get().query.view === "favorites",
@@ -419,6 +542,11 @@ export function createVaultStore() {
       },
     };
   });
+  // The unlock screen says so when a lock dropped unsaved changes.
+  store.subscribe(({ dirty }, before) => {
+    if (dirty !== before.dirty) useSession.getState().setUnsaved(dirty);
+  });
+  return store;
 }
 
 export const VaultContext = createContext<VaultStore | null>(null);

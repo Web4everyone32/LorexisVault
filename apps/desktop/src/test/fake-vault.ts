@@ -82,6 +82,7 @@ function detail(entry: StoredEntry): EntryDetail {
     history: entry.history.map(({ replacedAt }, index) => ({ index, replacedAt })),
     created: entry.created,
     trashedAt: entry.trashedAt,
+    historyDropped: false,
   };
 }
 
@@ -182,11 +183,21 @@ export class FakeVault {
         entry.revision++;
         return detail(entry);
       }
+      case "entry_clear_history": {
+        const entry = this.get(id);
+        entry.history = [];
+        entry.revision++;
+        return detail(entry);
+      }
+      case "clipboard_clear":
+        return "removed";
       case "entry_trash":
         this.get(id).trashedAt = NOW;
+        this.get(id).revision++;
         return undefined;
       case "entry_untrash":
         this.get(id).trashedAt = null;
+        this.get(id).revision++;
         return detail(this.get(id));
       case "entry_purge":
         this.entries = this.entries.filter((entry) => entry !== this.get(id));
@@ -258,6 +269,7 @@ export class FakeVault {
       case "custom":
         return entry.customFields.find(({ name }) => name === field.name)?.value ?? fail("notFound");
       case "history":
+        if (field.revision !== String(entry.revision)) fail("conflict");
         return entry.history[field.index]?.password ?? fail("notFound");
       default:
         return entry[field.kind];

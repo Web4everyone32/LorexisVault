@@ -3,6 +3,7 @@ import type * as React from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { IconButton } from "@/components/common/IconButton";
+import { moveFocus } from "@/components/common/move-focus";
 import { modifierHeld, shortcut } from "@/components/common/platform";
 import { useConceal } from "@/components/common/use-conceal";
 import { Button } from "@/components/ui/button";
@@ -139,7 +140,13 @@ function KeepStored({ label, empty, onKeep }: { label: string; empty: boolean; o
   const name = inSentence(label);
   return (
     <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-muted-foreground">
-      {empty && <span>Saving this empty removes the saved {name}.</span>}
+      {empty && (
+        <span>
+          {label === "Password"
+            ? "Saving this empty leaves the login without a password. The saved one moves to Previous passwords."
+            : `Saving this empty removes the saved ${name}.`}
+        </span>
+      )}
       <Button type="button" variant="link" className="h-6 px-0" onClick={onKeep}>
         Keep the saved {name}
       </Button>
@@ -164,14 +171,22 @@ function PasswordField({
   const [options, setOptions] = useState(() => defaultsFrom(useSession.getState().settings));
   const [generating, setGenerating] = useState(false);
   const [shownFor, setShownFor] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const generateButton = useRef<HTMLButtonElement>(null);
+  const toInput = (change: () => void) => moveFocus(box.current, change, () => document.getElementById(id));
 
   const generate = async () => {
     setGenerating(true);
     if (optionProblem(options)) return;
     try {
       const value = await api.generate(options);
-      onChange({ mode: "set", value, changed: true });
-      setShownFor(Date.now());
+      if (!box.current) return;
+      const show = () => {
+        onChange({ mode: "set", value, changed: true });
+        setShownFor(Date.now());
+      };
+      if (field.mode === "keep") toInput(show);
+      else show();
     } catch (error) {
       const { fail, notify } = store.getState();
       notify({ text: errorText(fail(error)), tone: "error" });
@@ -179,7 +194,7 @@ function PasswordField({
   };
 
   return (
-    <div>
+    <div ref={box}>
       <label htmlFor={id} className="mb-1.5 block font-medium">
         Password
       </label>
@@ -188,14 +203,18 @@ function PasswordField({
           id={entryId}
           field={{ kind: "password" }}
           label="Password"
-          onLoad={(value) => {
-            onChange({ mode: "set", value, changed: false });
-            setShownFor(Date.now());
-          }}
-          onReplace={() => {
-            setShownFor(null);
-            onChange({ mode: "set", value: "", changed: true });
-          }}
+          onLoad={(value) =>
+            toInput(() => {
+              onChange({ mode: "set", value, changed: false });
+              setShownFor(Date.now());
+            })
+          }
+          onReplace={() =>
+            toInput(() => {
+              setShownFor(null);
+              onChange({ mode: "set", value: "", changed: true });
+            })
+          }
         >
           <Button type="button" size="sm" variant="outline" onClick={generate}>
             <DicesIcon />
@@ -215,7 +234,13 @@ function PasswordField({
               onChange={(value) => onChange({ mode: "set", value, changed: true })}
             />
           </div>
-          <Button type="button" variant="outline" aria-expanded={generating} onClick={generate}>
+          <Button
+            ref={generateButton}
+            type="button"
+            variant="outline"
+            aria-expanded={generating}
+            onClick={generate}
+          >
             <DicesIcon />
             Generate
           </Button>
@@ -226,10 +251,16 @@ function PasswordField({
         <KeepStored
           label="Password"
           empty={field.changed && field.value === ""}
-          onKeep={() => {
-            setGenerating(false);
-            onChange({ mode: "keep" });
-          }}
+          onKeep={() =>
+            moveFocus(
+              box.current,
+              () => {
+                setGenerating(false);
+                onChange({ mode: "keep" });
+              },
+              () => box.current?.querySelector("button"),
+            )
+          }
         />
       )}
       {generating && field.mode === "set" && (
@@ -245,7 +276,18 @@ function PasswordField({
             >
               Generate again
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setGenerating(false)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                moveFocus(
+                  box.current,
+                  () => setGenerating(false),
+                  () => generateButton.current,
+                )
+              }
+            >
               Close generator
             </Button>
           </div>
@@ -269,18 +311,63 @@ function NotesField({
   onChange: (field: SecretField) => void;
 }) {
   const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  /** Set while a stored text is on screen. A text the user writes anew stays. */
+  const [revealed, setRevealed] = useState<number | null>(null);
+  const [covered, setCovered] = useState(false);
+  const toInput = (change: () => void) => moveFocus(box.current, change, () => document.getElementById(id));
+  const toButton = (change: () => void) =>
+    moveFocus(box.current, change, () => box.current?.querySelector("button"));
+  // A text area cannot be masked, so it is taken away. The draft keeps the text.
+  // There is no time limit, because that would interrupt the writing.
+  useConceal(
+    revealed,
+    () => {
+      const cover = () => {
+        setRevealed(null);
+        setCovered(true);
+      };
+      if (box.current?.contains(document.activeElement)) toButton(cover);
+      else flushSync(cover);
+    },
+    null,
+  );
   return (
-    <div>
+    <div ref={box}>
       <label htmlFor={id} className="mb-1.5 block font-medium">
         {label}
       </label>
-      {field.mode === "keep" && entryId !== null ? (
+      {field.mode === "set" && covered ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-2">
+          <span className="mr-auto text-muted-foreground">
+            Hidden while you were away.{field.changed && " Your changes are still here, not saved yet."}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              toInput(() => {
+                setCovered(false);
+                setRevealed(Date.now());
+              })
+            }
+          >
+            Show {inSentence(label)}
+          </Button>
+        </div>
+      ) : field.mode === "keep" && entryId !== null ? (
         <StoredSecret
           id={entryId}
           field={{ kind: "notes" }}
           label={label}
-          onLoad={(value) => onChange({ mode: "set", value, changed: false })}
-          onReplace={() => onChange({ mode: "set", value: "", changed: true })}
+          onLoad={(value) =>
+            toInput(() => {
+              setRevealed(Date.now());
+              onChange({ mode: "set", value, changed: false });
+            })
+          }
+          onReplace={() => toInput(() => onChange({ mode: "set", value: "", changed: true }))}
         />
       ) : (
         <SecretTextarea
@@ -296,7 +383,13 @@ function NotesField({
         <KeepStored
           label={label}
           empty={field.changed && field.value === ""}
-          onKeep={() => onChange({ mode: "keep" })}
+          onKeep={() =>
+            toButton(() => {
+              setRevealed(null);
+              setCovered(false);
+              onChange({ mode: "keep" });
+            })
+          }
         />
       )}
     </div>
@@ -404,6 +497,9 @@ function CustomField({
 }) {
   const id = useId();
   const [shownFor, setShownFor] = useState<number | null>(null);
+  const box = useRef<HTMLFieldSetElement>(null);
+  const toInput = (change: () => void) =>
+    moveFocus(box.current, change, () => document.getElementById(`${id}-value`));
   const label = row.name.trim() || "New field";
   // The stored value is found by name and kind, so both wait until it is loaded.
   const kept = row.value.mode === "keep" && entryId !== null && row.stored !== null;
@@ -412,7 +508,7 @@ function CustomField({
   const setValue = (value: string, changed = true) =>
     onChange({ ...row, value: { mode: "set", value, changed } });
   return (
-    <fieldset className="border-l-2 pl-4">
+    <fieldset ref={box} className="border-l-2 pl-4">
       <legend className="sr-only">{label}</legend>
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
@@ -443,7 +539,7 @@ function CustomField({
           />
           <label htmlFor={`${id}-hidden`}>Hidden</label>
         </span>
-        <IconButton label={`Remove field ${label}`} size="icon" onClick={onRemove}>
+        <IconButton label={`Remove field ${label}`} size="icon" data-remove-field onClick={onRemove}>
           <XIcon />
         </IconButton>
       </div>
@@ -459,14 +555,18 @@ function CustomField({
             id={entryId}
             field={{ kind: "custom", name: row.stored.name }}
             label={label}
-            onLoad={(value) => {
-              setValue(value, false);
-              setShownFor(Date.now());
-            }}
-            onReplace={() => {
-              setShownFor(null);
-              setValue("");
-            }}
+            onLoad={(value) =>
+              toInput(() => {
+                setValue(value, false);
+                setShownFor(Date.now());
+              })
+            }
+            onReplace={() =>
+              toInput(() => {
+                setShownFor(null);
+                setValue("");
+              })
+            }
           />
         ) : (
           <>
@@ -501,7 +601,7 @@ function CustomField({
   );
 }
 
-type Blocked = "changed" | "deleted" | null;
+type Blocked = "changed" | "trashed" | "deleted" | null;
 
 /** Mount with a new key for each target. Unmounting drops every typed secret. */
 export function EntryEditor({ target }: { target: EditorTarget }) {
@@ -515,6 +615,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
   const form = useRef<HTMLFormElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const nextKey = useRef(1000);
+  const addField = useRef<HTMLButtonElement>(null);
   const favoriteId = useId();
   useFocusTarget("editor", title);
 
@@ -535,6 +636,19 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
       custom: draft.custom.map((other) => (other.key === row.key ? row : other)),
     }));
     if (!loaded) store.getState().setDirty(true);
+  };
+
+  /** Focus goes to the button that removes the next field, or the one before, or to "Add field". */
+  const removeRow = (removed: number) => {
+    const at = draft.custom.findIndex(({ key }) => key === removed);
+    moveFocus(
+      form.current,
+      () => patch({ custom: draft.custom.filter(({ key }) => key !== removed) }),
+      () => {
+        const left = form.current?.querySelectorAll<HTMLElement>("[data-remove-field]");
+        return left?.[Math.min(at, left.length - 1)] ?? addField.current;
+      },
+    );
   };
 
   // Go to the first field that needs attention, once the form is not inert any more.
@@ -575,7 +689,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
         setProblems({
           form: "Another program changed the vault, but not this entry. Your changes are not saved yet. Save them again.",
         });
-      else setBlocked("changed");
+      else setBlocked(current.trashedAt === null ? "changed" : "trashed");
     } catch (error) {
       const failure = store.getState().fail(error);
       if (failure.code === "notFound") deleted();
@@ -590,7 +704,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
     if (Object.keys(found).length > 0) return;
     setSaving(true);
     try {
-      const saved = await api.save(toEntryDraft(draft, kind, entry));
+      const saved = await store.getState().save(toEntryDraft(draft, kind, entry), target.key);
       await store.getState().saved(saved, target.key);
     } catch (error) {
       const failure = store.getState().fail(toAppError(error));
@@ -646,7 +760,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
       </div>
       <div
         inert={saving}
-        className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]"
+        className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]"
       >
         <div className="mx-auto max-w-2xl space-y-5 px-6 pt-5 pb-20">
           {(problems.form || blocked) && (
@@ -657,7 +771,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
             >
               {blocked === "changed" && (
                 <>
-                  <p className="font-medium">This entry changed somewhere else after you opened it.</p>
+                  <p className="font-medium">This entry changed after you opened it.</p>
                   <p className="mt-1">
                     Your changes were not saved. Loading the current version discards them; copy anything you
                     want to keep first.
@@ -672,9 +786,26 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
                   </Button>
                 </>
               )}
+              {blocked === "trashed" && (
+                <>
+                  <p className="font-medium">This entry was moved to the trash after you opened it.</p>
+                  <p className="mt-1">
+                    Your changes were not saved. Restore the entry to edit it. Showing it discards your
+                    changes; copy anything you want to keep first.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => store.getState().reloadEditor()}
+                  >
+                    Show it in the trash
+                  </Button>
+                </>
+              )}
               {blocked === "deleted" && (
                 <>
-                  <p className="font-medium">This entry was deleted somewhere else.</p>
+                  <p className="font-medium">This entry is no longer in the vault.</p>
                   <p className="mt-1">
                     Your changes were not saved. Copy anything you want to keep, then cancel and create a new
                     entry.
@@ -752,7 +883,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
                 entryId={entry?.id ?? null}
                 problems={problems}
                 onChange={patchRow}
-                onRemove={() => patch({ custom: draft.custom.filter(({ key }) => key !== row.key) })}
+                onRemove={() => removeRow(row.key)}
               />
             ))}
             {problems.customFields && (
@@ -761,6 +892,7 @@ export function EntryEditor({ target }: { target: EditorTarget }) {
               </p>
             )}
             <Button
+              ref={addField}
               type="button"
               size="sm"
               variant="outline"
