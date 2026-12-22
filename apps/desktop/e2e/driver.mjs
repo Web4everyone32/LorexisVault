@@ -146,7 +146,7 @@ async function startLinux(binary, env, port) {
         script: `const done = arguments[arguments.length - 1];
           (async () => {${body}})().then(
             (value) => done({ ok: true, value: value ?? null }),
-            (error) => done({ ok: false, value: String(error?.stack ?? error) }));`,
+            (error) => done({ ok: false, value: error + "\\n" + (error?.stack ?? "") }));`,
         args: [],
       });
       if (!ok) throw new Error(value);
