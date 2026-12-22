@@ -383,6 +383,12 @@ describe("unsaved changes and the lock", () => {
     await user.click(button("Cancel"));
     await user.click(await screen.findByRole("button", { name: "Discard changes" }));
     expect(useSession.getState().unsaved).toBe(false);
+    await user.click(button("Edit"));
+    await user.type(await screen.findByLabelText("Title"), "!");
+    await user.click(button("Generator"));
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await screen.findByRole("heading", { name: "Password generator" });
+    expect(useSession.getState().unsaved).toBe(false);
     act(() => vault.emit("session-locked", "idle"));
     await waitFor(() => expect(lockStatus()).not.toBeEmptyDOMElement());
     expect(lockStatus()).not.toHaveTextContent(lost);
