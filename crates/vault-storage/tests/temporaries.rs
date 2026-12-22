@@ -175,3 +175,31 @@ fn links_are_never_listed_or_removed() {
     assert!(target.exists());
     assert!(fs::symlink_metadata(&link).is_ok());
 }
+
+/// A vault can never be given a temporary file name, so the cleanup can
+/// never match one.
+#[test]
+fn temporary_names_are_refused_as_destinations() {
+    let dir = TestDir::new("temporaries-reserved");
+    let fixture = fixture();
+    let store = VaultStore::create(&dir.join("vault.lvault"), &fixture.snapshot).unwrap();
+    for name in [LEFTOVER, OTHER_TARGET, ".x.lvault-tmp-1-00000000-0.tmp"] {
+        let target = dir.join(name);
+        assert!(vault_storage::has_reserved_suffix(&target), "{name}");
+        assert_eq!(
+            VaultStore::create(&target, &fixture.snapshot).unwrap_err(),
+            StorageError::ReservedName
+        );
+        assert_eq!(
+            store.backup_to(&target).unwrap_err(),
+            StorageError::ReservedName
+        );
+    }
+    drop(store);
+    assert_eq!(dir.files(), ["vault.lvault"]);
+    // Ordinary names stay allowed.
+    assert!(!vault_storage::has_reserved_suffix(&dir.join("vault.tmp")));
+    assert!(!vault_storage::has_reserved_suffix(
+        &dir.join(".vault.lvault.4242-0abcdef0-7.tmp")
+    ));
+}

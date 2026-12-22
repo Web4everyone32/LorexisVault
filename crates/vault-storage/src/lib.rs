@@ -17,7 +17,10 @@
 //! destination that is flushed and compared byte for byte with the temporary
 //! file. A copied destination is visible at its final path while it is being
 //! written; its SQLite header is written last, so an interrupted copy leaves a
-//! file that [`VaultStore::open`] rejects as [`StorageError::WrongFormat`].
+//! file that [`VaultStore::open`] rejects as not a vault: as
+//! [`StorageError::WrongFormat`], or as a truncated file if fewer than 100
+//! bytes reached the disk. Such a file keeps the destination name, is not
+//! listed as a stale temporary, and must be removed by hand.
 //!
 //! A call that returns an error after publishing removes the file it
 //! published, so an error means no new file remains at the destination. See
@@ -133,7 +136,9 @@ pub enum StorageError {
     /// SQLite failed with this extended result code.
     Sqlite(i32),
     /// The destination name ends in `-journal`, `-wal`, or `-shm`, so SQLite
-    /// could treat it as a sidecar of another database and delete it.
+    /// could treat it as a sidecar of another database and delete it, or it
+    /// matches this crate's temporary file pattern, so the cleanup of stale
+    /// temporaries could remove it.
     ReservedName,
     /// A `-wal` or `-shm` file sits next to the vault. v1 vaults never use
     /// write-ahead logging, so the file is not the vault's and is not removed.
@@ -156,7 +161,9 @@ impl fmt::Display for StorageError {
             Self::Format(error) => write!(f, "vault format error: {error}"),
             Self::Io(kind) => write!(f, "file system error: {kind}"),
             Self::Sqlite(code) => write!(f, "SQLite error code {code}"),
-            Self::ReservedName => f.write_str("destination name ends in -journal, -wal, or -shm"),
+            Self::ReservedName => f.write_str(
+                "destination name ends in -journal, -wal, or -shm, or is a temporary file name",
+            ),
             Self::UnexpectedSidecar => {
                 f.write_str("unexpected -wal or -shm file next to the vault")
             }
@@ -818,6 +825,8 @@ fn refuse_existing(path: &Path) -> Result<(), StorageError> {
 /// Whether the file name ends like a SQLite sidecar. A new file with such a
 /// name next to a database of the stem's name would be treated as that
 /// database's journal or log and deleted or rejected when it is next opened.
+/// Names that match the temporary file pattern are reserved as well, so
+/// [`VaultStore::remove_stale_temporary`] can never match a vault.
 #[doc(hidden)]
 #[must_use]
 pub fn has_reserved_suffix(path: &Path) -> bool {
@@ -835,6 +844,7 @@ pub fn has_reserved_suffix(path: &Path) -> bool {
     ["-journal", "-wal", "-shm"]
         .iter()
         .any(|suffix| name.ends_with(suffix))
+        || temporaries::parse_temp_name(name).is_some()
 }
 
 fn refuse_wal_sidecars(path: &Path) -> Result<(), StorageError> {
@@ -957,10 +967,13 @@ fn publish_new(temp: &Path, destination: &Path) -> Result<(), StorageError> {
     let linked = if HARD_LINKS_DISABLED.with(Cell::get) {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     } else {
-        fs::hard_link(temp, destination)
+        // Take the identity first, so nothing can fail between publishing
+        // and knowing what to remove.
+        let identity = Published::of(&File::open(temp)?)?;
+        fs::hard_link(temp, destination).map(|()| identity)
     };
     let published = match linked {
-        Ok(()) => Published::of(&File::open(temp)?)?,
+        Ok(identity) => identity,
         Err(error) if links_unsupported(&error, destination) => copy_new(temp, destination)?,
         Err(error) => return Err(error.into()),
     };
@@ -1135,8 +1148,9 @@ fn owner_only_new() -> OpenOptions {
 /// The standard library has no rename that refuses to replace an existing
 /// file (`fs::rename` replaces on every platform), so the copy is written in
 /// place. The SQLite header is written last: until then the file starts with
-/// zero bytes, and an interrupted copy is rejected as
-/// [`StorageError::WrongFormat`] instead of being read as a vault.
+/// zero bytes or is shorter than a header, and an interrupted copy is rejected
+/// as [`StorageError::WrongFormat`] or as truncated instead of being read as a
+/// vault.
 fn copy_new(temp: &Path, destination: &Path) -> Result<Published, StorageError> {
     let file = owner_only_new().open(destination)?;
     let result = Published::of(&file).and_then(|published| {
@@ -1481,6 +1495,18 @@ mod tests {
             VaultStore::open(&short).unwrap_err(),
             StorageError::WrongFormat
         );
+        // A crash right after the exclusive create leaves an empty file.
+        let empty = dir.join("empty.lvault");
+        drop(owner_only_new().open(&empty).unwrap());
+        for result in [
+            VaultStore::open(&empty),
+            VaultStore::open_untrusted_snapshot(&empty),
+        ] {
+            assert_eq!(
+                result.unwrap_err(),
+                StorageError::Format(FormatError::Truncated)
+            );
+        }
         assert!(VaultStore::open(&path).is_ok());
         fs::remove_dir_all(&dir).unwrap();
     }

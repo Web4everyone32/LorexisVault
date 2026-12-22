@@ -131,8 +131,15 @@ impl VaultStore {
                 continue;
             }
             let path = entry.path();
-            if is_stale(&path, &fs::symlink_metadata(&path)?, min_age)? {
-                found.push(path);
+            // A concurrent create or backup may remove its temporary file at
+            // any moment; such an entry is simply gone.
+            let stale = fs::symlink_metadata(&path)
+                .map_err(StorageError::from)
+                .and_then(|metadata| is_stale(&path, &metadata, min_age));
+            match stale {
+                Ok(true) => found.push(path),
+                Ok(false) | Err(StorageError::NotFound) => {}
+                Err(error) => return Err(error),
             }
         }
         found.sort();
