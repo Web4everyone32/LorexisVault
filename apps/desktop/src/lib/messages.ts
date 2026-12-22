@@ -13,6 +13,7 @@ const wording: Record<ErrorCode, string> = {
   conflict:
     "Another program changed the vault, so your change was not saved. The latest version is loaded; check it and try again.",
   busy: "Another program is using the vault file. Close it there, then try again.",
+  dialogOpen: "A LorexisVault file dialog is already open. Finish or close it, then try again.",
   alreadyExists: "A file with that name already exists. Nothing was replaced. Choose another name.",
   unsupportedFile: "This version of LorexisVault cannot open that file. It may be a different kind of file.",
   damaged:

@@ -7,6 +7,7 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
+import { JobStatus } from "@/components/form/JobStatus";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RecoveryPage } from "@/features/recovery/RecoveryPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
@@ -91,11 +92,14 @@ function Pane() {
   useTheme(theme ?? "system");
   return (
     <TooltipProvider>
-      <div className="flex h-full">
-        <div className="hidden w-56 shrink-0 border-r bg-sidebar sm:block" />
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          {query.get("view") === "recovery" ? <RecoveryPage /> : <SettingsPage />}
-        </main>
+      <div className="flex h-full flex-col">
+        <JobStatus />
+        <div className="flex min-h-0 flex-1">
+          <div className="hidden w-56 shrink-0 border-r bg-sidebar sm:block" />
+          <main className="min-w-0 flex-1 overflow-y-auto">
+            {query.get("view") === "recovery" ? <RecoveryPage /> : <SettingsPage />}
+          </main>
+        </div>
       </div>
     </TooltipProvider>
   );

@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act, createRef, StrictMode } from "react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { PassphraseField, type PassphraseHandle } from "@/components/form/PassphraseField";
 import { newPassphraseProblem, repeatProblem } from "@/components/form/passphrase";
 
@@ -64,4 +64,22 @@ test("Caps Lock is reported while the field has focus", async () => {
   expect(screen.getByRole("status")).toHaveTextContent("Caps Lock is on.");
   await user.tab();
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("a shown passphrase hides again after a while and when the window loses focus", () => {
+  vi.useFakeTimers();
+  render(<PassphraseField ref={createRef()} label="Passphrase" />);
+  const input = screen.getByLabelText("Passphrase");
+  const show = () => fireEvent.click(screen.getByRole("button", { name: "Show passphrase" }));
+  show();
+  expect(input).toHaveAttribute("type", "text");
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(input).toHaveAttribute("type", "password");
+  show();
+  fireEvent.blur(window);
+  expect(input).toHaveAttribute("type", "password");
 });
