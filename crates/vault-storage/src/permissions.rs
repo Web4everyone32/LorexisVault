@@ -144,7 +144,8 @@ mod imp {
     }
 
     /// The broad groups that an allow entry of the DACL grants read access
-    /// on the object itself. `None` if the DACL cannot be parsed.
+    /// on the object itself, in table order. `None` if the DACL cannot be
+    /// parsed.
     pub(super) fn broad_readers(sddl: &str) -> Option<Vec<&'static str>> {
         let dacl = sddl.strip_prefix("D:")?;
         // A SACL, if present, follows the DACL. SIDs never contain "S:".
@@ -172,6 +173,8 @@ mod imp {
                 groups.push(*name);
             }
         }
+        // Report in the fixed table order, whatever the ACE order.
+        groups.sort_by_key(|name| BROAD.iter().position(|(_, _, known)| known == name));
         Some(groups)
     }
 
@@ -213,7 +216,7 @@ mod imp {
             assert_eq!(broad_readers(owner_only), Some(vec![]));
             let users = "D:AI(A;ID;0x1200a9;;;BU)(A;ID;FA;;;SY)";
             assert_eq!(broad_readers(users), Some(vec!["BUILTIN\\Users"]));
-            let everyone = "D:(A;;FR;;;S-1-1-0)(A;;GR;;;AU)(A;;CCSW;;;WD)";
+            let everyone = "D:(A;;GR;;;AU)(A;;FR;;;S-1-1-0)(A;;CCSW;;;WD)";
             assert_eq!(
                 broad_readers(everyone),
                 Some(vec!["Everyone", "Authenticated Users"])
