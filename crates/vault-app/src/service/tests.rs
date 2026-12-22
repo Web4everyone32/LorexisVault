@@ -281,17 +281,25 @@ fn a_queued_save_does_not_continue_in_a_later_session() {
 #[test]
 fn a_save_that_waits_for_a_rotation_uses_the_new_key() {
     let fixture = Fixture::new();
-    let (sender, receiver) = mpsc::channel();
+    let (result, saved) = mpsc::channel();
+    let (arrived, queued) = mpsc::channel();
     let service = Arc::clone(&fixture.service);
-    let sender = Mutex::new(Some(sender));
-    fixture.at(Stage::Staged, move |_| {
-        let service = Arc::clone(&service);
-        let sender = sender.lock().unwrap().take().unwrap();
-        // Blocks on the rotation, which is running on this thread.
-        std::thread::spawn(move || sender.send(service.save(draft("after"))).unwrap());
+    let queued = Mutex::new(queued);
+    let rotating = Mutex::new(false);
+    let hook: Hook = Arc::new(move |_, stage| match stage {
+        Stage::Staged if !std::mem::replace(&mut *rotating.lock().unwrap(), true) => {
+            let (service, result) = (Arc::clone(&service), result.clone());
+            std::thread::spawn(move || result.send(service.save(draft("after"))).unwrap());
+            // Go on only when the save has started under the old key.
+            queued.lock().unwrap().recv().unwrap();
+        }
+        Stage::Queued if *rotating.lock().unwrap() => arrived.send(()).unwrap(),
+        _ => {}
     });
+    *fixture.service.hook.lock().unwrap() = Some(hook);
     fixture.service.rotate_key(secret(PASSPHRASE)).unwrap();
-    receiver.recv().unwrap().unwrap();
+    saved.recv().unwrap().unwrap();
+    *fixture.service.hook.lock().unwrap() = None;
     assert_eq!(fixture.titles(), ["after"]);
     fixture.service.lock();
     fixture.unlock(PASSPHRASE).unwrap();
