@@ -4,7 +4,10 @@
 //! managed by `lvault config set` and `lvault config unset`, which rewrite it
 //! atomically (a new temporary file in the same directory, flushed, then
 //! renamed over the old one). Concurrent writers do not merge: the last rename
-//! wins. The file never holds secrets, and no key accepts one.
+//! wins. The rename replaces the path itself, so if the configuration file is
+//! a symbolic link, `set` and `unset` replace the link with a regular file and
+//! leave the link's target unchanged. The file never holds secrets, and no key
+//! accepts one.
 //!
 //! Supported keys:
 //!
@@ -602,6 +605,34 @@ mod tests {
         assert!(dir.join(name(0)).exists());
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
+            "generate.length = 10\n"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_replaces_a_symlink_with_a_regular_file() {
+        let dir = std::env::temp_dir().join(format!("lvault-config-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target");
+        std::fs::write(&target, "generate.length = 9\n").unwrap();
+        let link = dir.join("config");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        write_atomic(&link, "generate.length = 10\n").unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "generate.length = 9\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&link).unwrap(),
             "generate.length = 10\n"
         );
         std::fs::remove_dir_all(&dir).unwrap();

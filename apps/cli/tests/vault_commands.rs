@@ -570,6 +570,9 @@ fn every_command_has_help() {
     let output = sandbox.run(&["help"], "");
     expect(&output, 0);
     assert_eq!(output.stdout, main.stdout);
+    let config = sandbox.run(&["config", "--help"], "");
+    assert!(stdout(&config).contains("symbolic link at that path is\nreplaced by a regular file"));
+    assert!(stdout(&main).contains("Commands that read no secret"));
     assert!(!stdout(&main).contains("kdf-profile"));
 }
 
