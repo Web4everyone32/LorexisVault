@@ -2,8 +2,8 @@
 
 use crate::args::Opt;
 use crate::commands::{
-    ADD_OPTIONS, CHANGE_PASSWORD_OPTIONS, EDIT_OPTIONS, GENERATOR_OPTIONS, GET_OPTIONS,
-    INIT_OPTIONS, LIST_OPTIONS, REMOVE_OPTIONS, RESTORE_OPTIONS,
+    ADD_OPTIONS, CHANGE_PASSWORD_OPTIONS, EDIT_OPTIONS, EMPTY_TRASH_OPTIONS, GENERATOR_OPTIONS,
+    GET_OPTIONS, HISTORY_OPTIONS, INIT_OPTIONS, LIST_OPTIONS, REMOVE_OPTIONS, RESTORE_OPTIONS,
 };
 
 pub struct CommandSpec {
@@ -33,7 +33,7 @@ macro_rules! command_help {
     };
 }
 
-pub const COMMANDS: [CommandSpec; 21] = [
+pub const COMMANDS: [CommandSpec; 26] = [
     CommandSpec {
         name: "init",
         options: &INIT_OPTIONS,
@@ -81,7 +81,7 @@ pub const COMMANDS: [CommandSpec; 21] = [
         help: command_help!(
             "lvault add <TITLE> [options]",
             "Add a credential entry.",
-            "Options:\n  --title TITLE         Title, instead of the positional argument (1-256 characters)\n  --username NAME       Username\n  --url URL             URL\n  --tag TAG             Tag; repeat for more\n  --favorite            Mark as a favorite\n  --notes               Prompt for one line of notes\n  --generate            Generate the password instead of prompting\n  --length N            Generated length, 8-128 (default 24, or the\n                        generate.length setting of lvault config)\n  --no-lowercase, --no-uppercase, --no-digits, --no-symbols\n                        Leave a character class out of the generated password\n\nPrompts: vault passphrase; entry password and confirmation (unless\n--generate; an empty line stores no password); notes (with --notes).\n\nTitles must be unique: an existing title exits 4."
+            "Options:\n  --title TITLE         Title, instead of the positional argument (1-256 characters)\n  --username NAME       Username\n  --url URL             URL\n  --tag TAG             Tag; repeat for more\n  --category LABEL      Category (one per entry, up to 64 bytes)\n  --favorite            Mark as a favorite\n  --notes               Prompt for one line of notes\n  --field-set NAME      Add a custom field and prompt for its value; repeat for more\n  --hidden              Make the --field-set fields hidden\n  --generate            Generate the password instead of prompting\n  --length N            Generated length, 8-128 (default 24, or the\n                        generate.length setting of lvault config)\n  --no-lowercase, --no-uppercase, --no-digits, --no-symbols\n                        Leave a character class out of the generated password\n\nPrompts: vault passphrase; entry password and confirmation (unless\n--generate; an empty line stores no password); notes (with --notes); one\nvalue per --field-set, in argument order.\n\nCustom field values are read like secrets, never from arguments. Text fields\nare shown by get; hidden fields are shown only on request. An entry holds at\nmost 32 custom fields and 64 KiB in total; a larger entry exits 2.\n\nTitles must be unique across live and trashed entries: an existing title\nexits 4."
         ),
     },
     CommandSpec {
@@ -89,9 +89,9 @@ pub const COMMANDS: [CommandSpec; 21] = [
         options: &GET_OPTIONS,
         positionals: 1,
         help: command_help!(
-            "lvault get <ID|TITLE> [--show-password | --field NAME]",
+            "lvault get <ID|TITLE> [--show-password | --field NAME | --custom NAME]",
             "Show one entry. The password is hidden unless requested.",
-            "Options:\n  --show-password       Include the password in the output\n  --field NAME          Print only one field: id, title, username, password, url, notes\n\nPrompts: vault passphrase.\n\nSelect an entry by its id, a unique id prefix of at least 8 hex digits, its\nexact title, or a unique case-insensitive title. An ambiguous selector exits\n2 and an unknown one exits 5."
+            "Options:\n  --show-password       Include the password and hidden custom fields\n  --field NAME          Print only one field: id, title, username, password, url,\n                        notes, category\n  --custom NAME         Print only the value of one custom field\n\nPrompts: vault passphrase.\n\nStored values are printed with control and invisible format characters\nescaped. --field password and --custom on a hidden field print the value\nexactly, so scripts can use it; --custom on a text field escapes it. A\nmissing custom field exits 5.\n\nSelect an entry by its id, a unique id prefix of at least 8 hex digits, its\nexact title, or a unique case-insensitive title. Entries in the trash are not\nmatched. An ambiguous selector exits 2 and an unknown one exits 5."
         ),
     },
     CommandSpec {
@@ -99,9 +99,9 @@ pub const COMMANDS: [CommandSpec; 21] = [
         options: &LIST_OPTIONS,
         positionals: 0,
         help: command_help!(
-            "lvault list [--tag TAG] [--favorites]",
+            "lvault list [--tag TAG] [--category LABEL] [--favorites]",
             "List entries as short ids and titles, sorted by title.",
-            "Options:\n  --tag TAG             Only entries with this tag\n  --favorites           Only favorites (marked with *)\n\nPrompts: vault passphrase."
+            "Options:\n  --tag TAG             Only entries with this tag\n  --category LABEL      Only entries in this category (exact match)\n  --favorites           Only favorites (marked with *)\n\nPrompts: vault passphrase.\n\nEntries in the trash are not listed; see lvault trash."
         ),
     },
     CommandSpec {
@@ -110,8 +110,8 @@ pub const COMMANDS: [CommandSpec; 21] = [
         positionals: 1,
         help: command_help!(
             "lvault search <QUERY>",
-            "Find entries whose title, username, URL, or a tag contains the query.",
-            "Matching is a case-insensitive substring match. Passwords and notes are\nnever searched, and results show only short ids and titles.\n\nPrompts: vault passphrase."
+            "Find entries whose title, username, URL, category, or a tag contains the query.",
+            "Matching is a case-insensitive substring match. Passwords, notes, and custom\nfields are never searched, entries in the trash are skipped, and results\nshow only short ids and titles.\n\nPrompts: vault passphrase."
         ),
     },
     CommandSpec {
@@ -121,7 +121,7 @@ pub const COMMANDS: [CommandSpec; 21] = [
         help: command_help!(
             "lvault edit <ID|TITLE> [options]",
             "Change fields of one entry.",
-            "Options:\n  --title TITLE         New title\n  --username NAME       New username\n  --url URL             New URL\n  --password            Prompt for a new password\n  --generate            Generate a new password (with the generator options of add)\n  --notes               Prompt for new notes\n  --clear-notes         Remove the notes\n  --favorite, --no-favorite\n                        Set or clear the favorite mark\n  --tag TAG             Add a tag; repeat for more\n  --remove-tag TAG      Remove a tag; repeat for more\n  --clear-tags          Remove all tags before adding\n\nPrompts: vault passphrase; new entry password and confirmation (with\n--password); notes (with --notes)."
+            "Options:\n  --title TITLE         New title\n  --username NAME       New username\n  --url URL             New URL\n  --password            Prompt for a new password\n  --generate            Generate a new password (with the generator options of add)\n  --notes               Prompt for new notes\n  --clear-notes         Remove the notes\n  --favorite, --no-favorite\n                        Set or clear the favorite mark\n  --tag TAG             Add a tag; repeat for more\n  --remove-tag TAG      Remove a tag; repeat for more\n  --clear-tags          Remove all tags before adding\n  --category LABEL      Set the category\n  --clear-category      Remove the category\n  --field-set NAME      Add or replace a custom field and prompt for its value;\n                        repeat for more\n  --hidden              Make the --field-set fields hidden\n  --field-remove NAME   Remove a custom field; repeat for more\n\nPrompts: vault passphrase; new entry password and confirmation (with\n--password); notes (with --notes); one value per --field-set, in argument\norder.\n\nA changed password moves the previous one to the password history (see lvault\nhistory), which keeps the 20 most recent. A replaced custom field keeps its\nkind unless --hidden makes it hidden; to make a hidden field text, remove it\nand set it again. A missing --field-remove name exits 5. An entry that would\nexceed 64 KiB exits 2. Entries in the trash cannot be edited."
         ),
     },
     CommandSpec {
@@ -129,9 +129,59 @@ pub const COMMANDS: [CommandSpec; 21] = [
         options: &REMOVE_OPTIONS,
         positionals: 1,
         help: command_help!(
-            "lvault remove <ID|TITLE> [--yes]",
-            "Remove one entry.",
-            "Options:\n  --yes                 Do not ask for confirmation (required with --passphrase-stdin)\n\nPrompts: vault passphrase, then a yes/no confirmation on the terminal."
+            "lvault remove <ID|TITLE> [--purge] [--yes]",
+            "Move one entry to the trash, or delete it permanently.",
+            "Options:\n  --purge               Delete the entry permanently instead; also matches\n                        entries already in the trash\n  --yes                 Do not ask for confirmation (required with --passphrase-stdin)\n\nPrompts: vault passphrase, then a yes/no confirmation on the terminal.\n\nWithout --purge the entry keeps all its data in the trash: lvault untrash\nrestores it and lvault empty-trash deletes it permanently. A purge cannot be\nundone."
+        ),
+    },
+    CommandSpec {
+        name: "trash",
+        options: &[],
+        positionals: 0,
+        help: command_help!(
+            "lvault trash",
+            "List the entries in the trash.",
+            "Prints each trashed entry's short id, title, and the Unix time it was trashed.\n\nPrompts: vault passphrase."
+        ),
+    },
+    CommandSpec {
+        name: "untrash",
+        options: &[],
+        positionals: 1,
+        help: command_help!(
+            "lvault untrash <ID|TITLE>",
+            "Restore one entry from the trash.",
+            "Prompts: vault passphrase.\n\nThe selector matches only entries in the trash. Titles are unique across\nlive and trashed entries, so a restored entry never clashes with another.\n(lvault restore is a different command: it restores a recovery package.)"
+        ),
+    },
+    CommandSpec {
+        name: "empty-trash",
+        options: &EMPTY_TRASH_OPTIONS,
+        positionals: 0,
+        help: command_help!(
+            "lvault empty-trash [--yes]",
+            "Permanently delete every entry in the trash.",
+            "Options:\n  --yes                 Do not ask for confirmation (required with --passphrase-stdin)\n\nPrompts: vault passphrase, then a yes/no confirmation on the terminal.\n\nAll trashed entries are deleted in one write. This cannot be undone."
+        ),
+    },
+    CommandSpec {
+        name: "history",
+        options: &HISTORY_OPTIONS,
+        positionals: 1,
+        help: command_help!(
+            "lvault history <ID|TITLE> [--show-passwords | --clear [--yes]]",
+            "Show or clear the former passwords of one entry.",
+            "Options:\n  --show-passwords      Include the former passwords (escaped, like get\n                        --show-password)\n  --clear               Delete the password history\n  --yes                 Do not ask before clearing (required with\n                        --passphrase-stdin)\n\nPrompts: vault passphrase; a yes/no confirmation on the terminal with --clear.\n\nLists former passwords newest first with the Unix time each was replaced.\nPasswords are not shown unless --show-passwords is given."
+        ),
+    },
+    CommandSpec {
+        name: "duplicates",
+        options: &[],
+        positionals: 0,
+        help: command_help!(
+            "lvault duplicates",
+            "Report entries that reuse a password or duplicate a login.",
+            "Prompts: vault passphrase.\n\nGroups entries with the same non-empty password, and entries with the same\nusername on the same website host. Only short ids and titles are shown, never\npasswords. Entries in the trash are not compared."
         ),
     },
     CommandSpec {
@@ -266,7 +316,12 @@ Commands:
   list             List entries
   search           Search titles, usernames, URLs, and tags
   edit             Change fields of an entry
-  remove           Remove an entry
+  remove           Move an entry to the trash, or delete it
+  trash            List entries in the trash
+  untrash          Restore an entry from the trash
+  empty-trash      Permanently delete the entries in the trash
+  history          Show or clear an entry's former passwords
+  duplicates       Report reused passwords and duplicate logins
   generate         Print a random password
   backup           Write and verify a copy of the vault
   export           Write an encrypted recovery package

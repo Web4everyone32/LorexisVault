@@ -331,6 +331,13 @@ fn terminal_confirmation_mismatch_and_refusal() {
     let mut pty = Pty::spawn(&dir, &["--vault", vault_arg, "remove", "Mail"]);
     pty.answer("Vault passphrase:", PASSPHRASE);
     pty.answer("[y/N]", "yes");
-    pty.expect("Removed entry");
+    pty.expect("to the trash");
+    pty.finish();
+
+    // Emptying the trash asks again before deleting permanently.
+    let mut pty = Pty::spawn(&dir, &["--vault", vault_arg, "empty-trash"]);
+    pty.answer("Vault passphrase:", PASSPHRASE);
+    pty.answer("This cannot be undone. [y/N]", "y");
+    pty.expect("Permanently deleted 1 entries");
     pty.finish();
 }

@@ -6,7 +6,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use vault_core::{Entry, KdfProfile, UnlockedVault};
+use vault_core::{
+    CustomFieldKind, Entry, KdfProfile, PasswordChange, Staged, UnlockedVault, duplicate_groups,
+};
 use vault_format::v1::{FORMAT_VERSION, RecordId, VaultSnapshot};
 use vault_storage::VaultStore;
 use zeroize::Zeroizing;
@@ -49,6 +51,11 @@ pub fn run(command: &str, args: &[OsString], globals: Globals) -> Result<u8, Cli
         "search" => search(&mut ctx, &parsed),
         "edit" => edit(&mut ctx, &parsed),
         "remove" => remove(&mut ctx, &parsed),
+        "trash" => trash_list(&mut ctx),
+        "untrash" => untrash(&mut ctx, &parsed),
+        "empty-trash" => empty_trash(&mut ctx, &parsed),
+        "history" => history(&mut ctx, &parsed),
+        "duplicates" => duplicates(&mut ctx),
         "generate" => generate_command(&parsed),
         "backup" => backup(&mut ctx, &parsed),
         "export" => export(&mut ctx, &parsed),
@@ -77,13 +84,16 @@ pub const GENERATOR_OPTIONS: [Opt; 5] = [
 ];
 
 pub const INIT_OPTIONS: [Opt; 1] = [value("--kdf-profile")];
-pub const ADD_OPTIONS: [Opt; 12] = [
+pub const ADD_OPTIONS: [Opt; 15] = [
     value("--title"),
     value("--username"),
     value("--url"),
     repeated("--tag"),
+    value("--category"),
     flag("--favorite"),
     flag("--notes"),
+    repeated("--field-set"),
+    flag("--hidden"),
     flag("--generate"),
     GENERATOR_OPTIONS[0],
     GENERATOR_OPTIONS[1],
@@ -91,9 +101,9 @@ pub const ADD_OPTIONS: [Opt; 12] = [
     GENERATOR_OPTIONS[3],
     GENERATOR_OPTIONS[4],
 ];
-pub const GET_OPTIONS: [Opt; 2] = [flag("--show-password"), value("--field")];
-pub const LIST_OPTIONS: [Opt; 2] = [value("--tag"), flag("--favorites")];
-pub const EDIT_OPTIONS: [Opt; 17] = [
+pub const GET_OPTIONS: [Opt; 3] = [flag("--show-password"), value("--field"), value("--custom")];
+pub const LIST_OPTIONS: [Opt; 3] = [value("--tag"), value("--category"), flag("--favorites")];
+pub const EDIT_OPTIONS: [Opt; 22] = [
     value("--title"),
     value("--username"),
     value("--url"),
@@ -106,13 +116,20 @@ pub const EDIT_OPTIONS: [Opt; 17] = [
     repeated("--tag"),
     repeated("--remove-tag"),
     flag("--clear-tags"),
+    value("--category"),
+    flag("--clear-category"),
+    repeated("--field-set"),
+    flag("--hidden"),
+    repeated("--field-remove"),
     GENERATOR_OPTIONS[0],
     GENERATOR_OPTIONS[1],
     GENERATOR_OPTIONS[2],
     GENERATOR_OPTIONS[3],
     GENERATOR_OPTIONS[4],
 ];
-pub const REMOVE_OPTIONS: [Opt; 1] = [flag("--yes")];
+pub const REMOVE_OPTIONS: [Opt; 2] = [flag("--purge"), flag("--yes")];
+pub const HISTORY_OPTIONS: [Opt; 3] = [flag("--show-passwords"), flag("--clear"), flag("--yes")];
+pub const EMPTY_TRASH_OPTIONS: [Opt; 1] = [flag("--yes")];
 pub const CHANGE_PASSWORD_OPTIONS: [Opt; 1] = [value("--kdf-profile")];
 pub const RESTORE_OPTIONS: [Opt; 1] = [value("--kdf-profile")];
 
@@ -185,6 +202,15 @@ impl Unlocked {
     /// Decrypt and decode every entry, sorted by title and then identifier.
     fn entries(&self) -> Result<Vec<(RecordId, Entry)>, CliError> {
         decode_entries(&self.session, &self.opened.snapshot)
+    }
+
+    /// Encode `entry`, replace the record `id` with it, and commit.
+    fn put(&mut self, id: &RecordId, entry: &Entry) -> Result<(), CliError> {
+        let encoded = entry.encode()?;
+        let staged = self
+            .session
+            .put_record(&self.opened.snapshot, id, &encoded)?;
+        self.commit(&staged.snapshot)
     }
 
     /// Commit a staged snapshot against the snapshot this command loaded.
@@ -445,6 +471,64 @@ fn entry_notes(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError> {
     prompter.secret("Entry notes (one line): ", "entry notes")
 }
 
+/// Validate the custom field options before any secret is read: every name is
+/// valid, no name is set twice, no name is both set and removed, and
+/// `--hidden` comes with `--field-set`.
+fn custom_field_names(parsed: &Parsed) -> Result<(Vec<&str>, Vec<&str>), CliError> {
+    let set = parsed.str_values("--field-set")?;
+    let removed = parsed.str_values("--field-remove")?;
+    if parsed.has("--hidden") && set.is_empty() {
+        return Err(CliError::usage("--hidden needs --field-set"));
+    }
+    let mut probe = Entry::new("probe", 0)?;
+    for (index, name) in set.iter().enumerate() {
+        probe.set_custom_field(name, Zeroizing::new(String::new()), CustomFieldKind::Text)?;
+        if set[..index].contains(name) {
+            return Err(CliError::usage(
+                "a custom field name is given more than once",
+            ));
+        }
+        if removed.contains(name) {
+            return Err(CliError::usage(
+                "a custom field cannot be set and removed in one command",
+            ));
+        }
+    }
+    Ok((set, removed))
+}
+
+/// Read each custom field value from its own prompt or standard input line,
+/// in argument order. A new field is text unless `--hidden` is given; an
+/// existing field keeps its kind unless `--hidden` makes it hidden.
+fn read_custom_fields(
+    prompter: &mut Prompter,
+    entry: &mut Entry,
+    names: &[&str],
+    hidden: bool,
+) -> Result<(), CliError> {
+    for name in names {
+        let value = prompter.secret(
+            &format!("Value for custom field {}: ", display(name)),
+            "custom field value",
+        )?;
+        let kind = if hidden {
+            CustomFieldKind::Hidden
+        } else {
+            entry
+                .custom_field(name)
+                .map_or(CustomFieldKind::Text, |field| field.kind())
+        };
+        entry.set_custom_field(name, value, kind)?;
+    }
+    Ok(())
+}
+
+fn title_conflict() -> CliError {
+    CliError::conflict(
+        "an entry with this title already exists (titles are unique across the trash too; see lvault trash)",
+    )
+}
+
 fn add(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     let title = match (
         parsed.str_value("--title")?,
@@ -457,6 +541,7 @@ fn add(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     if uses_generator_options(parsed) && !parsed.has("--generate") {
         return Err(CliError::usage("generator options need --generate"));
     }
+    let (fields, _) = custom_field_names(parsed)?;
     let time = now();
     let mut entry = Entry::new(title, time)?;
     if let Some(username) = parsed.str_value("--username")? {
@@ -466,6 +551,7 @@ fn add(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
         entry.set_url(url)?;
     }
     entry.set_tags(parsed.str_values("--tag")?)?;
+    entry.set_category(parsed.str_value("--category")?)?;
     entry.set_favorite(parsed.has("--favorite"));
     if parsed.has("--generate") {
         // Validate generator options before asking for any secret.
@@ -478,14 +564,18 @@ fn add(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
         .iter()
         .any(|(_, existing)| existing.title() == entry.title())
     {
-        return Err(CliError::conflict(
-            "an entry with this title already exists",
-        ));
+        return Err(title_conflict());
     }
     entry.set_password(entry_password(&mut ctx.prompter, parsed)?)?;
     if parsed.has("--notes") {
         entry.set_notes(entry_notes(&mut ctx.prompter)?)?;
     }
+    read_custom_fields(
+        &mut ctx.prompter,
+        &mut entry,
+        &fields,
+        parsed.has("--hidden"),
+    )?;
     ctx.prompter.ensure_consumed()?;
     let encoded = entry.encode()?;
     let (id, staged) = unlocked
@@ -499,20 +589,49 @@ fn add(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     Ok(OK)
 }
 
-/// Find one entry by full or unique-prefix identifier (at least eight hex
-/// digits), exact title, or unique case-insensitive title.
-fn select(entries: &[(RecordId, Entry)], selector: &str) -> Result<usize, CliError> {
+/// Which entries a selector may match.
+#[derive(Clone, Copy)]
+enum Scope {
+    /// Entries outside the trash.
+    Live,
+    /// Entries in the trash.
+    Trashed,
+    /// Every entry. Titles are unique across the trash, so this is unambiguous.
+    All,
+}
+
+impl Scope {
+    fn admits(self, entry: &Entry) -> bool {
+        match self {
+            Self::Live => !entry.is_trashed(),
+            Self::Trashed => entry.is_trashed(),
+            Self::All => true,
+        }
+    }
+}
+
+/// Find one entry within `scope` by full or unique-prefix identifier (at
+/// least eight hex digits), exact title, or unique case-insensitive title.
+fn select(entries: &[(RecordId, Entry)], selector: &str, scope: Scope) -> Result<usize, CliError> {
     let ambiguous =
         || CliError::usage("the selector matches more than one entry; use the entry id");
+    let candidates: Vec<usize> = (0..entries.len())
+        .filter(|&i| scope.admits(&entries[i].1))
+        .collect();
     let lower = selector.to_ascii_lowercase();
     if (8..=32).contains(&lower.len()) && lower.bytes().all(|b| b.is_ascii_hexdigit()) {
-        let matches: Vec<usize> = (0..entries.len())
+        let matches: Vec<usize> = candidates
+            .iter()
+            .copied()
             .filter(|&i| hex(&entries[i].0).starts_with(&lower))
             .collect();
         match matches.as_slice() {
             // An id match wins only when no other entry has that exact title.
             [index] => {
-                if (0..entries.len()).any(|i| i != *index && entries[i].1.title() == selector) {
+                if candidates
+                    .iter()
+                    .any(|&i| i != *index && entries[i].1.title() == selector)
+                {
                     return Err(ambiguous());
                 }
                 return Ok(*index);
@@ -522,7 +641,9 @@ fn select(entries: &[(RecordId, Entry)], selector: &str) -> Result<usize, CliErr
         }
     }
     for exact in [true, false] {
-        let matches: Vec<usize> = (0..entries.len())
+        let matches: Vec<usize> = candidates
+            .iter()
+            .copied()
             .filter(|&i| {
                 let title = entries[i].1.title();
                 if exact {
@@ -538,7 +659,10 @@ fn select(entries: &[(RecordId, Entry)], selector: &str) -> Result<usize, CliErr
             _ => return Err(ambiguous()),
         }
     }
-    Err(CliError::not_found("entry not found"))
+    Err(CliError::not_found(match scope {
+        Scope::Trashed => "entry not found in the trash",
+        Scope::Live | Scope::All => "entry not found",
+    }))
 }
 
 fn selector<'a>(parsed: &'a Parsed, command: &str) -> Result<&'a str, CliError> {
@@ -553,18 +677,34 @@ fn get(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     if let Some(field) = field
         && !matches!(
             field,
-            "id" | "title" | "username" | "password" | "url" | "notes"
+            "id" | "title" | "username" | "password" | "url" | "notes" | "category"
         )
     {
         return Err(CliError::usage(
-            "--field must be id, title, username, password, url, or notes",
+            "--field must be id, title, username, password, url, notes, or category",
         ));
     }
     parsed.exclusive("--field", "--show-password")?;
+    parsed.exclusive("--custom", "--show-password")?;
+    parsed.exclusive("--custom", "--field")?;
+    let custom = parsed.str_value("--custom")?;
     let unlocked = ctx.unlock()?;
     ctx.prompter.ensure_consumed()?;
     let entries = unlocked.entries()?;
-    let (id, entry) = &entries[select(&entries, selector)?];
+    let (id, entry) = &entries[select(&entries, selector, Scope::Live)?];
+    if let Some(name) = custom {
+        let field = entry
+            .custom_field(name)
+            .ok_or_else(|| CliError::not_found("the entry has no custom field with that name"))?;
+        // A hidden value is printed exactly, like --field password, so
+        // scripts can use it; a text value is escaped like other fields.
+        let value: Zeroizing<String> = Zeroizing::new(match field.kind() {
+            CustomFieldKind::Hidden => field.value().to_owned(),
+            CustomFieldKind::Text => display(field.value()),
+        });
+        println!("{}", *value);
+        return Ok(OK);
+    }
     if let Some(field) = field {
         let value: Zeroizing<String> = Zeroizing::new(match field {
             "id" => hex(id),
@@ -573,16 +713,18 @@ fn get(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
             // The password is printed exactly, so scripts can use it.
             "password" => entry.password().to_owned(),
             "url" => display(entry.url()),
+            "category" => display(entry.category().unwrap_or_default()),
             _ => display_lines(entry.notes()),
         });
         println!("{}", *value);
         return Ok(OK);
     }
+    let show = parsed.has("--show-password");
     let mut out = Zeroizing::new(String::new());
     let _ = writeln!(out, "id: {}", hex(id));
     let _ = writeln!(out, "title: {}", display(entry.title()));
     let _ = writeln!(out, "username: {}", display(entry.username()));
-    if parsed.has("--show-password") {
+    if show {
         let _ = writeln!(out, "password: {}", display(entry.password()));
     } else if entry.password().is_empty() {
         let _ = writeln!(out, "password: (none)");
@@ -594,11 +736,32 @@ fn get(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     }
     let _ = writeln!(out, "url: {}", display(entry.url()));
     let _ = writeln!(out, "notes: {}", display(entry.notes()));
-    let _ = writeln!(out, "tags: {}", entry.tags().join(", "));
+    let _ = writeln!(out, "tags: {}", display(&entry.tags().join(", ")));
+    let _ = writeln!(
+        out,
+        "category: {}",
+        entry
+            .category()
+            .map_or_else(|| "(none)".to_owned(), display)
+    );
+    for custom in entry.custom_fields() {
+        let value = match custom.kind() {
+            CustomFieldKind::Hidden if !show => {
+                "******** (hidden; use --show-password or --custom NAME)".to_owned()
+            }
+            CustomFieldKind::Text | CustomFieldKind::Hidden => display(custom.value()),
+        };
+        let _ = writeln!(out, "field {}: {value}", display(custom.name()));
+    }
     let _ = writeln!(
         out,
         "favorite: {}",
         if entry.favorite() { "yes" } else { "no" }
+    );
+    let _ = writeln!(
+        out,
+        "former passwords: {} (see lvault history)",
+        entry.password_history().len()
     );
     let _ = writeln!(out, "created: {}", entry.created());
     let _ = write!(out, "modified: {}", entry.modified());
@@ -615,14 +778,17 @@ fn print_summary(entries: &[&(RecordId, Entry)]) {
 
 fn list(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     let tag = parsed.str_value("--tag")?;
+    let category = parsed.str_value("--category")?;
     let favorites = parsed.has("--favorites");
     let unlocked = ctx.unlock()?;
     ctx.prompter.ensure_consumed()?;
     let entries = unlocked.entries()?;
     let shown: Vec<_> = entries
         .iter()
+        .filter(|(_, entry)| !entry.is_trashed())
         .filter(|(_, entry)| !favorites || entry.favorite())
         .filter(|(_, entry)| tag.is_none_or(|tag| entry.tags().iter().any(|t| t == tag)))
+        .filter(|(_, entry)| category.is_none_or(|category| entry.category() == Some(category)))
         .collect();
     print_summary(&shown);
     Ok(OK)
@@ -641,10 +807,14 @@ fn search(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     let entries = unlocked.entries()?;
     let shown: Vec<_> = entries
         .iter()
+        .filter(|(_, entry)| !entry.is_trashed())
         .filter(|(_, entry)| {
             entry.title().to_lowercase().contains(&query)
                 || entry.username().to_lowercase().contains(&query)
                 || entry.url().to_lowercase().contains(&query)
+                || entry
+                    .category()
+                    .is_some_and(|category| category.to_lowercase().contains(&query))
                 || entry
                     .tags()
                     .iter()
@@ -660,12 +830,14 @@ fn edit(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     parsed.exclusive("--password", "--generate")?;
     parsed.exclusive("--notes", "--clear-notes")?;
     parsed.exclusive("--favorite", "--no-favorite")?;
+    parsed.exclusive("--category", "--clear-category")?;
     if uses_generator_options(parsed) && !parsed.has("--generate") {
         return Err(CliError::usage("generator options need --generate"));
     }
     let changes = EDIT_OPTIONS
         .iter()
         .filter(|option| !GENERATOR_OPTIONS.iter().any(|g| g.name == option.name))
+        .filter(|option| option.name != "--hidden")
         .any(|option| parsed.has(option.name));
     if !changes {
         return Err(CliError::usage("edit needs at least one change"));
@@ -673,19 +845,31 @@ fn edit(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     if parsed.has("--generate") {
         generator_length(parsed)?;
     }
+    let (fields, removed_fields) = custom_field_names(parsed)?;
+    let category = parsed.str_value("--category")?;
+    if let Some(category) = category {
+        // Validate before asking for any secret.
+        Entry::new("probe", 0)?.set_category(Some(category))?;
+    }
     let mut unlocked = ctx.unlock()?;
     let entries = unlocked.entries()?;
-    let index = select(&entries, selector)?;
+    let index = select(&entries, selector, Scope::Live)?;
     let (id, original) = &entries[index];
     let mut entry = original.clone();
+    let time = now();
     if let Some(title) = parsed.str_value("--title")? {
         entry.set_title(title)?;
         if entries
             .iter()
             .any(|(other, existing)| other != id && existing.title() == entry.title())
         {
-            return Err(CliError::conflict(
-                "an entry with this title already exists",
+            return Err(title_conflict());
+        }
+    }
+    for name in &removed_fields {
+        if !entry.remove_custom_field(name) {
+            return Err(CliError::not_found(
+                "the entry has no custom field with that name; nothing was changed",
             ));
         }
     }
@@ -701,6 +885,12 @@ fn edit(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     if parsed.has("--no-favorite") {
         entry.set_favorite(false);
     }
+    if category.is_some() {
+        entry.set_category(category)?;
+    }
+    if parsed.has("--clear-category") {
+        entry.set_category(None)?;
+    }
     let mut tags: Vec<String> = if parsed.has("--clear-tags") {
         Vec::new()
     } else {
@@ -710,8 +900,11 @@ fn edit(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     tags.retain(|tag| !removed.contains(&tag.as_str()));
     tags.extend(parsed.str_values("--tag")?.into_iter().map(str::to_owned));
     entry.set_tags(tags)?;
+    let mut history_dropped = false;
     if parsed.has("--password") || parsed.has("--generate") {
-        entry.set_password(entry_password(&mut ctx.prompter, parsed)?)?;
+        // The replaced password goes to the history with this time.
+        let change = entry.change_password(entry_password(&mut ctx.prompter, parsed)?, time)?;
+        history_dropped = change == PasswordChange::HistoryDropped;
     }
     if parsed.has("--notes") {
         entry.set_notes(entry_notes(&mut ctx.prompter)?)?;
@@ -719,52 +912,273 @@ fn edit(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     if parsed.has("--clear-notes") {
         entry.set_notes(Zeroizing::new(String::new()))?;
     }
+    read_custom_fields(
+        &mut ctx.prompter,
+        &mut entry,
+        &fields,
+        parsed.has("--hidden"),
+    )?;
     ctx.prompter.ensure_consumed()?;
-    entry.set_modified(now().max(entry.created()));
-    let encoded = entry.encode()?;
-    let staged = unlocked
-        .session
-        .put_record(&unlocked.opened.snapshot, id, &encoded)?;
-    unlocked.commit(&staged.snapshot)?;
+    entry.set_modified(time.max(entry.created()));
+    unlocked.put(id, &entry)?;
     println!(
         "Updated entry {} ({})",
+        short_id(id),
+        display(entry.title())
+    );
+    if history_dropped {
+        eprintln!(
+            "note: the previous password was too large to keep in the history, so the password history of this entry was emptied"
+        );
+    }
+    Ok(OK)
+}
+
+/// Refuse a command that needs a yes/no answer when secrets come from
+/// standard input and `--yes` is missing. Checked before unlocking.
+fn require_yes_in_stdin_mode(
+    ctx: &Context,
+    parsed: &Parsed,
+    command: &str,
+) -> Result<bool, CliError> {
+    let confirmed = parsed.has("--yes");
+    if !confirmed && ctx.prompter.stdin_mode() {
+        return Err(CliError::usage(format!(
+            "{command} with --passphrase-stdin needs --yes"
+        )));
+    }
+    Ok(confirmed)
+}
+
+fn remove(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let selector = selector(parsed, "remove")?;
+    let purge = parsed.has("--purge");
+    let confirmed = require_yes_in_stdin_mode(ctx, parsed, "remove")?;
+    let mut unlocked = ctx.unlock()?;
+    let entries = unlocked.entries()?;
+    let scope = if purge { Scope::All } else { Scope::Live };
+    let (id, entry) = &entries[select(&entries, selector, scope)?];
+    ctx.prompter.ensure_consumed()?;
+    let question = if purge {
+        format!(
+            "Permanently delete entry {} ({})? This cannot be undone.",
+            short_id(id),
+            display(entry.title())
+        )
+    } else {
+        format!(
+            "Move entry {} ({}) to the trash?",
+            short_id(id),
+            display(entry.title())
+        )
+    };
+    if !confirmed && !ctx.prompter.confirm(&question)? {
+        println!("Nothing was removed.");
+        return Ok(OK);
+    }
+    if purge {
+        let staged = unlocked
+            .session
+            .remove_record(&unlocked.opened.snapshot, id)?;
+        unlocked.commit(&staged.snapshot)?;
+        println!(
+            "Permanently deleted entry {} ({})",
+            short_id(id),
+            display(entry.title())
+        );
+        return Ok(OK);
+    }
+    let mut trashed = entry.clone();
+    let time = now();
+    trashed.trash(time);
+    trashed.set_modified(time.max(trashed.created()));
+    unlocked.put(id, &trashed)?;
+    println!(
+        "Moved entry {} ({}) to the trash. Restore it with lvault untrash {}; lvault empty-trash deletes it permanently.",
+        short_id(id),
+        display(entry.title()),
+        short_id(id)
+    );
+    Ok(OK)
+}
+
+fn trash_list(ctx: &mut Context) -> Result<u8, CliError> {
+    let unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
+    let entries = unlocked.entries()?;
+    for (id, entry) in entries.iter().filter(|(_, entry)| entry.is_trashed()) {
+        println!(
+            "{}  {}  (trashed {})",
+            short_id(id),
+            display(entry.title()),
+            entry.trashed_at().unwrap_or_default()
+        );
+    }
+    Ok(OK)
+}
+
+fn untrash(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let selector = selector(parsed, "untrash")?;
+    let mut unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
+    let entries = unlocked.entries()?;
+    let (id, entry) = &entries[select(&entries, selector, Scope::Trashed)?];
+    let mut restored = entry.clone();
+    restored.restore();
+    restored.set_modified(now().max(restored.created()));
+    unlocked.put(id, &restored)?;
+    println!(
+        "Restored entry {} ({}) from the trash",
         short_id(id),
         display(entry.title())
     );
     Ok(OK)
 }
 
-fn remove(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
-    let selector = selector(parsed, "remove")?;
-    let confirmed = parsed.has("--yes");
-    if !confirmed && ctx.prompter.stdin_mode() {
-        return Err(CliError::usage(
-            "remove with --passphrase-stdin needs --yes",
-        ));
-    }
+fn empty_trash(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let confirmed = require_yes_in_stdin_mode(ctx, parsed, "empty-trash")?;
     let mut unlocked = ctx.unlock()?;
-    let entries = unlocked.entries()?;
-    let (id, entry) = &entries[select(&entries, selector)?];
     ctx.prompter.ensure_consumed()?;
+    let entries = unlocked.entries()?;
+    let ids: Vec<RecordId> = entries
+        .iter()
+        .filter(|(_, entry)| entry.is_trashed())
+        .map(|(id, _)| *id)
+        .collect();
+    if ids.is_empty() {
+        println!("The trash is empty; nothing was deleted.");
+        return Ok(OK);
+    }
     if !confirmed
         && !ctx.prompter.confirm(&format!(
-            "Remove entry {} ({})?",
+            "Permanently delete {} entries in the trash? This cannot be undone.",
+            ids.len()
+        ))?
+    {
+        println!("Nothing was deleted.");
+        return Ok(OK);
+    }
+    // Chain the removals so that one commit deletes every trashed entry.
+    let mut staged: Option<Staged> = None;
+    for id in &ids {
+        let next = match &staged {
+            None => unlocked
+                .session
+                .remove_record(&unlocked.opened.snapshot, id)?,
+            Some(previous) => previous.session.remove_record(&previous.snapshot, id)?,
+        };
+        staged = Some(next);
+    }
+    if let Some(staged) = staged {
+        unlocked.commit(&staged.snapshot)?;
+    }
+    println!("Permanently deleted {} entries from the trash.", ids.len());
+    Ok(OK)
+}
+
+fn history(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let selector = selector(parsed, "history")?;
+    parsed.exclusive("--clear", "--show-passwords")?;
+    let clear = parsed.has("--clear");
+    if parsed.has("--yes") && !clear {
+        return Err(CliError::usage("--yes needs --clear"));
+    }
+    let confirmed = if clear {
+        require_yes_in_stdin_mode(ctx, parsed, "history --clear")?
+    } else {
+        false
+    };
+    let mut unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
+    let entries = unlocked.entries()?;
+    let (id, entry) = &entries[select(&entries, selector, Scope::Live)?];
+    let former = entry.password_history();
+    if !clear {
+        if former.is_empty() {
+            println!(
+                "Entry {} ({}) has no former passwords.",
+                short_id(id),
+                display(entry.title())
+            );
+            return Ok(OK);
+        }
+        let show = parsed.has("--show-passwords");
+        let mut out = Zeroizing::new(String::new());
+        // Newest first; each line gives the time that password was replaced.
+        for (number, item) in former.iter().rev().enumerate() {
+            let _ = write!(out, "{}  replaced {}", number + 1, item.replaced_at());
+            if show {
+                let _ = write!(out, "  password: {}", display(item.password()));
+            }
+            out.push('\n');
+        }
+        print!("{}", *out);
+        return Ok(OK);
+    }
+    if former.is_empty() {
+        println!("There are no former passwords to clear.");
+        return Ok(OK);
+    }
+    if !confirmed
+        && !ctx.prompter.confirm(&format!(
+            "Delete {} former password(s) of entry {} ({})? This cannot be undone.",
+            former.len(),
             short_id(id),
             display(entry.title())
         ))?
     {
-        println!("Nothing was removed.");
+        println!("Nothing was cleared.");
         return Ok(OK);
     }
-    let staged = unlocked
-        .session
-        .remove_record(&unlocked.opened.snapshot, id)?;
-    unlocked.commit(&staged.snapshot)?;
+    let mut cleared = entry.clone();
+    cleared.clear_password_history();
+    cleared.set_modified(now().max(cleared.created()));
+    unlocked.put(id, &cleared)?;
     println!(
-        "Removed entry {} ({})",
+        "Cleared the password history of entry {} ({})",
         short_id(id),
         display(entry.title())
     );
+    Ok(OK)
+}
+
+fn duplicates(ctx: &mut Context) -> Result<u8, CliError> {
+    let unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
+    let entries = unlocked.entries()?;
+    let indexed: Vec<(usize, &Entry)> = entries
+        .iter()
+        .enumerate()
+        .map(|(index, (_, entry))| (index, entry))
+        .collect();
+    let groups = duplicate_groups(&indexed);
+    let describe = |members: &[usize]| {
+        members
+            .iter()
+            .map(|&index| {
+                let (id, entry) = &entries[index];
+                format!("{} ({})", short_id(id), display(entry.title()))
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for (heading, found) in [
+        ("Entries that share a password", &groups.same_password),
+        (
+            "Entries with the same login (website host and username)",
+            &groups.same_login,
+        ),
+    ] {
+        if found.is_empty() {
+            println!("{heading}: none");
+            continue;
+        }
+        println!("{heading}:");
+        for members in found {
+            println!("  {}", describe(members));
+        }
+    }
+    println!("Entries in the trash are not compared. Passwords are never shown.");
     Ok(OK)
 }
 
@@ -1137,23 +1551,41 @@ mod tests {
             (id(0xab), entry("mail")),
             (id(0xcd), entry("Bank")),
         ];
-        assert_eq!(select(&entries, "aa111111").unwrap(), 0);
+        assert_eq!(select(&entries, "aa111111", Scope::Live).unwrap(), 0);
         let shadowed = vec![(id(0xaa), entry("Mail")), (id(0xcd), entry("aa111111"))];
         assert_eq!(
-            select(&shadowed, "aa111111").unwrap_err().code,
+            select(&shadowed, "aa111111", Scope::Live).unwrap_err().code,
             crate::error::USAGE
         );
-        assert_eq!(select(&entries, &hex(&id(0xcd))).unwrap(), 2);
-        assert_eq!(select(&entries, "Mail").unwrap(), 0);
-        assert_eq!(select(&entries, "bank").unwrap(), 2);
+        assert_eq!(select(&entries, &hex(&id(0xcd)), Scope::Live).unwrap(), 2);
+        assert_eq!(select(&entries, "Mail", Scope::Live).unwrap(), 0);
+        assert_eq!(select(&entries, "bank", Scope::Live).unwrap(), 2);
         assert_eq!(
-            select(&entries, "MAIL").unwrap_err().code,
+            select(&entries, "MAIL", Scope::Live).unwrap_err().code,
             crate::error::USAGE
         );
         assert_eq!(
-            select(&entries, "missing").unwrap_err().code,
+            select(&entries, "missing", Scope::Live).unwrap_err().code,
             crate::error::NOT_FOUND
         );
+    }
+
+    #[test]
+    fn selection_respects_the_trash_scope() {
+        let mut trashed = entry("Old");
+        trashed.trash(5);
+        let entries = vec![(id(0xaa), entry("Mail")), (id(0xbb), trashed)];
+        assert_eq!(
+            select(&entries, "Old", Scope::Live).unwrap_err().code,
+            crate::error::NOT_FOUND
+        );
+        assert_eq!(select(&entries, "old", Scope::Trashed).unwrap(), 1);
+        assert_eq!(
+            select(&entries, "Mail", Scope::Trashed).unwrap_err().code,
+            crate::error::NOT_FOUND
+        );
+        assert_eq!(select(&entries, "bb111111", Scope::All).unwrap(), 1);
+        assert_eq!(select(&entries, "Mail", Scope::All).unwrap(), 0);
     }
 
     #[test]

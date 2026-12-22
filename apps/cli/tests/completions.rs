@@ -18,7 +18,7 @@ macro_rules! not_run {
     }};
 }
 
-const COMMANDS: [&str; 21] = [
+const COMMANDS: [&str; 26] = [
     "init",
     "unlock",
     "lock",
@@ -29,6 +29,11 @@ const COMMANDS: [&str; 21] = [
     "search",
     "edit",
     "remove",
+    "trash",
+    "untrash",
+    "empty-trash",
+    "history",
+    "duplicates",
     "generate",
     "backup",
     "export",

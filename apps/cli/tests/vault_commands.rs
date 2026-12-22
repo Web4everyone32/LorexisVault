@@ -292,7 +292,8 @@ fn credential_workflow_round_trips_without_plaintext_on_disk() {
     expect(&output, 2);
     let output = sandbox.vault(&["remove", "Bank", "--yes"], &lines(&[PASSPHRASE]));
     expect(&output, 0);
-    assert!(stdout(&output).contains("Removed entry"));
+    assert!(stdout(&output).contains("to the trash"));
+    // A trashed entry no longer matches ordinary selectors.
     let output = sandbox.vault(&["remove", "Bank", "--yes"], &lines(&[PASSPHRASE]));
     expect(&output, 5);
 
@@ -300,6 +301,12 @@ fn credential_workflow_round_trips_without_plaintext_on_disk() {
     expect(&output, 0);
     assert_eq!(stdout(&output).lines().count(), 1);
 
+    // The trashed entry keeps its record until the trash is emptied.
+    let output = sandbox.vault(&["status"], "");
+    expect(&output, 0);
+    assert!(stdout(&output).contains("records: 2"));
+    let output = sandbox.vault(&["empty-trash", "--yes"], &lines(&[PASSPHRASE]));
+    expect(&output, 0);
     let output = sandbox.vault(&["status"], "");
     expect(&output, 0);
     assert!(stdout(&output).contains("records: 1"));
@@ -517,6 +524,11 @@ fn every_command_has_help() {
         "search",
         "edit",
         "remove",
+        "trash",
+        "untrash",
+        "empty-trash",
+        "history",
+        "duplicates",
         "generate",
         "backup",
         "export",
@@ -1033,6 +1045,31 @@ fn unread_standard_input_lines_exit_2_before_any_change() {
             &[PASSPHRASE, ENTRY_PASSWORD, ENTRY_PASSWORD, EXTRA],
         ),
         (&["remove", "Mail", "--yes"], &[PASSPHRASE, EXTRA]),
+        (
+            &["remove", "Mail", "--purge", "--yes"],
+            &[PASSPHRASE, EXTRA],
+        ),
+        (&["trash"], &[PASSPHRASE, EXTRA]),
+        (&["untrash", "Mail"], &[PASSPHRASE, EXTRA]),
+        (&["empty-trash", "--yes"], &[PASSPHRASE, EXTRA]),
+        (&["history", "Mail"], &[PASSPHRASE, EXTRA]),
+        (
+            &["history", "Mail", "--clear", "--yes"],
+            &[PASSPHRASE, EXTRA],
+        ),
+        (&["duplicates"], &[PASSPHRASE, EXTRA]),
+        (
+            &["add", "New", "--field-set", "pin", "--hidden"],
+            &[PASSPHRASE, ENTRY_PASSWORD, ENTRY_PASSWORD, "1234", EXTRA],
+        ),
+        (
+            &["edit", "Mail", "--field-set", "pin"],
+            &[PASSPHRASE, "1234", EXTRA],
+        ),
+        (
+            &["edit", "Mail", "--category", "Work"],
+            &[PASSPHRASE, EXTRA],
+        ),
         (&["backup", &copy_arg], &[PASSPHRASE, EXTRA]),
         (
             &["export", &second_arg],

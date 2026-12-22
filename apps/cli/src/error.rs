@@ -169,6 +169,14 @@ impl From<EntryError> for CliError {
         match error {
             EntryError::InvalidField(field) => Self::usage(format!("invalid {field} value")),
             EntryError::TooManyTags => Self::usage("too many tags"),
+            EntryError::TooLarge => Self::new(
+                USAGE,
+                "the entry would exceed the 64 KiB limit; nothing was changed",
+            ),
+            EntryError::TooManyCustomFields => Self::new(
+                USAGE,
+                "an entry holds at most 32 custom fields; nothing was changed",
+            ),
             _ => Self::runtime("a vault record is not a supported credential entry"),
         }
     }
@@ -249,5 +257,24 @@ mod tests {
         );
         assert_eq!(CliError::from(EntryError::TooManyTags).code, USAGE);
         assert_eq!(CliError::from(EntryError::Truncated).code, RUNTIME);
+        for error in [EntryError::TooLarge, EntryError::TooManyCustomFields] {
+            let mapped = CliError::from(error);
+            assert_eq!(mapped.code, USAGE, "{error:?}");
+            assert!(mapped.message.contains("nothing was changed"));
+            assert!(!mapped.message.contains("Unsupported arguments"));
+        }
+        assert!(
+            CliError::from(EntryError::TooLarge)
+                .message
+                .contains("64 KiB")
+        );
+        assert_eq!(
+            CliError::from(EntryError::InvalidField(EntryField::CustomFieldName)).code,
+            USAGE
+        );
+        assert_eq!(
+            CliError::from(EntryError::UnsortedCustomFields).code,
+            RUNTIME
+        );
     }
 }
