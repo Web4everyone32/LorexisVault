@@ -152,7 +152,8 @@ fn events_carry_the_payload_of_the_contract() {
         (Notice::Locked(LockReason::Idle), "\"idle\""),
         (Notice::Locked(LockReason::Sleep), "\"sleep\""),
         (Notice::Locked(LockReason::Changed), "\"changed\""),
-        (Notice::ClipboardCleared, "null"),
+        (Notice::Clipboard(Cleared::Removed), "\"removed\""),
+        (Notice::Clipboard(Cleared::Failed), "\"failed\""),
     ] {
         crate::emit(mock.app.handle(), notice);
         let received = seen.recv_timeout(std::time::Duration::from_secs(5));
@@ -221,6 +222,7 @@ fn every_command_accepts_the_arguments_of_the_contract() {
         ("entry_trash", json!({ "id": "00" })),
         ("entry_untrash", json!({ "id": "00" })),
         ("entry_purge", json!({ "id": "00" })),
+        ("entry_clear_history", json!({ "id": "00" })),
         ("trash_empty", json!({})),
         (
             "password_generate",

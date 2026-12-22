@@ -25,6 +25,7 @@ const COMMANDS: &[&str] = &[
     "entry_trash",
     "entry_untrash",
     "entry_purge",
+    "entry_clear_history",
     "trash_empty",
     "password_generate",
     "password_copy",

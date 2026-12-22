@@ -12,6 +12,7 @@ export type ErrorCode =
   | "notFound"
   | "conflict"
   | "busy"
+  | "dialogOpen"
   | "alreadyExists"
   | "unsupportedFile"
   | "damaged"
@@ -96,6 +97,8 @@ export interface EntryDetail {
   created: number;
   modified: number;
   trashedAt: number | null;
+  /** Only in the answer to a save: the replaced password did not fit, so all former ones are gone. */
+  historyDropped: boolean;
 }
 export type FieldRef =
   | { kind: "username" | "url" | "password" | "notes" }
@@ -138,6 +141,12 @@ export interface PackageInfo {
   file: VaultRef;
   records: number;
 }
+/**
+ * `removed`: the copied value is gone. `replaced`: something else had already
+ * taken its place. `nothing`: no copied value was waiting. `failed`: another
+ * program holds the clipboard, and the value may still be there.
+ */
+export type ClipboardResult = "removed" | "replaced" | "nothing" | "failed";
 export interface Copied {
   clearsInSeconds: number;
 }
@@ -169,12 +178,14 @@ export const api = {
   trash: (id: string) => invoke<void>("entry_trash", { id }),
   untrash: (id: string) => invoke<EntryDetail>("entry_untrash", { id }),
   purge: (id: string) => invoke<void>("entry_purge", { id }),
+  /** Delete the former passwords. Earlier backups keep them. */
+  clearHistory: (id: string) => invoke<EntryDetail>("entry_clear_history", { id }),
   emptyTrash: () => invoke<number>("trash_empty"),
 
   generate: (options: GeneratorOptions) => invoke<string>("password_generate", { options }),
   /** Copy a password the generator just showed. */
   copyGenerated: (value: string) => invoke<Copied>("password_copy", { value }),
-  clearClipboard: () => invoke<void>("clipboard_clear"),
+  clearClipboard: () => invoke<Exclude<ClipboardResult, "failed">>("clipboard_clear"),
 
   changePassphrase: (current: string, next: string) =>
     invoke<void>("vault_change_passphrase", { current, next }),
@@ -199,8 +210,9 @@ export const events = {
   /** The session ended in Rust. Drop all vault state at once. */
   onLocked: (run: (reason: LockReason) => void): Promise<UnlistenFn> =>
     listen<LockReason>("session-locked", (event) => run(event.payload)),
-  /** The clipboard was cleared after its limit. */
-  onClipboardCleared: (run: () => void): Promise<UnlistenFn> => listen("clipboard-cleared", () => run()),
+  /** The clipboard limit passed. After "failed" Rust keeps trying and reports how it ended. */
+  onClipboard: (run: (result: ClipboardResult) => void): Promise<UnlistenFn> =>
+    listen<ClipboardResult>("clipboard-clear", (event) => run(event.payload)),
 };
 
 export function toAppError(error: unknown): AppError {

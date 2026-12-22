@@ -18,7 +18,7 @@ use clipboard::{Keeper, SystemBoard};
 use state::{Notice, Shell};
 
 const LOCKED_EVENT: &str = "session-locked";
-const CLIPBOARD_EVENT: &str = "clipboard-cleared";
+const CLIPBOARD_EVENT: &str = "clipboard-clear";
 
 /// The application could not start. The user has been told where possible.
 #[derive(Clone, Copy, Debug)]
@@ -75,7 +75,7 @@ fn emit<R: Runtime>(app: &AppHandle<R>, notice: Notice) {
     // Fails only when the window is already gone.
     let _ = match notice {
         Notice::Locked(reason) => app.emit(LOCKED_EVENT, reason),
-        Notice::ClipboardCleared => app.emit(CLIPBOARD_EVENT, ()),
+        Notice::Clipboard(cleared) => app.emit(CLIPBOARD_EVENT, cleared),
     };
 }
 

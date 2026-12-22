@@ -223,6 +223,9 @@ pub struct EntryDetail {
     pub created: u64,
     pub modified: u64,
     pub trashed_at: Option<u64>,
+    /// Only in the answer to a save: the replaced password did not fit into
+    /// the entry, so it and all former passwords are gone.
+    pub history_dropped: bool,
 }
 
 /// One field of one entry.

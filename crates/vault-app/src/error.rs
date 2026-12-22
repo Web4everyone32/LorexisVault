@@ -28,6 +28,8 @@ pub enum ErrorCode {
     Conflict,
     /// Another program holds the vault file.
     Busy,
+    /// A file dialog of this application is already open.
+    DialogOpen,
     /// A file already exists at the destination.
     AlreadyExists,
     /// The file is not a vault or package this version can open.

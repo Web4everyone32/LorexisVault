@@ -670,3 +670,38 @@ fn measure_a_thousand_entries() {
         fixture.add(login("new"));
     });
 }
+
+#[test]
+fn former_passwords_can_be_cleared_and_a_dropped_history_is_reported() {
+    let fixture = Fixture::new();
+    let one = fixture.add(login("one"));
+    let mut draft = edit(&one);
+    draft.password = set("synthetic-second");
+    let two = fixture.service.save(draft).unwrap();
+    assert_eq!((two.history.len(), two.history_dropped), (1, false));
+    let cleared = fixture.service.clear_history(&two.id).unwrap();
+    assert!(cleared.history.is_empty() && cleared.has_password);
+    assert_ne!(cleared.revision, two.revision);
+    let same = fixture.service.clear_history(&two.id).unwrap();
+    assert_eq!(same.revision, cleared.revision);
+
+    // Fill the entry until the old password no longer fits beside the new one.
+    let mut draft = edit(&same);
+    draft.password = set(&"p".repeat(4000));
+    let large = fixture.service.save(draft).unwrap();
+    let large = fixture.service.clear_history(&large.id).unwrap();
+    let full = (0..200)
+        .find_map(|step| {
+            let mut draft = edit(&large);
+            draft.notes = set(&"n".repeat(32_000));
+            let filler = "c".repeat(29_900 - step * 8);
+            draft.custom_fields = vec![custom("filler", true, set(&filler))];
+            fixture.service.save(draft).ok()
+        })
+        .unwrap();
+    let mut draft = edit(&full);
+    draft.password = set("synthetic-last");
+    let last = fixture.service.save(draft).unwrap();
+    assert!(last.history_dropped && last.history.is_empty());
+    assert!(!fixture.service.entry(&last.id).unwrap().history_dropped);
+}

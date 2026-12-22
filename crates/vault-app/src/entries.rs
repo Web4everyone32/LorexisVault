@@ -3,11 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::sync::OnceLock;
 
 use vault_core::{
-    CustomFieldKind, Entry, RecordContents, Staged, duplicate_groups, normalized_host,
+    CustomFieldKind, Entry, PasswordChange, RecordContents, Staged, duplicate_groups,
+    normalized_host,
 };
-use vault_crypto::sha256;
+use vault_crypto::{fill_random, sha256};
 use vault_format::v1::RecordId;
 use zeroize::Zeroizing;
 
@@ -76,23 +78,36 @@ fn summary(id: &RecordId, entry: &Entry) -> EntrySummary {
     }
 }
 
-/// The revision of a stored entry: a digest of its ciphertext, which has a
-/// fresh content key and IV after every write. The digest is over public
-/// bytes, so it says nothing about the contents.
-fn revision(snapshot: &vault_format::v1::VaultSnapshot, id: &RecordId) -> Result<String, AppError> {
-    snapshot
-        .records
-        .iter()
-        .find(|row| &row.record_id == id)
-        .map(|row| hex(&sha256(&row.envelope)))
-        .ok_or(AppError::new(ErrorCode::NotFound))
+/// The revision of an entry: a digest of its contents, so that replacing the
+/// vault key, which rewrites every record, leaves it alone. It starts with a
+/// random key of this process, because a plain digest would let whoever sees
+/// it test guesses of the contents.
+fn revision(id: &RecordId, entry: &Entry) -> Result<String, AppError> {
+    static KEY: OnceLock<[u8; 32]> = OnceLock::new();
+    let internal = || AppError::new(ErrorCode::Internal);
+    let key = match KEY.get() {
+        Some(key) => key,
+        None => {
+            let mut key = [0; 32];
+            fill_random(&mut key).map_err(|_| internal())?;
+            KEY.get_or_init(|| key)
+        }
+    };
+    let encoded = entry.encode().map_err(|_| internal())?;
+    let encoded: &[u8] = encoded.as_ref();
+    // Reserved at full size, so that growing leaves no copy behind.
+    let mut input = Zeroizing::new(Vec::with_capacity(48 + encoded.len()));
+    input.extend_from_slice(key);
+    input.extend_from_slice(id.as_bytes());
+    input.extend_from_slice(encoded);
+    Ok(hex(&sha256(&input)))
 }
 
-fn detail(id: &RecordId, entry: &Entry, revision: String) -> EntryDetail {
-    EntryDetail {
+pub(crate) fn detail(id: &RecordId, entry: &Entry) -> Result<EntryDetail, AppError> {
+    Ok(EntryDetail {
         id: hex(id.as_bytes()),
         kind: kind(entry),
-        revision,
+        revision: revision(id, entry)?,
         title: entry.title().to_owned(),
         username: entry.username().to_owned(),
         url: entry.url().to_owned(),
@@ -126,7 +141,8 @@ fn detail(id: &RecordId, entry: &Entry, revision: String) -> EntryDetail {
         created: entry.created(),
         modified: entry.modified(),
         trashed_at: entry.trashed_at(),
-    }
+        history_dropped: false,
+    })
 }
 
 impl Open {
@@ -146,14 +162,6 @@ impl Open {
         decode(&self.vault.read_record(&self.snapshot, id)?)
     }
 
-    pub(crate) fn detail(&self, id: &RecordId, entry: &Entry) -> Result<EntryDetail, AppError> {
-        Ok(detail(id, entry, revision(&self.snapshot, id)?))
-    }
-
-    pub(crate) fn is_current(&self, id: &RecordId, claimed: &str) -> Result<bool, AppError> {
-        Ok(revision(&self.snapshot, id)? == claimed)
-    }
-
     /// Stage `entry` as a new record, or over the record `id`.
     pub(crate) fn stage(
         &self,
@@ -167,7 +175,7 @@ impl Open {
             Some(id) => (id, self.vault.put_record(&self.snapshot, &id, &encoded)?),
             None => self.vault.insert_record(&self.snapshot, &encoded)?,
         };
-        let detail = detail(&id, entry, revision(&staged.snapshot, &id)?);
+        let detail = detail(&id, entry)?;
         Ok((staged, detail))
     }
 
@@ -304,7 +312,13 @@ pub(crate) fn stamp(entry: &mut Entry, now: u64) {
 }
 
 /// Turn a draft into the entry to store. `stored` is the entry being edited.
-pub(crate) fn apply(draft: EntryDraft, stored: Option<Entry>, now: u64) -> Result<Entry, AppError> {
+/// Also returns whether the replaced password did not fit into the history,
+/// which is then gone.
+pub(crate) fn apply(
+    draft: EntryDraft,
+    stored: Option<Entry>,
+    now: u64,
+) -> Result<(Entry, bool), AppError> {
     check_kind(&draft, stored.as_ref())?;
     check_custom_fields(&draft, stored.as_ref())?;
     let mut entry = match stored {
@@ -367,13 +381,15 @@ pub(crate) fn apply(draft: EntryDraft, stored: Option<Entry>, now: u64) -> Resul
         }
     }
     // Last, because it drops old history to fit the final size.
+    let mut dropped = false;
     if let SecretEdit::Set { value } = draft.password {
-        entry
+        let change = entry
             .change_password(value.into_inner(), now)
             .map_err(|_| AppError::invalid("password"))?;
+        dropped = change == PasswordChange::HistoryDropped;
     }
     stamp(&mut entry, now);
-    Ok(entry)
+    Ok((entry, dropped))
 }
 
 fn field_kind(hidden: bool) -> CustomFieldKind {

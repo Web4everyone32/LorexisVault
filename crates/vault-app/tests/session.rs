@@ -241,7 +241,8 @@ fn the_session_works_after_a_passphrase_change_and_a_rotation() {
     fixture.service.rotate_key(secret(NEXT)).unwrap();
     fixture.add(login("three"));
     let after = fixture.service.entry(&first.id).unwrap();
-    assert_ne!(after.revision, first.revision);
+    // The contents are the same, so an edit begun before can still be saved.
+    assert_eq!(after.revision, first.revision);
 
     fixture.service.lock();
     assert_eq!(code(fixture.unlock(PASSPHRASE)), ErrorCode::WrongPassphrase);

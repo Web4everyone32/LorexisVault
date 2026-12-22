@@ -19,7 +19,9 @@ use crate::dialogs::vault_ref;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Notice {
     Locked(LockReason),
-    ClipboardCleared,
+    /// How clearing the clipboard after its limit went. A failure is reported
+    /// once and retried until it ends another way.
+    Clipboard(Cleared),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -39,6 +41,7 @@ pub struct Shell {
     ends: Mutex<u64>,
     /// An idle lock left the clipboard to be cleared.
     clear_wanted: AtomicBool,
+    clear_failed: AtomicBool,
     /// The last known settings, readable while the service is busy.
     settings: Mutex<Settings>,
     new_vault: Mutex<Option<PathBuf>>,
@@ -67,6 +70,7 @@ impl Shell {
             epoch: AtomicU64::new(0),
             ends: Mutex::new(0),
             clear_wanted: AtomicBool::new(false),
+            clear_failed: AtomicBool::new(false),
             new_vault: Mutex::new(None),
             package: Mutex::new(None),
             dialog_open: AtomicBool::new(false),
@@ -139,14 +143,15 @@ impl Shell {
         let cleared = {
             let mut clipboard = hold(&self.clipboard);
             if self.clear_wanted.swap(false, Ordering::SeqCst) {
-                clipboard.clear();
-                Cleared::Nothing
+                clipboard.clear()
             } else {
                 clipboard.tick()
             }
         };
-        if cleared == Cleared::Removed {
-            (self.notify)(Notice::ClipboardCleared);
+        let failed = cleared == Cleared::Failed;
+        let failed_before = self.clear_failed.swap(failed, Ordering::SeqCst);
+        if cleared != Cleared::Nothing && !(failed && failed_before) {
+            (self.notify)(Notice::Clipboard(cleared));
         }
     }
 
@@ -285,11 +290,11 @@ impl Shell {
         })
     }
 
-    pub fn clear_clipboard(&self) -> Result<(), AppError> {
-        if hold(&self.clipboard).clear() == Cleared::Failed {
-            return Err(AppError::new(ErrorCode::Clipboard));
+    pub fn clear_clipboard(&self) -> Result<Cleared, AppError> {
+        match hold(&self.clipboard).clear() {
+            Cleared::Failed => Err(AppError::new(ErrorCode::Clipboard)),
+            cleared => Ok(cleared),
         }
-        Ok(())
     }
 
     // Dialogs.
@@ -297,7 +302,7 @@ impl Shell {
     /// Reserve the one native dialog that may be open.
     pub fn dialog(self: &Arc<Self>) -> Result<DialogTurn, AppError> {
         if self.dialog_open.swap(true, Ordering::SeqCst) {
-            return Err(AppError::new(ErrorCode::Busy));
+            return Err(AppError::new(ErrorCode::DialogOpen));
         }
         Ok(DialogTurn(Arc::clone(self)))
     }
@@ -381,8 +386,32 @@ pub(crate) mod tests {
         fake.with(|state| state.monotonic += u64::from(copied.clears_in_seconds));
         shell.tend_clipboard();
         shell.tend_clipboard();
-        assert_eq!(*notices.lock().unwrap(), [Notice::ClipboardCleared]);
+        assert_eq!(
+            *notices.lock().unwrap(),
+            [Notice::Clipboard(Cleared::Removed)]
+        );
         assert!(fake.with(|state| state.text.is_none()));
+    }
+
+    #[test]
+    fn a_failed_clear_is_reported_once_and_then_how_it_ended() {
+        let (shell, fake, notices) = shell("failed-clear");
+        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        fake.with(|state| {
+            state.monotonic += 3600;
+            state.refuse = true;
+        });
+        shell.tend_clipboard();
+        shell.tend_clipboard();
+        fake.with(|state| state.refuse = false);
+        shell.tend_clipboard();
+        assert_eq!(
+            *notices.lock().unwrap(),
+            [
+                Notice::Clipboard(Cleared::Failed),
+                Notice::Clipboard(Cleared::Removed)
+            ]
+        );
     }
 
     #[test]
@@ -392,7 +421,10 @@ pub(crate) mod tests {
         shell.clear_wanted.store(true, Ordering::SeqCst);
         shell.tend_clipboard();
         assert!(fake.with(|state| state.text.is_none()));
-        assert!(notices.lock().unwrap().is_empty());
+        assert_eq!(
+            *notices.lock().unwrap(),
+            [Notice::Clipboard(Cleared::Removed)]
+        );
     }
 
     #[test]
@@ -453,7 +485,8 @@ pub(crate) mod tests {
             Err(AppError::new(ErrorCode::Clipboard))
         );
         fake.with(|state| state.refuse = false);
-        assert_eq!(shell.clear_clipboard(), Ok(()));
+        // The refused copy never got there.
+        assert_eq!(shell.clear_clipboard(), Ok(Cleared::Replaced));
     }
 
     #[test]
@@ -490,7 +523,10 @@ pub(crate) mod tests {
     fn only_one_dialog_opens_at_a_time() {
         let (shell, _, _) = shell("dialog");
         let turn = shell.dialog().unwrap();
-        assert_eq!(shell.dialog().err(), Some(AppError::new(ErrorCode::Busy)));
+        assert_eq!(
+            shell.dialog().err(),
+            Some(AppError::new(ErrorCode::DialogOpen))
+        );
         drop(turn);
         assert!(shell.dialog().is_ok());
     }

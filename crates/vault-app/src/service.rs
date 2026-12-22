@@ -297,7 +297,7 @@ impl Service {
 
     pub fn entry(&self, id: &str) -> Result<EntryDetail, AppError> {
         let id = entries::parse_id(id)?;
-        self.read(|open| open.detail(&id, &open.read(&id)?))
+        self.read(|open| entries::detail(&id, &open.read(&id)?))
     }
 
     /// Return one field for display or for the clipboard. An empty field is
@@ -323,14 +323,16 @@ impl Service {
                     .revision
                     .as_deref()
                     .ok_or(AppError::invalid("revision"))?;
-                if !exclusive.open.is_current(id, claimed)? {
+                let stored = exclusive.open.read(id)?;
+                if entries::detail(id, &stored)?.revision != claimed {
                     return Err(AppError::new(ErrorCode::Conflict));
                 }
-                Some(exclusive.open.read(id)?)
+                Some(stored)
             }
         };
-        let entry = entries::apply(draft, stored, self.now())?;
-        let (staged, detail) = exclusive.open.stage(id, &entry)?;
+        let (entry, history_dropped) = entries::apply(draft, stored, self.now())?;
+        let (staged, mut detail) = exclusive.open.stage(id, &entry)?;
+        detail.history_dropped = history_dropped;
         self.commit(&exclusive, staged)?;
         Ok(detail)
     }
@@ -350,6 +352,19 @@ impl Service {
             changed
         })
         .map(drop)
+    }
+
+    /// Delete every former password of an entry. Earlier backups keep them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::set_favorite`].
+    pub fn clear_history(&self, id: &str) -> Result<EntryDetail, AppError> {
+        self.edit(id, |entry, _| {
+            let changed = !entry.password_history().is_empty();
+            entry.clear_password_history();
+            changed
+        })
     }
 
     pub fn untrash(&self, id: &str) -> Result<EntryDetail, AppError> {
@@ -619,7 +634,7 @@ impl Service {
         let mut entry = exclusive.open.read(&id)?;
         let now = self.now();
         if !change(&mut entry, now) {
-            return exclusive.open.detail(&id, &entry);
+            return entries::detail(&id, &entry);
         }
         entries::stamp(&mut entry, now);
         let (staged, detail) = exclusive.open.stage(Some(id), &entry)?;

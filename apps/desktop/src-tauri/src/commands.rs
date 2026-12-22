@@ -12,6 +12,7 @@ use vault_app::{
     Overview, PackageInfo, SecretText, SessionView, Settings, VaultRef,
 };
 
+use crate::clipboard::Cleared;
 use crate::dialogs::{self, Kind};
 use crate::state::{Copied, Shell};
 use crate::window;
@@ -42,6 +43,7 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         entry_trash,
         entry_untrash,
         entry_purge,
+        entry_clear_history,
         trash_empty,
         password_generate,
         password_copy,
@@ -205,6 +207,11 @@ async fn entry_purge(shell: Shared<'_>, id: String) -> Reply<()> {
 }
 
 #[tauri::command]
+async fn entry_clear_history(shell: Shared<'_>, id: String) -> Reply<EntryDetail> {
+    blocking(&shell, move |shell| shell.service.clear_history(&id)).await
+}
+
+#[tauri::command]
 async fn trash_empty(shell: Shared<'_>) -> Reply<usize> {
     blocking(&shell, |shell| shell.service.empty_trash()).await
 }
@@ -222,7 +229,7 @@ async fn password_copy(shell: Shared<'_>, value: SecretText) -> Reply<Copied> {
 }
 
 #[tauri::command]
-async fn clipboard_clear(shell: Shared<'_>) -> Reply<()> {
+async fn clipboard_clear(shell: Shared<'_>) -> Reply<Cleared> {
     blocking(&shell, Shell::clear_clipboard).await
 }
 

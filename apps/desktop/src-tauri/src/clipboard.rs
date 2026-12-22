@@ -6,6 +6,7 @@
 use std::hash::{BuildHasher, RandomState};
 use std::time::{Duration, SystemTime};
 
+use serde::Serialize;
 use vault_app::Clock;
 use zeroize::Zeroizing;
 
@@ -23,7 +24,8 @@ pub trait Board: Send {
 }
 
 /// What an attempt to clear found.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Cleared {
     /// Nothing of ours was waiting to be cleared.
     Nothing,

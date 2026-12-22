@@ -25,6 +25,7 @@
     "allow-entry-trash",
     "allow-entry-untrash",
     "allow-entry-purge",
+    "allow-entry-clear-history",
     "allow-trash-empty",
     "allow-password-generate",
     "allow-password-copy",
