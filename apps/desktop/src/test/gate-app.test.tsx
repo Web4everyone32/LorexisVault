@@ -151,10 +151,10 @@ test("a lock that dropped a draft says so until the vault is open again", async 
   lock("idle");
   // The editor reports that it is gone after the lock. That must not hide the loss.
   act(() => useSession.getState().setUnsaved(false));
-  expect(lockStatus()).toHaveTextContent(/editing was not saved/);
+  expect(lockStatus()).toHaveTextContent(/were editing an entry/);
   act(() => useSession.getState().setSession(unlocked));
   lock("idle");
-  expect(lockStatus()).not.toHaveTextContent(/editing was not saved/);
+  expect(lockStatus()).not.toHaveTextContent(/were editing an entry/);
 });
 
 test("reload and print keys do nothing on any screen, and zoom keys still work", async () => {

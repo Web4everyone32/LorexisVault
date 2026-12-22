@@ -154,7 +154,11 @@ impl Shell {
 
     fn drop_copies(&self) {
         self.epoch.fetch_add(1, Ordering::SeqCst);
-        hold(&self.clipboard).clear();
+        let cleared = hold(&self.clipboard).clear();
+        // The interface still shows that an earlier attempt failed.
+        if cleared != Cleared::Failed && self.clear_failed.swap(false, Ordering::SeqCst) {
+            (self.notify)(Notice::Clipboard(cleared));
+        }
     }
 
     /// Clear the clipboard when due or after an idle lock. This may wait for
@@ -450,6 +454,25 @@ pub(crate) mod tests {
             [
                 Notice::Clipboard(Cleared::Failed),
                 Notice::Clipboard(Cleared::Removed)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_later_clearing_resolves_a_reported_failure() {
+        let (shell, fake, notices) = shell("resolved");
+        shell.copy_value(secret("synthetic")).unwrap();
+        fake.with(|state| state.refuse = true);
+        shell.clear_wanted.store(true, Ordering::SeqCst);
+        shell.tend_clipboard();
+        fake.with(|state| state.refuse = false);
+        shell.drop_copies();
+        shell.drop_copies();
+        assert_eq!(
+            *notices.lock().unwrap(),
+            [
+                Notice::Clipboard(Cleared::Failed),
+                Notice::Clipboard(Cleared::Removed),
             ]
         );
     }

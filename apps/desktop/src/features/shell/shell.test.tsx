@@ -355,7 +355,8 @@ test.each([
 });
 
 describe("unsaved changes and the lock", () => {
-  const lost = "The entry you were editing was not saved. Its changes are gone.";
+  const lost =
+    "You were editing an entry when the vault locked. Check it after unlocking, because its last changes may be gone.";
   const lockStatus = () => screen.getByRole("status", { name: "Lock status" });
   async function change() {
     const opened = await openWorkspace();

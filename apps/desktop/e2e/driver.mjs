@@ -194,7 +194,13 @@ export function answerDialog(title, path) {
            $shell.SendKeys('^a')
            $shell.SendKeys('${path.replace(/[+^%~(){}[\]]/g, "{$&}")}')
            Start-Sleep -Milliseconds 500
-           $shell.SendKeys('{ENTER}')`,
+           # The first Enter may only close the list of matching files.
+           foreach ($try in 1..4) {
+             $shell.SendKeys('{ENTER}')
+             Start-Sleep -Seconds 1
+             if (-not $shell.AppActivate('${title}')) { exit 0 }
+           }
+           exit 4`,
         ],
       ]
     : [

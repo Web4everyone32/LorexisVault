@@ -22,7 +22,10 @@ export function LockNews() {
     <div role="status" aria-label="Lock status" className="mb-4 grid gap-2 leading-snug empty:mb-0">
       {ready && reason && <p className="text-emerald">{lockMessage(reason, locksOnMinimize)}</p>}
       {ready && draftLost && (
-        <p className="text-warning">The entry you were editing was not saved. Its changes are gone.</p>
+        <p className="text-warning">
+          You were editing an entry when the vault locked. Check it after unlocking, because its last changes
+          may be gone.
+        </p>
       )}
       {ready && running && (
         <p className="text-muted-foreground">
