@@ -205,7 +205,7 @@ fn every_command_accepts_the_arguments_of_the_contract() {
         ),
         (
             "entry_copy",
-            json!({ "id": "00", "field": { "kind": "history", "index": 0 } }),
+            json!({ "id": "00", "field": { "kind": "history", "index": 0, "revision": "00" } }),
         ),
         (
             "entry_save",
