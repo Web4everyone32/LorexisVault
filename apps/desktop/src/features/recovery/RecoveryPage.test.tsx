@@ -64,7 +64,7 @@ test("a wrong vault passphrase is reported in its field", async () => {
   await user.click(button("Back up"));
   vi.mocked(api.backUp).mockRejectedValue({ code: "wrongPassphrase" });
   await user.type(field("Vault passphrase"), `${PASSPHRASE}{Enter}`);
-  expect(field("Vault passphrase")).toHaveAccessibleDescription(/Nothing was saved/);
+  expect(field("Vault passphrase")).toHaveAccessibleDescription(/not the current passphrase/);
   expect(field("Vault passphrase")).toHaveFocus();
   expect(field("Vault passphrase")).toHaveValue("");
 });

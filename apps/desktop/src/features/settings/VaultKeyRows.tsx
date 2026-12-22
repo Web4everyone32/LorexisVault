@@ -5,7 +5,8 @@ import { FieldError, FormError } from "@/components/form/ErrorMessage";
 import { FormShell } from "@/components/form/FormShell";
 import { PassphraseField, type PassphraseHandle } from "@/components/form/PassphraseField";
 import { newPassphraseProblem, repeatProblem } from "@/components/form/passphrase";
-import { type Task, useErrors, useTask } from "@/components/form/use-form";
+import { type Task, useErrors } from "@/components/form/use-form";
+import { clearOutcome, jobDone, jobFailed, useJobRow, useVaultTask } from "@/components/form/vault-job";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { api, toAppError } from "@/lib/contract";
@@ -19,31 +20,28 @@ interface FormProps {
 }
 
 const wrongCurrent = {
-  wrongPassphrase: "That is not the current passphrase of this vault. Nothing was changed.",
+  wrongPassphrase: "That is not the current passphrase of this vault.",
 };
 
 /** Changing the passphrase and replacing the vault key. Both ask for the passphrase again. */
 export function VaultKeyRows() {
-  const task = useTask();
   const [open, setOpen] = useState<Action | null>(null);
-  const [done, setDone] = useState<Action | null>(null);
+  const states = { passphrase: useJobRow("passphrase"), rotate: useJobRow("rotate") };
+  const tasks = { passphrase: useVaultTask("passphrase"), rotate: useVaultTask("rotate") };
+  const close = () => {
+    clearOutcome();
+    setOpen(null);
+  };
   const row = (action: Action) => ({
+    ...states[action],
     open: open === action,
-    busy: task.busy !== null,
     onOpen: () => {
-      setDone(null);
+      clearOutcome();
       setOpen(action);
     },
-    onClose: () => setOpen(null),
+    onClose: close,
   });
-  const form = (action: Action) => ({
-    task,
-    onDone: () => {
-      setDone(action);
-      setOpen(null);
-    },
-    onCancel: () => setOpen(null),
-  });
+  const form = (action: Action) => ({ task: tasks[action], onDone: () => setOpen(null), onCancel: close });
   return (
     <>
       <ActionRow
@@ -51,10 +49,6 @@ export function VaultKeyRows() {
         title="Vault passphrase"
         description="Changes what opens this vault file. Backups and recovery packages you already have keep the passphrase they were made with."
         action="Change passphrase"
-        result={
-          done === "passphrase" &&
-          "Passphrase changed. Older copies still open with the old one, so make a new backup and delete copies you no longer want."
-        }
       >
         <ChangeForm {...form("passphrase")} />
       </ActionRow>
@@ -63,10 +57,6 @@ export function VaultKeyRows() {
         title="Vault key"
         description="Makes a new key and encrypts every entry again with it. Your passphrase stays the same. This is rarely needed; use it if you think the old key was exposed."
         action="Replace key"
-        result={
-          done === "rotate" &&
-          "Key replaced and every entry encrypted again. Older copies still use the old key, so make a new backup."
-        }
       >
         <RotateForm {...form("rotate")} />
       </ActionRow>
@@ -103,11 +93,13 @@ function ChangeForm({ task, onDone, onCancel }: FormProps) {
       fail({});
       try {
         await api.changePassphrase(currentValue, nextValue);
+        jobDone("passphrase");
         onDone();
       } catch (error) {
         const problem = toAppError(error);
         const { code } = problem;
         const text = errorMessage(problem, wrongCurrent);
+        jobFailed("passphrase", problem, text);
         if (code === "wrongPassphrase") fail({ current: text }, current.current);
         else if (code === "weakPassphrase") fail({ next: text }, next.current);
         else fail({ form: text }, current.current);
@@ -180,11 +172,13 @@ function RotateForm({ task, onDone, onCancel }: FormProps) {
       fail({});
       try {
         await api.rotateKey(value);
+        jobDone("rotate");
         onDone();
       } catch (error) {
         const problem = toAppError(error);
         const { code } = problem;
         const text = errorMessage(problem, wrongCurrent);
+        jobFailed("rotate", problem, text);
         fail(code === "wrongPassphrase" ? { passphrase: text } : { form: text }, passphrase.current);
       }
     });

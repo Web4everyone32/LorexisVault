@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useConceal } from "@/components/common/use-conceal";
 import { FieldError } from "@/components/form/ErrorMessage";
 import { countCharacters, MIN_CHARACTERS } from "@/components/form/passphrase";
 import { Input } from "@/components/ui/input";
@@ -46,6 +47,8 @@ export function PassphraseField({ label, ref, isNew, hint, error, busy, onEdit, 
   const [shown, setShown] = useState(false);
   const [length, setLength] = useState(0);
   const [capsLock, setCapsLock] = useState(false);
+
+  useConceal(shown, () => setShown(false));
 
   useImperativeHandle(ref, () => ({
     read: () => input.current?.value ?? "",

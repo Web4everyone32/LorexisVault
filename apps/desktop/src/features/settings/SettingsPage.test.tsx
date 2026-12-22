@@ -192,9 +192,22 @@ test("replacing the key needs the passphrase and a confirmation", async () => {
   vi.mocked(api.rotateKey).mockRejectedValueOnce({ code: "wrongPassphrase" });
   await user.click(button("Replace vault key"));
   expect(api.rotateKey).toHaveBeenCalledExactlyOnceWith(PASSPHRASE);
-  expect(field("Vault passphrase")).toHaveAccessibleDescription(/Nothing was changed/);
+  expect(field("Vault passphrase")).toHaveAccessibleDescription(/not the current passphrase/);
 
   vi.mocked(api.rotateKey).mockResolvedValueOnce(undefined);
   await user.type(field("Vault passphrase"), `${PASSPHRASE}{Enter}`);
   expect(screen.getByText(/Key replaced/)).toBeInTheDocument();
+});
+
+test("the third-party licenses open in a dialog that a keyboard can scroll and close", async () => {
+  const user = userEvent.setup();
+  render(<SettingsPage />);
+  await user.click(button("Third-party licenses"));
+  const texts = await screen.findByRole("region", { name: "License texts" });
+  expect(texts).not.toBeEmptyDOMElement();
+  expect(texts).toHaveAttribute("tabindex", "0");
+  await expectAccessible(document.body);
+  await user.keyboard("{Escape}");
+  expect(texts).not.toBeInTheDocument();
+  expect(button("Third-party licenses")).toHaveFocus();
 });

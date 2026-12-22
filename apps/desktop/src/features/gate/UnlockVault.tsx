@@ -5,16 +5,15 @@ import { FormShell } from "@/components/form/FormShell";
 import { PassphraseField, type PassphraseHandle } from "@/components/form/PassphraseField";
 import { type Task, useErrors } from "@/components/form/use-form";
 import { enter } from "@/features/gate/enter";
+import { LockNews } from "@/features/gate/LockNews";
 import { api, toAppError } from "@/lib/contract";
-import { errorMessage, lockMessage } from "@/lib/messages";
+import { errorMessage } from "@/lib/messages";
 import { useSession } from "@/state/session";
 
 const LOCKED_MEANWHILE = "The vault was locked again while it was opening. Enter your passphrase once more.";
 
 export function UnlockVault({ task }: { task: Task }) {
   const vault = useSession((state) => state.session?.vault);
-  const reason = useSession((state) => state.lockReason);
-  const locksOnMinimize = useSession((state) => state.settings?.lockOnMinimize ?? false);
   const { errors, fail, clear } = useErrors<"passphrase">();
   const passphrase = useRef<PassphraseHandle>(null);
   const busy = task.busy !== null;
@@ -50,7 +49,7 @@ export function UnlockVault({ task }: { task: Task }) {
 
   return (
     <>
-      {reason && <p className="mb-3 text-emerald">{lockMessage(reason, locksOnMinimize)}</p>}
+      <LockNews />
       <h1 className="font-semibold text-3xl tracking-tight [overflow-wrap:anywhere]">
         Unlock {vault?.name ?? "your vault"}
       </h1>

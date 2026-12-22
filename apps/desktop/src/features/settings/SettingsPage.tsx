@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { changeSettings, useSaveStatus } from "@/features/settings/change-settings";
 import { NumberSetting } from "@/features/settings/NumberSetting";
+import { ThirdPartyLicenses } from "@/features/settings/ThirdPartyLicenses";
 import { VaultKeyRows } from "@/features/settings/VaultKeyRows";
 import type { GeneratorOptions, Theme } from "@/lib/contract";
 import { useSession } from "@/state/session";
@@ -195,6 +196,12 @@ export function SettingsPage() {
           <div>
             <dt>License</dt>
             <dd>Apache-2.0</dd>
+          </div>
+          <div>
+            <dt>Included work</dt>
+            <dd>
+              <ThirdPartyLicenses />
+            </dd>
           </div>
         </dl>
       </Group>

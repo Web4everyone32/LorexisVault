@@ -1,0 +1,41 @@
+import { useEffect, useState } from "react";
+import { JobResult } from "@/components/form/JobResult";
+import { jobs, useVaultJob, vaultKey } from "@/components/form/vault-job";
+import { lockMessage } from "@/lib/messages";
+import { useSession } from "@/state/session";
+
+/** Why the vault is locked, and what became of work that the lock overtook. */
+export function LockNews() {
+  const vault = useSession((state) => vaultKey(state.session?.vault));
+  const reason = useSession((state) => state.lockReason);
+  const draftLost = useSession((state) => state.unsaved);
+  const locksOnMinimize = useSession((state) => state.settings?.lockOnMinimize ?? false);
+  const job = useVaultJob();
+  // A live region is read only when it changes after it exists.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+
+  const mine = job.vault !== null && job.vault === vault;
+  const running = mine && job.busy === "work" && job.action;
+  const outcome = mine && !job.busy ? job.outcome : null;
+  return (
+    <div role="status" aria-label="Lock status" className="mb-4 grid gap-2 leading-snug empty:mb-0">
+      {ready && reason && <p className="text-emerald">{lockMessage(reason, locksOnMinimize)}</p>}
+      {ready && draftLost && (
+        <p className="text-warning">The entry you were editing was not saved. Its changes are gone.</p>
+      )}
+      {ready && running && (
+        <p className="text-muted-foreground">
+          {jobs[running].running} This was still running when the vault locked.
+          {running === "passphrase" && " Wait here to see which passphrase applies."}
+        </p>
+      )}
+      {ready && outcome && <JobResult outcome={outcome} />}
+      {ready && outcome && !outcome.uncertain && job.action === "passphrase" && (
+        <p className="font-medium">
+          {outcome.ok ? "Unlock with the new passphrase." : "Unlock with the old passphrase."}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -6,7 +6,7 @@ import { FileChoice } from "@/components/form/FileChoice";
 import { FormShell } from "@/components/form/FormShell";
 import { PassphraseField, type PassphraseHandle } from "@/components/form/PassphraseField";
 import { type Task, useErrors } from "@/components/form/use-form";
-import { api, type PackageInfo, toAppError, type VaultRef } from "@/lib/contract";
+import { type AppError, api, type PackageInfo, toAppError, type VaultRef } from "@/lib/contract";
 import { errorMessage, recordCount } from "@/lib/messages";
 
 interface Props {
@@ -15,11 +15,13 @@ interface Props {
   onRestored?: (vault: PackageInfo) => void;
   /** Called instead of showing the result here. */
   onVerified?: (info: PackageInfo) => void;
+  /** Also called when the form is gone by the time the package has been checked. */
+  onFailed?: (error: AppError, text: string) => void;
   onCancel?: () => void;
 }
 
 /** Choose a recovery package, then check it or restore it, with both passphrases. */
-export function PackageForm({ task, onRestored, onVerified, onCancel }: Props) {
+export function PackageForm({ task, onRestored, onVerified, onFailed, onCancel }: Props) {
   const [file, setFile] = useState<VaultRef | null>(null);
   const [action, setAction] = useState<"verify" | "restore">("verify");
   const [note, setNote] = useState<string | null>(null);
@@ -95,6 +97,7 @@ export function PackageForm({ task, onRestored, onVerified, onCancel }: Props) {
               ? "The package could not be checked. Checking needs space and permission to write in the folder that holds it; if it is on read-only media, copy it to this computer first."
               : "The package could not be read, or the new vault could not be written. Check that both drives are connected and have space.",
         });
+        onFailed?.(problem, text);
         if (code === "wrongRecoveryPassphrase") fail({ recovery: text }, recovery.current);
         else if (code === "wrongPassphrase") fail({ passphrase: text }, passphrase.current);
         else if (code === "nothingChosen" || code === "unsupportedFile" || code === "damaged")
