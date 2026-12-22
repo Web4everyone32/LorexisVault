@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { expect } from "vitest";
 import { App } from "@/App";
+import { useVaultJob } from "@/components/form/vault-job";
 import { useSession } from "@/state/session";
 import { FakeVault, type StoredEntry, sampleEntries } from "./fake-vault";
 
@@ -12,6 +13,7 @@ export async function openWorkspace(
   prepare: (vault: FakeVault) => void = () => undefined,
 ) {
   useSession.setState(useSession.getInitialState(), true);
+  useVaultJob.setState(useVaultJob.getInitialState(), true);
   const vault = new FakeVault(entries);
   prepare(vault);
   vault.install();

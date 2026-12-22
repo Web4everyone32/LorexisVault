@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { jobDone, useVaultJob } from "@/components/form/vault-job";
 import { useSession } from "@/state/session";
+
 import { stored } from "@/test/fake-vault";
 import { deferred, expectAccessible, expectNowhere, openWorkspace } from "@/test/workspace";
 
@@ -351,4 +353,65 @@ test.each([
   expect(screen.getAllByRole("main")).toHaveLength(1);
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   await expectAccessible();
+});
+
+describe("unsaved changes and the lock", () => {
+  const lost = "The entry you were editing was not saved. Its changes are gone.";
+  const lockStatus = () => screen.getByRole("status", { name: "Lock status" });
+  async function change() {
+    const opened = await openWorkspace();
+    await opened.user.click(await screen.findByRole("option", { name: /Birchwood/ }));
+    await opened.user.click(await screen.findByRole("button", { name: "Edit" }));
+    await opened.user.type(await screen.findByLabelText("Title"), "!");
+    return opened;
+  }
+
+  test("a changed entry that a lock drops is reported on the unlock screen", async () => {
+    const { vault } = await change();
+    act(() => vault.emit("session-locked", "idle"));
+    await waitFor(() => expect(lockStatus()).toHaveTextContent(lost));
+    expectNowhere("Birchwood");
+  });
+
+  test("nothing is reported after a save or a discard", async () => {
+    const { user, vault } = await change();
+    await user.click(button("Save"));
+    await screen.findByRole("heading", { name: "Birchwood Bank!" });
+    expect(useSession.getState().unsaved).toBe(false);
+    await user.click(button("Edit"));
+    await user.type(await screen.findByLabelText("Title"), "!");
+    expect(useSession.getState().unsaved).toBe(true);
+    await user.click(button("Cancel"));
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+    expect(useSession.getState().unsaved).toBe(false);
+    act(() => vault.emit("session-locked", "idle"));
+    await waitFor(() => expect(lockStatus()).not.toBeEmptyDOMElement());
+    expect(lockStatus()).not.toHaveTextContent(lost);
+  });
+});
+
+test("the job strip and the notices keep their own regions and controls", async () => {
+  const { user } = await openWorkspace();
+  await user.click(await screen.findByRole("option", { name: /Birchwood/ }));
+  await user.click(await screen.findByRole("button", { name: "Copy password" }));
+  act(() =>
+    useVaultJob.setState({ busy: "work", action: "backUp", vault: "Documents/Personal", outcome: null }),
+  );
+  const job = screen.getByRole("status", { name: "Vault operation" });
+  const notices = screen.getByRole("status", { name: "Notifications" });
+  expect(job).toHaveTextContent("Saving an encrypted backup.");
+  await waitFor(() => expect(notices).toHaveTextContent("Password copied."));
+  expect(job.compareDocumentPosition(notices)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  act(() => {
+    jobDone("backUp");
+    useVaultJob.setState({ busy: null });
+  });
+  expect(button("Copy password")).toHaveFocus();
+  await expectAccessible();
+  await user.click(button("Dismiss notification"));
+  expect(notices).toBeEmptyDOMElement();
+  expect(job).toHaveTextContent("Backup saved and checked.");
+  await user.click(button("Dismiss"));
+  expect(job).toBeEmptyDOMElement();
+  expect(screen.getByRole("main")).toHaveFocus();
 });

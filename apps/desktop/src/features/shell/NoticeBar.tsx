@@ -60,7 +60,7 @@ function Visible({ notice }: { notice: Notice }) {
           Undo
         </Button>
       )}
-      <IconButton label="Dismiss" onClick={() => notify(null)}>
+      <IconButton label="Dismiss notification" onClick={() => notify(null)}>
         <XIcon />
       </IconButton>
     </div>

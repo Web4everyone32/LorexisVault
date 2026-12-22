@@ -87,7 +87,7 @@ export interface VaultState {
   search: (text: string) => void;
   select: (id: string | null, options?: { open?: boolean }) => void;
   back: () => void;
-  /** Fetch the selected entry again: changing the vault key gives every entry a new revision. */
+  /** Fetch the selected entry again, since other pages can change the vault. */
   reloadDetail: () => void;
 
   create: (kind: EntryKind) => void;
@@ -130,7 +130,7 @@ export function createVaultStore() {
   /** Settles, without failing, once every change on its way has been answered. */
   let changing: Promise<unknown> | null = null;
 
-  return createStore<VaultState>()((set, get) => {
+  const store = createStore<VaultState>()((set, get) => {
     async function loadList() {
       clearTimeout(searchTimer);
       const request = ++listRequest;
@@ -542,6 +542,11 @@ export function createVaultStore() {
       },
     };
   });
+  // The unlock screen says so when a lock dropped unsaved changes.
+  store.subscribe(({ dirty }, before) => {
+    if (dirty !== before.dirty) useSession.getState().setUnsaved(dirty);
+  });
+  return store;
 }
 
 export const VaultContext = createContext<VaultStore | null>(null);
