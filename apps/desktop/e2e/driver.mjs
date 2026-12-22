@@ -190,12 +190,12 @@ export function answerDialog(title, path) {
              if ((Get-Date) -gt $end) { exit 3 }
              Start-Sleep -Milliseconds 200
            }
-           Start-Sleep -Seconds 1
-           $shell.SendKeys('^a')
-           $shell.SendKeys('${path.replace(/[+^%~(){}[\]]/g, "{$&}")}')
-           Start-Sleep -Milliseconds 500
-           # The first Enter may only close the list of matching files.
+           # The list of matching files can take a key, so try until the dialog is gone.
            foreach ($try in 1..4) {
+             Start-Sleep -Seconds 1
+             $shell.SendKeys('^a')
+             $shell.SendKeys('${path.replace(/[+^%~(){}[\]]/g, "{$&}")}')
+             Start-Sleep -Milliseconds 500
              $shell.SendKeys('{ENTER}')
              Start-Sleep -Seconds 1
              if (-not $shell.AppActivate('${title}')) { exit 0 }
@@ -209,12 +209,18 @@ export function answerDialog(title, path) {
           "-euc",
           `id=$(timeout 30 xdotool search --sync --onlyvisible --name "^$1$" | head -n 1)
            test -n "$id"
-           xdotool windowactivate --sync "$id"
-           sleep 1
-           xdotool key ctrl+a
-           xdotool type --delay 20 "$2"
-           sleep 1
-           xdotool key Return`,
+           # The list of matching files can take a key, so try until the dialog is gone.
+           for try in 1 2 3 4; do
+             xdotool windowactivate --sync "$id"
+             sleep 1
+             xdotool key ctrl+a
+             xdotool type --delay 20 "$2"
+             sleep 1
+             xdotool key Return
+             sleep 1
+             xdotool search --onlyvisible --name "^$1$" > /dev/null || exit 0
+           done
+           exit 4`,
           "dialog",
           title,
           path,
