@@ -183,14 +183,14 @@ if (options.webview2) {
   }
   extra.push({
     type: "application",
-    "bom-ref": `pkg:generic/microsoft-edge-webview2-runtime@${webview.version}`,
+    "bom-ref": `pkg:generic/microsoft-edge-webview2-runtime-installer@${webview.version}`,
     supplier: { name: "Microsoft Corporation" },
     name: webview.name,
     version: webview.version,
-    description: "Offline WebView2 runtime installer embedded in the Windows EXE and MSI only",
+    description: "Offline WebView2 runtime installer embedded in the Windows EXE and MSI only. The version is the installer's, not the runtime's.",
     hashes: [{ alg: "SHA-256", content: webview.sha256 }],
     licenses: [{ license: { name: "Microsoft Edge WebView2 Runtime license terms" } }],
-    purl: `pkg:generic/microsoft-edge-webview2-runtime@${webview.version}`,
+    purl: `pkg:generic/microsoft-edge-webview2-runtime-installer@${webview.version}`,
   });
 }
 
