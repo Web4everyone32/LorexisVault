@@ -5,6 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 const windows = process.platform === "win32";
 
@@ -176,31 +177,15 @@ export async function start(binary, env) {
   return app;
 }
 
-/** Type a path into the native file dialog with this title. Needs a desktop nobody else is using. */
+/** Give the native file dialog with this title a path. Needs a desktop nobody else is using. */
 export function answerDialog(title, path) {
   const [command, args] = windows
     ? [
         "powershell",
         [
-          "-NoProfile",
-          "-Command",
-          `$shell = New-Object -ComObject WScript.Shell
-           $end = (Get-Date).AddSeconds(30)
-           while (-not $shell.AppActivate('${title}')) {
-             if ((Get-Date) -gt $end) { exit 3 }
-             Start-Sleep -Milliseconds 200
-           }
-           # The list of matching files can take a key, so try until the dialog is gone.
-           foreach ($try in 1..4) {
-             Start-Sleep -Seconds 1
-             $shell.SendKeys('^a')
-             $shell.SendKeys('${path.replace(/[+^%~(){}[\]]/g, "{$&}")}')
-             Start-Sleep -Milliseconds 500
-             $shell.SendKeys('{ENTER}')
-             Start-Sleep -Seconds 1
-             if (-not $shell.AppActivate('${title}')) { exit 0 }
-           }
-           exit 4`,
+          ...["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
+          fileURLToPath(new URL("answer-dialog.ps1", import.meta.url)),
+          ...["-Title", title, "-Path", path],
         ],
       ]
     : [
