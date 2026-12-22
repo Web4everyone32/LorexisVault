@@ -207,8 +207,9 @@ reason_codes! {
     /// The user denied an approval for this operation and it has not expired.
     ApprovalDenied => "approval_denied", "denied";
     /// The request is malformed for its capability: resulting entry facts on
-    /// anything but an update, searched fields on anything but a search, or a
-    /// create naming an entry that already exists.
+    /// anything but an update, searched fields on anything but a search, a
+    /// create naming an entry that already exists, or more tags or parameters
+    /// than [`MAX_REQUEST_SET_MEMBERS`](crate::MAX_REQUEST_SET_MEMBERS).
     InvalidRequest => "invalid_request", "denied";
     /// An update names no resulting entry facts.
     ResultingEntryRequired => "resulting_entry_required", "denied";

@@ -420,3 +420,38 @@ fn rollback_to_an_older_copy_is_not_detected() {
     fs::write(&path, old).unwrap();
     assert!(server.decide(&status()).unwrap().decision.is_allow());
 }
+
+#[test]
+fn a_full_state_keeps_working_and_can_be_emptied() {
+    use vault_agent_auth::{Constraints, EntryRef};
+    let dir = TestDir::new("full");
+    let path = dir.state();
+    let hand = Hand::new(0);
+    let admin = admin(&path, Limits::default(), hand.clock());
+    grant(&admin, Capability::VaultStatus, hour());
+    let filler = || {
+        let entries = (0..256).map(|i| EntryRef::new(&format!("{i:0>128}")).unwrap());
+        Constraints::new(at(1_000)).with_entries(entries)
+    };
+    let mut added = 0;
+    let refused = loop {
+        match admin
+            .update(|policy, now| policy.add_grant(agent(), Capability::EntriesList, filler(), now))
+        {
+            Ok(_) => added += 1,
+            Err(error) => break error,
+        }
+    };
+    assert_eq!(refused, StoreError::TooLarge);
+    assert!(added > 10, "{added}");
+
+    // Agents still have room, and the user can still act.
+    let server = server(&path, hand.clock());
+    assert_eq!(deny_reason(&server), None);
+    hand.set(1_000);
+    let removed = admin
+        .update(|policy, now| Ok(policy.remove_ended_grants(now)))
+        .unwrap();
+    assert_eq!(removed, added);
+    grant(&admin, Capability::EntriesList, hour());
+}

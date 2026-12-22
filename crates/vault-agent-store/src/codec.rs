@@ -3,8 +3,9 @@
 //! Everything is a positional CBOR array of fixed length, so there are no
 //! names to ignore. Decoding rebuilds each value through the engine's
 //! validating constructors and then requires the input to equal its own
-//! re-encoding, which rejects trailing bytes, other integer widths, duplicate
-//! set members, and any other order.
+//! re-encoding, which rejects trailing bytes, other integer widths, and
+//! duplicate or misordered set members. Records must be in strictly ascending
+//! order of their identifiers.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -232,10 +233,19 @@ pub(crate) fn decode(input: &[u8]) -> Decoded<(Limits, PolicyState)> {
     let [_, limits, state] = fields(value)?;
     let limits = decode_limits(limits)?;
     let state = decode_state(state)?;
-    if encode(&limits, &state)? != input {
+    let ordered = ascending(&state.identities, |r| r.id)
+        && ascending(&state.grants, |r| r.id)
+        && ascending(&state.approvals, |r| r.id)
+        && ascending(&state.calls, |r| r.seq)
+        && ascending(&state.rate_logs, |r| r.0);
+    if !ordered || encode(&limits, &state)? != input {
         return Err(CodecError::Malformed);
     }
     Ok((limits, state))
+}
+
+fn ascending<T, K: Ord>(records: &[T], id: impl Fn(&T) -> K) -> bool {
+    records.is_sorted_by(|a, b| id(a) < id(b))
 }
 
 fn items(value: Value) -> Decoded<Vec<Value>> {
@@ -766,6 +776,22 @@ mod tests {
             .unwrap()
             .reverse();
         assert_eq!(decode_tree(&value), Err(CodecError::Malformed));
+    }
+
+    #[test]
+    fn records_must_be_in_strict_order() {
+        for list in [7, 8] {
+            let mut value = tree();
+            at_path(&mut value, &[2, list])
+                .as_array_mut()
+                .unwrap()
+                .swap(0, 1);
+            assert_eq!(decode_tree(&value), Err(CodecError::Malformed), "{list}");
+            let mut value = tree();
+            let records = at_path(&mut value, &[2, list]).as_array_mut().unwrap();
+            records.insert(0, records[0].clone());
+            assert_eq!(decode_tree(&value), Err(CodecError::Malformed), "{list}");
+        }
     }
 
     #[test]

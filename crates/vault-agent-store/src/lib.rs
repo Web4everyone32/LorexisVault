@@ -43,9 +43,13 @@ use vault_crypto::{
 };
 use vault_format::FormatError;
 use vault_format::v1::{self, AgentStateId, EncryptedObject, VaultId};
-use vault_storage::{AgentStateFile, AgentStateRow, StorageError};
+use vault_storage::{AgentStateFile, AgentStateRow, MAX_AGENT_STATE_BYTES, StorageError};
 
 mod codec;
+
+/// Space kept free for what agents add (approvals, calls, and rate logs) when
+/// an administrator adds identities or grants.
+const RESERVED_BYTES: usize = 256 * 1024;
 
 /// Supplies the current time. It is called after the file lock is taken.
 pub type Clock = Box<dyn Fn() -> Timestamp + Send + Sync>;
@@ -85,7 +89,9 @@ pub enum StoreError {
     InvalidState(RestoreError),
     /// The limits are unusable or not whole milliseconds.
     InvalidLimits,
-    /// The state has grown past the size limit. Nothing was stored.
+    /// The state would grow past its size limit, or the disk is full. The
+    /// operation was not stored. An administrator makes room with
+    /// [`Policy::remove_ended_grants`].
     TooLarge,
     /// The policy refused an administrator change.
     Admin(AdminError),
@@ -105,7 +111,7 @@ impl fmt::Display for StoreError {
             Self::InvalidEncoding => f.write_str("agent state encoding is invalid"),
             Self::InvalidState(error) => write!(f, "agent state is inconsistent: {error}"),
             Self::InvalidLimits => f.write_str("agent limits are invalid"),
-            Self::TooLarge => f.write_str("agent state is too large"),
+            Self::TooLarge => f.write_str("agent state is too large or the disk is full"),
             Self::Admin(error) => write!(f, "{error}"),
             Self::Crypto(error) => write!(f, "cryptographic failure: {error}"),
         }
@@ -178,6 +184,20 @@ struct Store {
     key: SecretKey,
     instance: InstanceId,
     clock: Clock,
+    /// Whether to wait longer for the lock, as the user's own operations do.
+    patient: bool,
+}
+
+fn locked<T>(
+    file: &AgentStateFile,
+    patient: bool,
+    change: impl FnOnce(&AgentStateRow) -> Result<(Option<Vec<u8>>, T), StoreError>,
+) -> Result<T, StoreError> {
+    if patient {
+        file.update_patiently(change)
+    } else {
+        file.update(change)
+    }
 }
 
 impl fmt::Debug for Store {
@@ -203,9 +223,10 @@ impl Store {
         vault_id: VaultId,
         key: SecretKey,
         clock: Clock,
+        patient: bool,
     ) -> Result<(Self, Limits), StoreError> {
         let file = AgentStateFile::at(path);
-        let (state_id, limits) = file.update(|row| {
+        let (state_id, limits) = locked(&file, patient, |row| {
             let (limits, state) = open_row(row, &vault_id, &key)?;
             // Report inconsistent state now instead of on the first call.
             Policy::restore(limits, random_instance()?, state).map_err(StoreError::InvalidState)?;
@@ -218,17 +239,19 @@ impl Store {
             key,
             instance: random_instance()?,
             clock,
+            patient,
         };
         Ok((store, limits))
     }
 
     /// Runs `operation` on the current policy in one locked transaction and
-    /// returns its value once the result is committed.
+    /// returns its value once the result is committed. If the result does not
+    /// fit, the baseline is committed instead and the call fails.
     fn transact<T>(
         &self,
         operation: impl FnOnce(&mut Policy, Timestamp) -> (Keep, T),
     ) -> Result<T, StoreError> {
-        self.file.update(|row| {
+        locked(&self.file, self.patient, |row| {
             if row.state_id != self.state_id {
                 return Err(StoreError::Replaced);
             }
@@ -245,14 +268,27 @@ impl Store {
             let (keep, value) = operation(&mut policy, now);
             let next = match keep {
                 Keep::Changes => policy.export_state(),
-                Keep::Baseline => baseline,
+                Keep::Baseline => baseline.clone(),
             };
             if next == stored && !row.disable_requested {
-                return Ok((None, value));
+                return Ok((None, Ok(value)));
             }
-            let sealed = seal(&self.key, &self.vault_id, &self.state_id, &limits, &next)?;
-            Ok((Some(sealed), value))
-        })
+            let seal = |state| seal(&self.key, &self.vault_id, &self.state_id, &limits, state);
+            let adds_records = next.next_grant != baseline.next_grant
+                || next.identities.len() > baseline.identities.len();
+            let limit = if adds_records {
+                MAX_AGENT_STATE_BYTES - RESERVED_BYTES
+            } else {
+                MAX_AGENT_STATE_BYTES
+            };
+            match seal(&next) {
+                Ok(sealed) if sealed.len() <= limit => Ok((Some(sealed), Ok(value))),
+                Ok(_) | Err(StoreError::TooLarge) => {
+                    Ok((Some(seal(&baseline)?), Err(StoreError::TooLarge)))
+                }
+                Err(error) => Err(error),
+            }
+        })?
     }
 }
 
@@ -309,7 +345,7 @@ impl AdminStore {
         key: SecretKey,
         clock: Clock,
     ) -> Result<Self, StoreError> {
-        Ok(Self(Store::open(path, vault_id, key, clock)?.0))
+        Ok(Self(Store::open(path, vault_id, key, clock, true)?.0))
     }
 
     /// Runs administrator changes, or only reads, in one transaction. If
@@ -344,11 +380,13 @@ impl AdminStore {
     ///
     /// # Errors
     ///
-    /// Returns a [`StoreError`]; the state is then still sealed under the old
-    /// key, and this store keeps using it.
+    /// Returns a [`StoreError`]; this store then keeps using the old key. The
+    /// state is normally still sealed under it, but if the commit itself failed
+    /// it may already use the new key, so try opening with the new key before
+    /// giving the state up.
     pub fn reseal(&mut self, key: SecretKey) -> Result<(), StoreError> {
         let store = &self.0;
-        store.file.update(|row| {
+        store.file.update_patiently(|row| {
             if row.state_id != store.state_id {
                 return Err(StoreError::Replaced);
             }
@@ -395,7 +433,7 @@ impl AgentStore {
         agent: AgentId,
         clock: Clock,
     ) -> Result<Self, StoreError> {
-        let (store, limits) = Store::open(path, vault_id, key, clock)?;
+        let (store, limits) = Store::open(path, vault_id, key, clock, false)?;
         Ok(Self {
             store,
             agent,

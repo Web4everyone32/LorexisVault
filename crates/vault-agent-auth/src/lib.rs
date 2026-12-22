@@ -85,7 +85,7 @@ pub use capability::{Capability, EntryField, ParseCapabilityError, ParseEntryFie
 pub use constraints::Constraints;
 pub use decision::{CallToken, Decision, ReasonCode};
 pub use destination::{Destination, DestinationError, Scheme};
-pub use grant::Grant;
+pub use grant::{Grant, MAX_REQUEST_SET_MEMBERS, MAX_SELECTOR_MEMBERS};
 pub use identity::{Identity, IdentityError};
 pub use ids::{
     AgentId, AgentIdError, ApprovalId, GrantId, InstanceId, InstanceIdError, OperationDigest,

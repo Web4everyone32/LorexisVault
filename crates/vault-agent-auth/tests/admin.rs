@@ -274,3 +274,60 @@ fn administrator_calls_advance_the_clock() {
         Err(AdminError::ExpiryNotInFuture)
     );
 }
+
+#[test]
+fn ended_grants_are_removed_unless_in_use() {
+    let mut p = policy();
+    let status = req(Capability::VaultStatus);
+    let live = grant(&mut p, 1, Capability::VaultStatus, hour());
+    let expired = grant(&mut p, 1, Capability::EntriesList, Constraints::new(at(50)));
+    let revoked = grant(&mut p, 2, Capability::EntriesList, hour());
+    p.revoke_grant(revoked).unwrap();
+    let in_use = grant(&mut p, 2, Capability::VaultStatus, hour());
+    let call = start(&mut p, 2, &status, at(1));
+    p.revoke_grant(in_use).unwrap();
+
+    assert_eq!(p.remove_ended_grants(at(49)), 1);
+    assert!(p.grant(revoked).is_none() && p.grant(expired).is_some());
+    assert_eq!(p.remove_ended_grants(at(50)), 1);
+    let left: Vec<_> = p.grants().map(vault_agent_auth::Grant::id).collect();
+    assert_eq!(left, [live, in_use]);
+    assert_eq!(
+        p.gate(agent(2)).revalidate(&call, at(51)),
+        Err(vault_agent_auth::ReasonCode::GrantRevoked)
+    );
+    finish(&mut p, 2, call);
+    assert_eq!(p.remove_ended_grants(at(51)), 1);
+    // Identifiers are not reused.
+    assert!(grant(&mut p, 1, Capability::VaultStatus, hour()) > in_use);
+}
+
+#[test]
+fn set_sizes_are_bounded() {
+    use vault_agent_auth::{AdminError, MAX_REQUEST_SET_MEMBERS, MAX_SELECTOR_MEMBERS, ReasonCode};
+    let mut p = policy();
+    let tags = |n: usize| (0..n).map(|i| tag(&format!("t{i}"))).collect::<Vec<_>>();
+    let mut add = |n| {
+        p.add_grant(
+            agent(1),
+            Capability::EntriesInspect,
+            hour().with_tags(tags(n)),
+            at(0),
+        )
+    };
+    assert!(add(MAX_SELECTOR_MEMBERS).is_ok());
+    assert_eq!(
+        add(MAX_SELECTOR_MEMBERS + 1),
+        Err(AdminError::SelectorTooLarge)
+    );
+    let request =
+        |n| req(Capability::EntriesInspect).with_entry(existing("rec1").with_tags(tags(n)));
+    assert!(matches!(
+        check(&mut p, 1, &request(MAX_REQUEST_SET_MEMBERS), at(0)),
+        Allow(_)
+    ));
+    assert_eq!(
+        check(&mut p, 1, &request(MAX_REQUEST_SET_MEMBERS + 1), at(0)),
+        Deny(ReasonCode::InvalidRequest)
+    );
+}

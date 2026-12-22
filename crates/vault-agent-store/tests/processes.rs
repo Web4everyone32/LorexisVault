@@ -28,12 +28,19 @@ fn child_process() {
     if role == "abort-in-transaction" {
         // Opening reads no clock; a decision reads it while its transaction
         // holds the write lock.
-        let store = server(path, Box::new(|| std::process::abort()));
+        let clock = || {
+            say("in transaction");
+            std::process::abort()
+        };
+        let store = server(path, Box::new(clock));
         let _ = store.decide(&status());
         unreachable!("the clock aborts");
     }
     if role == "flood" {
-        flood(&server(path, system_clock()));
+        let store = server(path, system_clock());
+        say("ready");
+        wait_for_line();
+        flood(&store);
         return;
     }
     let store = server(path, fixed(1));
@@ -129,7 +136,7 @@ impl Process {
             .env(STATE, state)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .spawn()
             .unwrap();
         let output = BufReader::new(child.stdout.take().unwrap());
@@ -339,6 +346,13 @@ fn agents_that_flood_the_lock_can_still_be_disabled() {
     let mut processes: Vec<Process> = (0..PROCESSES)
         .map(|_| Process::start("flood", &path))
         .collect();
+    // Every store is open before the first process floods.
+    for process in &mut processes {
+        assert_eq!(process.hear(), "ready");
+    }
+    for process in &mut processes {
+        process.go();
+    }
     for process in &mut processes {
         assert_eq!(process.hear(), "flooding");
     }
@@ -388,8 +402,9 @@ fn a_process_that_dies_in_a_transaction_changes_nothing() {
     let admin = admin(&path, roomy(), fixed(0));
     let id = grant(&admin, Capability::VaultStatus, hour());
     let before = std::fs::read(&path).unwrap();
-    let (success, _) = Process::start("abort-in-transaction", &path).finish();
+    let (success, reports) = Process::start("abort-in-transaction", &path).finish();
     assert!(!success);
+    assert_eq!(reports, ["in transaction"]);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     admin
         .update(|policy, _| {

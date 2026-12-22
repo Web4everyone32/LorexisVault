@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use vault_format::FormatError;
@@ -21,9 +22,10 @@ const SCHEMA: &str = include_str!("../schema/agent_state.sql");
 const APPLICATION_ID: i64 = 0x4c56_4153;
 const USER_VERSION: i64 = 1;
 
-/// How many busy timeouts a disable request waits through. SQLite's lock is
-/// not fair, and the agents to be stopped may be the ones holding it.
-const DISABLE_ATTEMPTS: u32 = 6;
+/// How long the user's own operations wait for the lock. SQLite's lock is not
+/// fair, and the agents to be stopped may be the ones holding it.
+const PATIENT_TIMEOUT: Duration = Duration::from_secs(30);
+const CONNECT_ATTEMPTS: u32 = 6;
 
 /// Largest sealed state object.
 pub const MAX_AGENT_STATE_BYTES: usize = 1024 * 1024;
@@ -51,6 +53,9 @@ pub struct AgentStateRow {
 ///
 /// The file is only ever read through SQLite here. On Unix, closing any other
 /// handle to it would drop the locks this process holds.
+///
+/// Every process must name the file by the same path. SQLite finds a crashed
+/// writer's journal by name, so a hard link or symbolic link could miss it.
 #[derive(Clone, Debug)]
 pub struct AgentStateFile {
     path: PathBuf,
@@ -85,6 +90,7 @@ impl AgentStateFile {
         let temp = TempFile::new(&self.path)?;
         {
             let mut conn = open_connection(temp.path(), false)?;
+            make_durable(&conn)?;
             conn.execute_batch(&script())?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute(
@@ -124,7 +130,27 @@ impl AgentStateFile {
         &self,
         change: impl FnOnce(&AgentStateRow) -> Result<(Option<Vec<u8>>, T), E>,
     ) -> Result<T, E> {
-        let mut conn = self.connect()?;
+        self.update_on(self.connect(false)?, change)
+    }
+
+    /// Like [`Self::update`], but waits up to about 30 seconds for the lock
+    /// instead of five, so that busy agents cannot easily keep the user out.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::update`].
+    pub fn update_patiently<T, E: From<StorageError>>(
+        &self,
+        change: impl FnOnce(&AgentStateRow) -> Result<(Option<Vec<u8>>, T), E>,
+    ) -> Result<T, E> {
+        self.update_on(self.connect(true)?, change)
+    }
+
+    fn update_on<T, E: From<StorageError>>(
+        &self,
+        mut conn: Connection,
+        change: impl FnOnce(&AgentStateRow) -> Result<(Option<Vec<u8>>, T), E>,
+    ) -> Result<T, E> {
         let tx = begin(&mut conn)?;
         let row = read_row(&tx)?;
         let (next, value) = change(&row)?;
@@ -147,24 +173,13 @@ impl AgentStateFile {
 
     /// Records the user's request to disable agents. It needs no key and works
     /// whatever the sealed state holds. The next authenticated update applies
-    /// it. It waits up to 30 seconds for the lock, longer than any other
-    /// operation, so that busy agents cannot easily keep it out.
+    /// it. It waits for the lock as [`Self::update_patiently`] does.
     ///
     /// # Errors
     ///
     /// Returns the storage errors of [`Self::update`].
     pub fn request_disable(&self) -> Result<(), StorageError> {
-        let mut attempt = 1;
-        loop {
-            match self.try_request_disable() {
-                Err(StorageError::Busy) if attempt < DISABLE_ATTEMPTS => attempt += 1,
-                result => return result,
-            }
-        }
-    }
-
-    fn try_request_disable(&self) -> Result<(), StorageError> {
-        let mut conn = self.connect()?;
+        let mut conn = self.connect(true)?;
         let tx = begin(&mut conn)?;
         let changed = tx.execute(
             "UPDATE agent_state SET disable_requested = 1 WHERE singleton = 1",
@@ -177,10 +192,31 @@ impl AgentStateFile {
         Ok(())
     }
 
-    fn connect(&self) -> Result<Connection, StorageError> {
+    fn connect(&self, patient: bool) -> Result<Connection, StorageError> {
         refuse_wal_sidecars(&self.path)?;
-        open_connection(&self.path, false)
+        let mut attempt = 1;
+        let conn = loop {
+            match open_connection(&self.path, false) {
+                Err(StorageError::Busy) if patient && attempt < CONNECT_ATTEMPTS => attempt += 1,
+                result => break result?,
+            }
+        };
+        if patient {
+            conn.busy_timeout(PATIENT_TIMEOUT)?;
+        }
+        make_durable(&conn)?;
+        Ok(conn)
     }
+}
+
+/// Makes a commit survive power loss before it is reported. With a rollback
+/// journal the commit point is the journal's removal, and only `EXTRA` flushes
+/// the directory after it; otherwise a spent use could come back.
+/// `fullfsync` matters on macOS only. SQLite cannot flush directories on
+/// Windows.
+fn make_durable(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute_batch("PRAGMA synchronous = EXTRA; PRAGMA fullfsync = ON;")?;
+    Ok(())
 }
 
 fn check_len(sealed: &[u8]) -> Result<(), StorageError> {
@@ -256,4 +292,22 @@ fn read_row(conn: &Connection) -> Result<AgentStateRow, StorageError> {
         disable_requested: disable != 0,
         sealed_state,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commits_are_flushed_with_their_directory() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::configure(&conn).unwrap();
+        make_durable(&conn).unwrap();
+        for (name, expected) in [("synchronous", 3), ("fullfsync", 1)] {
+            let value: i64 = conn
+                .pragma_query_value(None, name, |row| row.get(0))
+                .unwrap();
+            assert_eq!(value, expected, "{name}");
+        }
+    }
 }

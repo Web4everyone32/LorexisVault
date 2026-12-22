@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::approval::{Approval, ApprovalState};
@@ -38,6 +38,9 @@ pub enum AdminError {
     ZeroMaxUses,
     /// An entry selector or destination allowlist is present but empty.
     EmptySelector,
+    /// A selector, allowlist, or parameter set has more than
+    /// [`MAX_SELECTOR_MEMBERS`](crate::MAX_SELECTOR_MEMBERS) members.
+    SelectorTooLarge,
     /// A `credential.use` grant has no destination allowlist.
     DestinationsRequired,
     /// A constraint does not apply to the capability: destinations on
@@ -74,6 +77,7 @@ impl fmt::Display for AdminError {
             Self::LifetimeTooLong => "grant lifetime exceeds the configured maximum",
             Self::ZeroMaxUses => "grant maximum uses must be at least one",
             Self::EmptySelector => "grant selectors and allowlists must not be empty",
+            Self::SelectorTooLarge => "a grant selector or allowlist has too many members",
             Self::DestinationsRequired => "credential.use grants need a destination allowlist",
             Self::ConstraintNotApplicable => "a grant constraint does not apply to its capability",
             Self::RetagRequiresApproval => {
@@ -432,6 +436,29 @@ impl Policy {
         record.revoked = true;
         self.approvals.retain(|_, approval| approval.grant != grant);
         Ok(())
+    }
+
+    /// Removes grants that are revoked or expired at the policy's clock and
+    /// that no call in progress or approval refers to, and returns how many.
+    /// Nothing else ever removes a grant. Identifiers are not reused.
+    ///
+    /// A removed grant cannot come back through [`Policy::reset_clock`], so
+    /// confirm the clock first. Revoked identities stay, so that their
+    /// identifiers are never reused. Administrator surface only.
+    pub fn remove_ended_grants(&mut self, now: Timestamp) -> usize {
+        let now = self.observe(now);
+        self.prune_at(now);
+        let referenced: BTreeSet<GrantId> = self
+            .calls
+            .values()
+            .map(|call| call.grant)
+            .chain(self.approvals.values().map(|approval| approval.grant))
+            .collect();
+        let before = self.grants.len();
+        self.grants.retain(|id, grant| {
+            referenced.contains(id) || !(grant.revoked || now >= grant.constraints.expires)
+        });
+        before.saturating_sub(self.grants.len())
     }
 
     /// Sets or clears the kill switch. Setting it deletes every approval
