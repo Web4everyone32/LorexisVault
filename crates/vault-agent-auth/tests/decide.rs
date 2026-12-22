@@ -341,6 +341,94 @@ fn list_under_entry_selectors_needs_the_result_filter_promise() {
 }
 
 #[test]
+fn list_and_search_need_the_filter_promise_even_with_entry_facts() {
+    for capability in [Capability::EntriesList, Capability::EntriesSearch] {
+        let mut p = policy();
+        let g = grant(&mut p, 1, capability, hour().with_tags([tag("work")]));
+        let facts = existing("rec1").with_tags([tag("work")]);
+        let unfiltered = Request::new(agent(1), capability).with_entry(facts.clone());
+        assert_eq!(
+            p.decide(&unfiltered, at(1)),
+            deny(ReasonCode::EntryRequired),
+            "{capability}"
+        );
+        let filtered = unfiltered.clone().with_result_filter();
+        assert_eq!(
+            p.decide(&filtered, at(1)),
+            Decision::Allow { grant: g },
+            "{capability}"
+        );
+        let bare = Request::new(agent(1), capability).with_result_filter();
+        assert_eq!(p.decide(&bare, at(1)), Decision::Allow { grant: g });
+    }
+}
+
+#[test]
+fn single_entry_capabilities_reject_an_entry_that_does_not_exist() {
+    let mut p = policy();
+    for capability in [
+        Capability::EntriesInspect,
+        Capability::EntriesUpdate,
+        Capability::EntriesTrash,
+    ] {
+        grant(&mut p, 1, capability, hour());
+        let new = Request::new(agent(1), capability).with_entry(EntryFacts::new_entry());
+        assert_eq!(
+            p.decide(&new, at(1)),
+            deny(ReasonCode::EntryRequired),
+            "{capability}"
+        );
+    }
+    let (mut p, _) = credential_policy();
+    let new = Request::new(agent(1), Capability::CredentialUse)
+        .with_entry(EntryFacts::new_entry())
+        .with_destination(dest("https://api.example.com"));
+    assert_eq!(p.decide(&new, at(1)), deny(ReasonCode::EntryRequired));
+    // Creating and generating may name an entry that does not exist yet.
+    let mut p = policy();
+    grant(&mut p, 1, Capability::EntriesCreate, hour());
+    grant(&mut p, 1, Capability::GeneratePassword, hour());
+    for capability in [Capability::EntriesCreate, Capability::GeneratePassword] {
+        let new = Request::new(agent(1), capability).with_entry(EntryFacts::new_entry());
+        assert!(p.decide(&new, at(1)).is_allow(), "{capability}");
+    }
+}
+
+#[test]
+fn grants_are_never_combined() {
+    let mut p = policy();
+    // One grant selects the entry but allows no extra fields; the other allows
+    // the field but selects another entry.
+    grant(
+        &mut p,
+        1,
+        Capability::EntriesInspect,
+        hour().with_entries([entry_ref("rec1")]),
+    );
+    grant(
+        &mut p,
+        1,
+        Capability::EntriesInspect,
+        hour()
+            .with_entries([entry_ref("rec2")])
+            .with_fields([EntryField::Host]),
+    );
+    let request = Request::new(agent(1), Capability::EntriesInspect)
+        .with_entry(existing("rec1"))
+        .with_fields([EntryField::Host]);
+    assert!(!p.decide(&request, at(1)).is_allow());
+    let both = grant(
+        &mut p,
+        1,
+        Capability::EntriesInspect,
+        hour()
+            .with_entries([entry_ref("rec1")])
+            .with_fields([EntryField::Host]),
+    );
+    assert_eq!(p.decide(&request, at(1)), Decision::Allow { grant: both });
+}
+
+#[test]
 fn parameter_and_field_constraints_are_enforced() {
     let mut p = policy();
     grant(

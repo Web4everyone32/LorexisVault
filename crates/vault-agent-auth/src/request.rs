@@ -32,7 +32,9 @@ impl EntryFacts {
     }
 
     /// Facts about an entry that does not exist yet. It matches no
-    /// entry-reference selector.
+    /// entry-reference selector, and capabilities that act on an existing
+    /// entry deny it with
+    /// [`ReasonCode::EntryRequired`](crate::ReasonCode::EntryRequired).
     #[must_use]
     pub const fn new_entry() -> Self {
         Self {
@@ -168,7 +170,7 @@ impl Request {
     /// allowing grant and drop the entries it rejects.
     ///
     /// Without this, a list or search under a grant with entry selectors is
-    /// denied with [`ReasonCode::EntryRequired`](crate::ReasonCode::EntryRequired),
+    /// denied, even if the request also names an entry, with [`ReasonCode::EntryRequired`](crate::ReasonCode::EntryRequired),
     /// because the engine cannot see the results. It has no effect on other
     /// capabilities.
     #[must_use]

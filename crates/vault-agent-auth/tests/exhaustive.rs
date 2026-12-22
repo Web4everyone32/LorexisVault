@@ -38,6 +38,7 @@ enum EntrySpec {
     None,
     Selected,
     Other,
+    New,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -107,7 +108,12 @@ fn grant_specs() -> Vec<Option<GrantSpec>> {
 fn request_specs() -> Vec<RequestSpec> {
     let mut out = Vec::new();
     for capability in CAPS {
-        for entry in [EntrySpec::None, EntrySpec::Selected, EntrySpec::Other] {
+        for entry in [
+            EntrySpec::None,
+            EntrySpec::Selected,
+            EntrySpec::Other,
+            EntrySpec::New,
+        ] {
             for destination in [DestSpec::None, DestSpec::Allowed, DestSpec::Other] {
                 for filter in bools() {
                     for context in bools() {
@@ -188,6 +194,7 @@ fn request(state: IdentityState, spec: RequestSpec) -> Request {
             r = r.with_entry(EntryFacts::existing(entry_ref("selected")).with_tags([tag("work")]));
         }
         EntrySpec::Other => r = r.with_entry(EntryFacts::existing(entry_ref("other"))),
+        EntrySpec::New => r = r.with_entry(EntryFacts::new_entry()),
     }
     match spec.destination {
         DestSpec::None => {}
@@ -218,16 +225,20 @@ fn oracle_base(state: IdentityState, grant: Option<GrantSpec>, req: RequestSpec)
         Capability::EntriesInspect | Capability::CredentialUse
     );
     let selectors = g.entry_selector || g.tag_selector;
-    let entry_ok = match req.entry {
-        EntrySpec::None => {
-            !single_entry
-                && (!selectors || (req.capability == Capability::EntriesList && req.filter))
-        }
-        // The selected entry has reference "selected" and tag "work".
-        EntrySpec::Selected => true,
-        // The other entry has reference "other" and no tags.
-        EntrySpec::Other => !selectors,
-    };
+    let is_list = req.capability == Capability::EntriesList;
+    // A list under selectors needs the filter promise in every case.
+    let promise_ok = !(is_list && selectors && !req.filter);
+    let entry_ok = promise_ok
+        && match req.entry {
+            EntrySpec::None => !single_entry && (!selectors || (is_list && req.filter)),
+            // The selected entry has reference "selected" and tag "work".
+            EntrySpec::Selected => true,
+            // The other entry has reference "other" and no tags.
+            EntrySpec::Other => !selectors,
+            // A new entry has no reference and no tags, and single-entry
+            // capabilities need an existing entry.
+            EntrySpec::New => !single_entry && !selectors,
+        };
     let destination_ok = match req.destination {
         DestSpec::None => req.capability != Capability::CredentialUse,
         DestSpec::Allowed => g.capability == Capability::CredentialUse,

@@ -466,7 +466,11 @@ impl Policy {
 
     /// Releases the concurrency slot an allowed call took. Call it exactly
     /// once per [`Decision::Allow`], whatever the operation's outcome.
-    /// Extra calls are ignored.
+    ///
+    /// Tracking is a per-identity count, not a per-call token: a call finished
+    /// twice while other calls of the same identity are in progress frees one
+    /// of their slots and so weakens the concurrency cap. Only a finish with no
+    /// calls in progress is ignored.
     pub fn finish_call(&mut self, agent: &AgentId) {
         if let Some(count) = self.in_flight.get_mut(agent) {
             *count = count.saturating_sub(1);

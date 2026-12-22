@@ -103,8 +103,21 @@ impl Grant {
     pub(crate) fn check_constraints(&self, request: &Request) -> Result<(), ReasonCode> {
         let constraints = &self.constraints;
         let capability = request.capability;
+        // A list or search under entry selectors is allowed only if the
+        // server promises to filter every result, whatever else the request
+        // names: the engine never sees the results.
+        if capability.returns_many_entries()
+            && constraints.has_entry_selectors()
+            && !request.result_filter
+        {
+            return Err(ReasonCode::EntryRequired);
+        }
         match &request.entry {
             Some(facts) => {
+                // Single-entry capabilities act on an existing entry.
+                if capability.requires_entry() && facts.reference.is_none() {
+                    return Err(ReasonCode::EntryRequired);
+                }
                 if let Some(reason) = self.entry_mismatch(facts) {
                     return Err(reason);
                 }
