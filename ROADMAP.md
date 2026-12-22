@@ -451,17 +451,17 @@ lvault lock
 
 - [ ] Role-based controls
 - [ ] Attribute-based controls
-- [ ] Capability-based permissions
-- [ ] Temporary authorization
-- [ ] Domain restrictions
+- [x] Capability-based permissions
+- [x] Temporary authorization
+- [x] Domain restrictions
 - [ ] Application restrictions
-- [ ] Operation restrictions
-- [ ] Approval expiry
-- [ ] Emergency kill switch
-- [ ] Implement the engine as a pure library with no I/O, clock, or MCP dependency
-- [ ] Decide every call from server-side state and validated parameters, ignoring tool annotations and client permission modes
-- [ ] Bind approvals to an operation digest, one use, and an expiry, granted only outside the MCP client
-- [ ] Revoke identities and grants with effect on the next decision
+- [x] Operation restrictions
+- [x] Approval expiry
+- [x] Emergency kill switch
+- [x] Implement the engine as a pure library with no I/O, clock, or MCP dependency
+- [x] Decide every call from server-side state and validated parameters, ignoring tool annotations and client permission modes
+- [x] Bind approvals to an operation digest, one use, and an expiry, granted only outside the MCP client
+- [x] Revoke identities and grants with effect on the next decision
 - [ ] Reject unknown capabilities and constraints instead of ignoring them
 
 ### Phase 27 — Secretless AI operations

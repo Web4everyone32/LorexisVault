@@ -12,7 +12,7 @@ Updated 2026-12-22. `main` is at `9fc2da2`, the merge of [pull request 3](https:
 
 ## In progress
 
-Branch `feat/agent-authorization` holds the MCP SDK decision. Branch `agent-auth-engine` holds the `vault-agent-auth` engine. Its first independent AI review found no allow path within one running instance, but required changes to restart safety, retagging, and approval binding. Those changes and a second review come before integration. No MCP server exists.
+Branch `feat/agent-authorization` integrates the pure `vault-agent-auth` engine from `agent-auth-engine` through `91c5d6b`, with independent review fixes for clock-reset restore and in-flight interruption. The MCP SDK decision is recorded. The standalone server, administrator commands, authenticated durable policy state, and cross-process enforcement remain open.
 
 ## Not implemented
 

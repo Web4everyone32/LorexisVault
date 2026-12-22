@@ -1,6 +1,6 @@
 # Agent authorization
 
-This specifies how the MCP server ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)) decides whether an AI agent may perform an operation. It is not the maintainer's development authorization, which is in [docs/progress](../progress/AUTHORIZATION.md). Nothing here is implemented yet.
+This specifies how the MCP server ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)) decides whether an AI agent may perform an operation. The [authorization library](../../crates/vault-agent-auth/src/lib.rs) implements policy and decisions in memory. Transport authentication, durable state, operation execution, result filtering, and audit logging belong to the server and administrator integration.
 
 ## Principles
 
@@ -36,9 +36,9 @@ Unknown capabilities, constraints, or fields in a grant make it invalid; they ar
 For each call the server builds a request from the authenticated identity, the tool's operation, and parameters that have already passed schema validation and server-side checks (destination parsing and allowlist matching, entry existence, size limits). The engine then returns one of: allow, deny with a reason code, or approval required. It checks, in order:
 
 1. The kill switch is off and the identity exists, is not revoked, and has not expired.
-2. A grant names this capability, is current at the supplied time, has uses left, and its constraints match every parameter.
-3. Resource limits for the identity are not exceeded (concurrency, rate, and result size).
-4. If the grant requires approval, an unexpired approval exists for the exact operation digest.
+2. The identity has capacity under the in-memory concurrency and rate limits. Eligible attempts count toward the rate limit even when denied.
+3. A current grant covers the operation and every validated parameter, and it has uses left.
+4. If the grant requires approval, an unexpired approval exists for the exact operation digest and grant. Allow consumes the grant use and applicable approval and issues an instance-bound call token.
 
 Reason codes are fixed and never include parameter values or vault data.
 
@@ -49,6 +49,10 @@ When approval is required, the server records a pending request containing the i
 ## Revocation and kill switch
 
 Revoking an identity or grant takes effect for the next decision; calls in progress finish their current step and then fail. The kill switch is a flag in the vault's local configuration that the user sets with `lvault agent disable`; while it is set, every decision is deny, the server refuses new calls, and pending approvals are void. Neither can be changed through MCP.
+
+The caller revalidates the call token between steps and finishes it when the call exits. Engaging the kill switch and resetting the clock interrupt live calls even after the switch is cleared. Interrupted calls still occupy their concurrency slots until finished. A clock reset discards approvals and rate logs. A grant whose creation time is later than the reset clock survives export and restore and remains inactive until its creation time.
+
+The engine exports plain state and validates it on restore. Durable persistence must authenticate stored state, serialize load/decision/save across processes, and enforce concurrency and interruption across process boundaries. The server must derive the digest from the exact operation to execute and verify the selected result filter before returning data.
 
 ## Audit log
 

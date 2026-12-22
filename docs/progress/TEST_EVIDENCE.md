@@ -136,3 +136,16 @@ Pull request 3, 2026-12-22, Windows 11, stable Rust 1.100.1.
 | Unix-only storage and recovery paths (inode check, read-only directory, symlink refusal) | PASSED on Linux and macOS | The same CI run; NOT RUN locally |
 
 AI reviews of the entry encoding and the CLI are recorded here as development reviews. They are not external security audits.
+
+## Agent authorization engine
+
+Validated the integration of `agent-auth-engine` at `91c5d6b` on Windows with stable Rust 1.100.1 and Rust 1.89.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| Stable formatting, strict workspace Clippy, locked offline build and documentation | PASSED | All workspace members. |
+| `cargo +1.89 test -p vault-agent-auth --locked --offline` | PASSED | 109 tests, including authorization decisions, approvals, calls, state restore, and retagging. |
+| Independent development review | PASSED after fixes | Clock reset can preserve future grants across restore without making them active early. The kill switch and clock reset interrupt live calls even when the persisted counter is saturated. Both fixes passed the seven targeted state tests. |
+| Dependency review | NOT APPLICABLE | No dependencies or lockfile changes in this integration. |
+
+The library tests exercise decisions and in-memory state. Server transport, durable shared state, result filtering, audit logging, and cross-process enforcement require separate validation.
