@@ -5,6 +5,7 @@ const text: Partial<Record<ErrorCode, string>> = {
   notFound: "This entry no longer exists.",
   conflict: "Another program changed the vault, so it was reloaded. Your change was not made. Try again.",
   busy: "Another program is using the vault file. Try again in a moment.",
+  dialogOpen: "A file window is already open. Finish with it or close it, then try again.",
   damaged: "Part of the vault file could not be read. Restore a backup if this keeps happening.",
   invalidInput: "LorexisVault did not accept this value.",
   io: "The vault file could not be read or written. Check that its drive is connected and not full.",

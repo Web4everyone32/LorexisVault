@@ -67,10 +67,17 @@ export function draftOf(
 const edit = (field: SecretField): SecretEdit =>
   field.mode === "set" && field.changed ? { action: "set", value: field.value } : { action: "keep" };
 
+/** Tidy only what the user typed. A stored text may have outer spaces, and losing them would be a silent change. */
+const typed = (text: string, stored: string | null | undefined) => (text === stored ? text : text.trim());
+
+/** The name a row is saved under: an unedited one stays exactly as stored, because `keep` finds the field by it. */
+const rowName = ({ name, stored }: CustomRow) => typed(name, stored?.name);
+
 /** `keep` names the stored field, so it is only right while name and kind are the stored ones. */
-function customEdit({ name, hidden, value, stored }: CustomRow): SecretEdit {
+function customEdit(row: CustomRow): SecretEdit {
+  const { hidden, value, stored } = row;
   if (value.mode === "keep") return { action: "keep" };
-  const same = stored?.name === name.trim() && stored.hidden === hidden;
+  const same = stored?.name === rowName(row) && stored.hidden === hidden;
   return same && !value.changed ? { action: "keep" } : { action: "set", value: value.value };
 }
 
@@ -80,16 +87,16 @@ export function toEntryDraft(draft: Draft, kind: EntryKind, entry: EntryDetail |
     id: entry?.id ?? null,
     revision: entry?.revision ?? null,
     kind,
-    title: draft.title.trim(),
-    username: login ? draft.username.trim() : "",
-    url: login ? draft.url.trim() : "",
-    category: draft.category.trim() || null,
+    title: typed(draft.title, entry?.title),
+    username: login ? typed(draft.username, entry?.username) : "",
+    url: login ? typed(draft.url, entry?.url) : "",
+    category: typed(draft.category, entry?.category) || null,
     tags: draft.tags,
     favorite: draft.favorite,
     password: login ? edit(draft.password) : { action: "keep" },
     notes: edit(draft.notes),
     customFields: draft.custom.map((row) => ({
-      name: row.name.trim(),
+      name: rowName(row),
       hidden: row.hidden,
       value: customEdit(row),
     })),
@@ -126,7 +133,7 @@ export function problemsIn(draft: Draft, kind: EntryKind): Problems {
   if (secretBytes(draft.notes) > 32 * KIB) problems.notes = "These notes are too long.";
   const names = new Set<string>();
   for (const row of draft.custom) {
-    const name = row.name.trim();
+    const name = rowName(row);
     if (!name) problems[`name-${row.key}`] = "Enter a name, or remove this field.";
     else if ([...name].length > 64) problems[`name-${row.key}`] = "Use at most 64 characters.";
     else if (names.has(name)) problems[`name-${row.key}`] = "Another field has this name.";

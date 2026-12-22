@@ -1,7 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { useConceal } from "@/components/common/use-conceal";
 import { api, type FieldRef } from "@/lib/contract";
-import { errorText } from "./errors";
 import { type FocusTarget, useVault, useVaultStore } from "./store";
 
 /** A label inside a sentence. Names the user gave to fields stay as written. */
@@ -53,8 +52,7 @@ export function useReveal(id: string, field: FieldRef) {
     } catch (error) {
       if (current !== request.current) return;
       hide();
-      const { fail, notify } = store.getState();
-      notify({ text: errorText(fail(error)), tone: "error" });
+      store.getState().failedRead(error, "shown");
     }
   };
   useConceal(wanted, hide);
