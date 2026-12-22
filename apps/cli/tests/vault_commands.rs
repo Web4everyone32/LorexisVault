@@ -56,12 +56,15 @@ impl Sandbox {
             .stderr(Stdio::piped())
             .spawn()
             .expect("start the built lvault executable");
-        child
-            .stdin
-            .take()
-            .expect("piped stdin")
-            .write_all(stdin.as_bytes())
-            .expect("write standard input");
+        let mut input = child.stdin.take().expect("piped stdin");
+        // A command that exits without reading closes the pipe first.
+        match input.write_all(stdin.as_bytes()) {
+            Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+                panic!("write standard input: {error}")
+            }
+            _ => {}
+        }
+        drop(input);
         let output = child.wait_with_output().expect("wait for lvault");
         self.transcript.extend_from_slice(&output.stdout);
         self.transcript.extend_from_slice(&output.stderr);
