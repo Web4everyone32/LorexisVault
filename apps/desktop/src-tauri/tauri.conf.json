@@ -55,7 +55,10 @@
     "license": "Apache-2.0",
     "licenseFile": "../../../LICENSE",
     "category": "Utility",
+    "homepage": "https://github.com/Web4everyone32/LorexisVault",
+    "copyright": "LorexisVault contributors, Apache License 2.0",
     "shortDescription": "Offline password and secrets manager (experimental)",
+    "longDescription": "LorexisVault keeps passwords and secure notes in an encrypted vault file on this computer. It works offline and has no account or telemetry. This is experimental software without an external security audit.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -65,7 +68,26 @@
     ],
     "windows": {
       "webviewInstallMode": { "type": "offlineInstaller" },
+      "wix": { "version": "0.0.0.30000" },
       "nsis": { "installMode": "currentUser" }
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.3",
+      "signingIdentity": "-",
+      "hardenedRuntime": true
+    },
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "depends": ["libwebkit2gtk-4.1-0 (>= 2.40)"],
+        "files": { "/usr/share/doc/lorexis-vault/copyright": "../../../LICENSE" }
+      },
+      "rpm": {
+        "files": { "/usr/share/licenses/lorexis-vault/LICENSE": "../../../LICENSE" }
+      },
+      "appimage": {
+        "files": { "/usr/share/doc/lorexis-vault/copyright": "../../../LICENSE" }
+      }
     }
   }
 }
