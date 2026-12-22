@@ -11,7 +11,9 @@ use vault_storage::StorageError;
 pub const OK: u8 = 0;
 /// A runtime, file, or vault error.
 pub const RUNTIME: u8 = 1;
-/// Invalid arguments or missing input.
+/// Invalid arguments, or malformed or missing input: an empty or over-long
+/// new passphrase, a mismatched confirmation, a malformed recovery
+/// passphrase, or unread standard input lines.
 pub const USAGE: u8 = 2;
 /// The passphrase did not unlock the vault.
 pub const AUTH: u8 = 3;
@@ -127,9 +129,10 @@ impl From<RecoveryError> for CliError {
                 AUTH,
                 "could not decrypt the recovery package: wrong recovery passphrase or a damaged package",
             ),
-            RecoveryError::InvalidPassphrase => {
-                Self::runtime("the recovery passphrase must be 1 to 1024 bytes of UTF-8")
-            }
+            RecoveryError::InvalidPassphrase => Self::new(
+                USAGE,
+                "the recovery passphrase must be 1 to 1024 bytes of UTF-8",
+            ),
             RecoveryError::TooLarge => {
                 Self::runtime("the vault is too large for a recovery package")
             }
@@ -214,6 +217,28 @@ mod tests {
         for (error, code) in cases {
             assert_eq!(CliError::from(error).code, code, "{error:?}");
         }
+    }
+
+    #[test]
+    fn recovery_errors_map_to_documented_codes() {
+        let cases = [
+            (RecoveryError::DecryptionFailed, AUTH),
+            (RecoveryError::InvalidPassphrase, USAGE),
+            (RecoveryError::TooLarge, RUNTIME),
+            (RecoveryError::Io(std::io::ErrorKind::NotFound), RUNTIME),
+        ];
+        for (error, code) in cases {
+            assert_eq!(CliError::from(error).code, code, "{error:?}");
+        }
+        assert_eq!(
+            CliError::from(TransferError::Recovery(RecoveryError::InvalidPassphrase)).code,
+            USAGE
+        );
+        // A malformed vault passphrase stays an authentication failure.
+        assert_eq!(
+            CliError::from(TransferError::Vault(VaultError::InvalidPassphrase)).code,
+            AUTH
+        );
     }
 
     #[test]

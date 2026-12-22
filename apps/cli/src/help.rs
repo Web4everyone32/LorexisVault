@@ -13,9 +13,12 @@ pub struct CommandSpec {
     pub help: &'static str,
 }
 
-const SECRET_INPUT: &str = "Secrets are never read from arguments. By default each secret is read from a\n\
+const SECRET_INPUT: &str =
+    "Secrets are never read from arguments. By default each secret is read from a\n\
 hidden terminal prompt. With --passphrase-stdin, standard input supplies one\n\
-line per prompt, in the order listed, including confirmation lines.";
+line per prompt, in the order listed, including confirmation lines. A
+non-empty line left over after the last prompt exits 2 before anything is
+changed or shown.";
 
 macro_rules! command_help {
     ($usage:expr, $about:expr, $body:expr) => {
@@ -25,12 +28,12 @@ macro_rules! command_help {
             $usage,
             "\n\n",
             $body,
-            "\n\nGlobal options:\n  --vault PATH          Vault file (default: LVAULT_VAULT, then the platform default)\n  --passphrase-stdin    Read secrets from standard input, one line per prompt\n  -h, --help            Print this help\n\nExit codes: 0 ok, 1 runtime or vault error, 2 usage error, 3 authentication\nfailure, 4 conflict or already exists, 5 not found."
+            "\n\nGlobal options:\n  --vault PATH          Vault file (default: LVAULT_VAULT, then lvault config, then the platform default)\n  --passphrase-stdin    Read secrets from standard input, one line per prompt\n  -h, --help            Print this help\n\nExit codes: 0 ok, 1 runtime or vault error, 2 usage error or invalid input,\n3 authentication failure, 4 conflict or already exists, 5 not found.\n\nExit code 2 also covers an empty or over-1024-byte new passphrase, a\nmismatched confirmation, a malformed recovery passphrase, and unread standard\ninput lines. A wrong passphrase exits 3."
         )
     };
 }
 
-pub const COMMANDS: [CommandSpec; 20] = [
+pub const COMMANDS: [CommandSpec; 21] = [
     CommandSpec {
         name: "init",
         options: &INIT_OPTIONS,
@@ -78,7 +81,7 @@ pub const COMMANDS: [CommandSpec; 20] = [
         help: command_help!(
             "lvault add <TITLE> [options]",
             "Add a credential entry.",
-            "Options:\n  --title TITLE         Title, instead of the positional argument (1-256 characters)\n  --username NAME       Username\n  --url URL             URL\n  --tag TAG             Tag; repeat for more\n  --favorite            Mark as a favorite\n  --notes               Prompt for one line of notes\n  --generate            Generate the password instead of prompting\n  --length N            Generated length, 8-128 (default 24)\n  --no-lowercase, --no-uppercase, --no-digits, --no-symbols\n                        Leave a character class out of the generated password\n\nPrompts: vault passphrase; entry password and confirmation (unless\n--generate; an empty line stores no password); notes (with --notes).\n\nTitles must be unique: an existing title exits 4."
+            "Options:\n  --title TITLE         Title, instead of the positional argument (1-256 characters)\n  --username NAME       Username\n  --url URL             URL\n  --tag TAG             Tag; repeat for more\n  --favorite            Mark as a favorite\n  --notes               Prompt for one line of notes\n  --generate            Generate the password instead of prompting\n  --length N            Generated length, 8-128 (default 24, or the\n                        generate.length setting of lvault config)\n  --no-lowercase, --no-uppercase, --no-digits, --no-symbols\n                        Leave a character class out of the generated password\n\nPrompts: vault passphrase; entry password and confirmation (unless\n--generate; an empty line stores no password); notes (with --notes).\n\nTitles must be unique: an existing title exits 4."
         ),
     },
     CommandSpec {
@@ -108,7 +111,7 @@ pub const COMMANDS: [CommandSpec; 20] = [
         help: command_help!(
             "lvault search <QUERY>",
             "Find entries whose title, username, URL, or a tag contains the query.",
-            "Matching is a case-insensitive substring match. Passwords and notes are\nnever searched.\n\nPrompts: vault passphrase."
+            "Matching is a case-insensitive substring match. Passwords and notes are\nnever searched, and results show only short ids and titles.\n\nPrompts: vault passphrase."
         ),
     },
     CommandSpec {
@@ -138,7 +141,7 @@ pub const COMMANDS: [CommandSpec; 20] = [
         help: command_help!(
             "lvault generate [--length N] [--no-lowercase] [--no-uppercase] [--no-digits] [--no-symbols]",
             "Print a random password. Needs no vault.",
-            "Options:\n  --length N            Length, 8-128 (default 24)\n  --no-lowercase, --no-uppercase, --no-digits, --no-symbols\n                        Leave a character class out\n\nCharacters come from operating system randomness by rejection sampling, so\nthere is no modulo bias. Every selected class appears at least once."
+            "Options:\n  --length N            Length, 8-128 (default 24, or the generate.length\n                        setting of lvault config)\n  --no-lowercase, --no-uppercase, --no-digits, --no-symbols\n                        Leave a character class out\n\nCharacters come from operating system randomness by rejection sampling, so\nthere is no modulo bias. Every selected class appears at least once."
         ),
     },
     CommandSpec {
@@ -148,7 +151,7 @@ pub const COMMANDS: [CommandSpec; 20] = [
         help: command_help!(
             "lvault backup <DEST>",
             "Write a consistent copy of the vault and verify it by unlocking it.",
-            "Prompts: vault passphrase.\n\nNever replaces an existing file: an existing destination exits 4. The copy\nis encrypted exactly like the vault and opens with the same passphrase."
+            "Prompts: vault passphrase.\n\nNever replaces an existing file: an existing destination exits 4. The copy\nis encrypted exactly like the vault and opens with the same passphrase. If\nthe written copy cannot be read back, unlocked, and verified, the command\nremoves the copy it created and exits 1."
         ),
     },
     CommandSpec {
@@ -204,11 +207,11 @@ pub const COMMANDS: [CommandSpec; 20] = [
     CommandSpec {
         name: "config",
         options: &[],
-        positionals: 0,
+        positionals: 3,
         help: command_help!(
-            "lvault config",
-            "Show the resolved settings and where each comes from.",
-            "lvault has no configuration file. The vault path comes from --vault, then\nthe LVAULT_VAULT environment variable, then the platform default:\n  Windows  %APPDATA%\\LorexisVault\\vault.lvault\n  macOS    ~/Library/Application Support/LorexisVault/vault.lvault\n  Linux    $XDG_DATA_HOME/lorexisvault/vault.lvault or\n           ~/.local/share/lorexisvault/vault.lvault"
+            "lvault config [show | keys | path | get KEY | set KEY VALUE | unset KEY]",
+            "Show or change the non-secret settings.",
+            "Actions:\n  show                  Show the resolved settings and their sources (default)\n  keys                  List the supported keys\n  path                  Print the configuration file path\n  get KEY               Print a stored value; exits 5 if the key is not set\n  set KEY VALUE         Validate and store a value\n  unset KEY             Remove a stored value\n\nKeys:\n  vault                 Default vault path (absolute)\n  generate.length       Default generated password length, 8-128\n\nThe configuration file holds no secrets. It is LVAULT_CONFIG if set, else:\n  Windows  %APPDATA%\\LorexisVault\\config\n  macOS    ~/Library/Application Support/LorexisVault/config\n  Linux    $XDG_CONFIG_HOME/lorexisvault/config or ~/.config/lorexisvault/config\nset and unset rewrite it atomically. A malformed file is an error that names\nthe line; unset and path still work.\n\nThe vault path comes from --vault, then the LVAULT_VAULT environment\nvariable, then the vault key, then the platform default:\n  Windows  %APPDATA%\\LorexisVault\\vault.lvault\n  macOS    ~/Library/Application Support/LorexisVault/vault.lvault\n  Linux    $XDG_DATA_HOME/lorexisvault/vault.lvault or\n           ~/.local/share/lorexisvault/vault.lvault"
         ),
     },
     CommandSpec {
@@ -219,6 +222,16 @@ pub const COMMANDS: [CommandSpec; 20] = [
             "lvault doctor",
             "Check the vault file without a passphrase.",
             "Checks that the file exists, that no journal or WAL sidecars are present,\nthe file permissions where the platform allows, and the v1 schema and row\nstructure. It opens the vault read-only and does not authenticate it.\nExits 1 if a problem is found and 5 if the vault does not exist."
+        ),
+    },
+    CommandSpec {
+        name: "completions",
+        options: &[],
+        positionals: 1,
+        help: command_help!(
+            "lvault completions <bash|zsh|fish|powershell>",
+            "Print a shell completion script.",
+            "Needs no vault. Load the script in the shell's startup file, for example:\n  bash        source <(lvault completions bash)\n  zsh         lvault completions zsh > \"${fpath[1]}/_lvault\"\n  fish        lvault completions fish > ~/.config/fish/completions/lvault.fish\n  powershell  lvault completions powershell | Out-String | Invoke-Expression\n\nThe script completes command names, options, and fixed values. It is generated\nfrom the same command table as this help."
         ),
     },
     CommandSpec {
@@ -261,19 +274,24 @@ Commands:
   restore          Restore a recovery package into a new vault
   change-password  Change the vault passphrase
   rotate-key       Re-encrypt every entry under a new vault key
-  config           Show the resolved settings
+  config           Show or change the non-secret settings
   doctor           Check the vault file without a passphrase
+  completions      Print a shell completion script
   version          Print the version
 
 Global options:
-  --vault PATH          Vault file (default: LVAULT_VAULT, then the platform default)
+  --vault PATH          Vault file (default: LVAULT_VAULT, then lvault config, then the platform default)
   --passphrase-stdin    Read secrets from standard input, one line per prompt
   -h, --help            Print help
   -V, --version         Print version";
 
 const EXIT_CODES: &str =
-    "Exit codes: 0 ok, 1 runtime or vault error, 2 usage error, 3 authentication
-failure, 4 conflict or already exists, 5 not found.";
+    "Exit codes: 0 ok, 1 runtime or vault error, 2 usage error or invalid input,
+3 authentication failure, 4 conflict or already exists, 5 not found.
+
+Exit code 2 also covers an empty or over-1024-byte new passphrase, a
+mismatched confirmation, a malformed recovery passphrase, and unread standard
+input lines. A wrong passphrase exits 3.";
 
 pub fn print_main_help() {
     println!("{MAIN_HELP}\n\n{SECRET_INPUT}\n\n{EXIT_CODES}");

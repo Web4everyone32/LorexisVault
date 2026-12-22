@@ -14,6 +14,8 @@ use std::process::ExitCode;
 
 mod args;
 mod commands;
+mod completions;
+mod config;
 mod error;
 mod generate;
 mod help;

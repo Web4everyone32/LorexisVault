@@ -48,8 +48,10 @@ impl Sandbox {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lvault"))
             .args(args)
             .env_remove("LVAULT_VAULT")
+            .env_remove("LVAULT_CONFIG")
             .env("APPDATA", &data)
             .env("XDG_DATA_HOME", &data)
+            .env("XDG_CONFIG_HOME", &data)
             .env("HOME", &data)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -378,8 +380,9 @@ fn init_refuses_existing_vaults_and_bad_input() {
         &["init", "--kdf-profile", "minimum"],
         &lines(&[PASSPHRASE, "synthetic-different"]),
     );
-    expect(&output, 1);
+    expect(&output, 2);
     assert!(stderr(&output).contains("do not match"));
+    assert!(!stderr(&output).contains("Unsupported arguments"));
     assert!(!sandbox.vault.exists());
 
     // Standard input that ends early is a usage error.
@@ -387,10 +390,25 @@ fn init_refuses_existing_vaults_and_bad_input() {
     expect(&output, 2);
     assert!(!sandbox.vault.exists());
 
-    // An empty passphrase is rejected.
+    // An empty or over-long passphrase is invalid input.
     let output = sandbox.vault(&["init", "--kdf-profile", "minimum"], &lines(&["", ""]));
-    expect(&output, 1);
+    expect(&output, 2);
+    assert!(stderr(&output).contains("1 to 1024 bytes"));
     assert!(!sandbox.vault.exists());
+    let long = "s".repeat(1025);
+    let output = sandbox.vault(
+        &["init", "--kdf-profile", "minimum"],
+        &lines(&[&long, &long]),
+    );
+    expect(&output, 2);
+    assert!(!sandbox.vault.exists());
+    let limit = "s".repeat(1024);
+    let mut edge = Sandbox::new("init-1024");
+    let output = edge.vault(
+        &["init", "--kdf-profile", "minimum"],
+        &lines(&[&limit, &limit]),
+    );
+    expect(&output, 0);
 
     sandbox.init();
     let before = std::fs::read(&sandbox.vault).unwrap();
@@ -508,6 +526,7 @@ fn every_command_has_help() {
         "rotate-key",
         "config",
         "doctor",
+        "completions",
         "version",
     ];
     let main = sandbox.run(&["--help"], "");
@@ -638,6 +657,7 @@ fn lock_version_and_config_need_no_passphrase() {
     let output = Command::new(env!("CARGO_BIN_EXE_lvault"))
         .arg("config")
         .env("LVAULT_VAULT", &vault)
+        .env("LVAULT_CONFIG", sandbox.dir.join("absent-config"))
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -724,7 +744,7 @@ fn change_password_replaces_the_passphrase() {
         &["change-password", "--kdf-profile", "minimum"],
         &lines(&[PASSPHRASE, NEW, "synthetic-mismatch"]),
     );
-    expect(&output, 1);
+    expect(&output, 2);
     assert_eq!(std::fs::read(&sandbox.vault).unwrap(), before);
 
     let output = sandbox.vault(
@@ -808,7 +828,11 @@ fn export_verify_and_restore_round_trip_through_the_cli() {
         &["export", &package_arg],
         &lines(&[PASSPHRASE, RECOVERY, "synthetic-different"]),
     );
-    expect(&output, 1);
+    expect(&output, 2);
+    assert!(!package.exists());
+    // An empty new recovery passphrase is invalid input.
+    let output = sandbox.vault(&["export", &package_arg], &lines(&[PASSPHRASE, "", ""]));
+    expect(&output, 2);
     assert!(!package.exists());
 
     let output = sandbox.vault(
@@ -840,6 +864,29 @@ fn export_verify_and_restore_round_trip_through_the_cli() {
         &lines(&["synthetic-wrong-recovery", PASSPHRASE]),
     );
     expect(&output, 3);
+    // A malformed (empty or over-long) recovery passphrase is invalid input,
+    // while a well-formed wrong one stays an authentication failure.
+    let long_recovery = "r".repeat(1025);
+    for malformed in ["", long_recovery.as_str()] {
+        let output = sandbox.run(
+            &["--passphrase-stdin", "verify-package", &package_arg],
+            &lines(&[malformed, PASSPHRASE]),
+        );
+        expect(&output, 2);
+        let output = sandbox.run(
+            &[
+                "--passphrase-stdin",
+                "restore",
+                &package_arg,
+                &restored_arg,
+                "--kdf-profile",
+                "minimum",
+            ],
+            &lines(&[malformed, PASSPHRASE]),
+        );
+        expect(&output, 2);
+        assert!(!restored.exists());
+    }
 
     let output = sandbox.run(
         &[
@@ -940,4 +987,369 @@ fn sidecar_like_destinations_exit_2_without_writing() {
     names.sort();
     names.retain(|name| name != "data");
     assert_eq!(names, ["vault.lvault"]);
+}
+
+#[test]
+fn unread_standard_input_lines_exit_2_before_any_change() {
+    const EXTRA: &str = "synthetic-extra-line";
+    let mut sandbox = Sandbox::new("extra-stdin");
+    sandbox.init();
+    sandbox.add_mail();
+    let package = sandbox.dir.join("vault.age");
+    let package_arg = package.to_str().unwrap().to_owned();
+    let output = sandbox.vault(
+        &["export", &package_arg],
+        &lines(&[PASSPHRASE, RECOVERY, RECOVERY]),
+    );
+    expect(&output, 0);
+
+    let copy = sandbox.dir.join("copy.lvault");
+    let copy_arg = copy.to_str().unwrap().to_owned();
+    let second_package = sandbox.dir.join("second.age");
+    let second_arg = second_package.to_str().unwrap().to_owned();
+    let restored = sandbox.dir.join("restored.lvault");
+    let restored_arg = restored.to_str().unwrap().to_owned();
+    const NEW: &str = "synthetic-new-passphrase-x";
+
+    let before = vault_bytes(&sandbox.vault);
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["unlock"], &[PASSPHRASE, EXTRA]),
+        (&["list"], &[PASSPHRASE, EXTRA]),
+        (
+            &["get", "Mail", "--field", "password"],
+            &[PASSPHRASE, EXTRA],
+        ),
+        (&["get", "Mail"], &[PASSPHRASE, EXTRA]),
+        (&["search", "mail"], &[PASSPHRASE, EXTRA]),
+        // A notes line without --notes is the realistic mistake.
+        (
+            &["add", "New"],
+            &[PASSPHRASE, ENTRY_PASSWORD, ENTRY_PASSWORD, EXTRA],
+        ),
+        (&["add", "New", "--generate"], &[PASSPHRASE, EXTRA]),
+        (&["edit", "Mail", "--favorite"], &[PASSPHRASE, EXTRA]),
+        (
+            &["edit", "Mail", "--password"],
+            &[PASSPHRASE, ENTRY_PASSWORD, ENTRY_PASSWORD, EXTRA],
+        ),
+        (&["remove", "Mail", "--yes"], &[PASSPHRASE, EXTRA]),
+        (&["backup", &copy_arg], &[PASSPHRASE, EXTRA]),
+        (
+            &["export", &second_arg],
+            &[PASSPHRASE, RECOVERY, RECOVERY, EXTRA],
+        ),
+        (
+            &["change-password", "--kdf-profile", "minimum"],
+            &[PASSPHRASE, NEW, NEW, EXTRA],
+        ),
+        (&["rotate-key"], &[PASSPHRASE, EXTRA]),
+        (
+            &["verify-package", &package_arg],
+            &[RECOVERY, PASSPHRASE, EXTRA],
+        ),
+        (
+            &[
+                "restore",
+                &package_arg,
+                &restored_arg,
+                "--kdf-profile",
+                "minimum",
+            ],
+            &[RECOVERY, PASSPHRASE, EXTRA],
+        ),
+    ];
+    for (args, input) in cases {
+        let output = sandbox.vault(args, &lines(input));
+        expect(&output, 2);
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(stderr(&output).contains("more lines than this command reads"));
+        assert_eq!(vault_bytes(&sandbox.vault), before, "{args:?}");
+    }
+    assert!(!copy.exists());
+    assert!(!second_package.exists());
+    assert!(!restored.exists());
+    assert!(!contains(&sandbox.transcript, EXTRA));
+    assert!(!contains(&sandbox.transcript, ENTRY_PASSWORD));
+
+    // A fresh vault is not created when init gets an extra line.
+    let mut fresh = Sandbox::new("extra-stdin-init");
+    let output = fresh.vault(
+        &["init", "--kdf-profile", "minimum"],
+        &lines(&[PASSPHRASE, PASSPHRASE, EXTRA]),
+    );
+    expect(&output, 2);
+    assert!(!fresh.vault.exists());
+
+    // Trailing empty lines are accepted.
+    let output = sandbox.vault(&["list"], &format!("{PASSPHRASE}\n\n\r\n"));
+    expect(&output, 0);
+    assert!(stdout(&output).contains("Mail"));
+}
+
+#[test]
+fn favorites_and_tags_filter_listings() {
+    let mut sandbox = Sandbox::new("favorites-tags");
+    sandbox.init();
+    sandbox.add_mail();
+    let output = sandbox.vault(
+        &[
+            "add",
+            "Bank",
+            "--favorite",
+            "--tag",
+            "finance",
+            "--generate",
+        ],
+        &lines(&[PASSPHRASE]),
+    );
+    expect(&output, 0);
+    let output = sandbox.vault(&["add", "Forum"], &lines(&[PASSPHRASE, "", ""]));
+    expect(&output, 0);
+
+    let list = |sandbox: &mut Sandbox, args: &[&str]| -> Vec<String> {
+        let mut full = vec!["list"];
+        full.extend_from_slice(args);
+        let output = sandbox.vault(&full, &lines(&[PASSPHRASE]));
+        expect(&output, 0);
+        stdout(&output)
+            .lines()
+            .map(|line| line.split_once("  ").unwrap().1.to_owned())
+            .collect()
+    };
+
+    assert_eq!(list(&mut sandbox, &[]), ["Bank *", "Forum", "Mail"]);
+    assert_eq!(list(&mut sandbox, &["--favorites"]), ["Bank *"]);
+    assert_eq!(list(&mut sandbox, &["--tag", "finance"]), ["Bank *"]);
+    assert_eq!(list(&mut sandbox, &["--tag", "work"]), ["Mail"]);
+    assert!(list(&mut sandbox, &["--tag", "work", "--favorites"]).is_empty());
+    assert!(list(&mut sandbox, &["--tag", "absent"]).is_empty());
+
+    // edit --favorite stars an entry and --no-favorite clears the star.
+    let output = sandbox.vault(&["edit", "Mail", "--favorite"], &lines(&[PASSPHRASE]));
+    expect(&output, 0);
+    assert_eq!(list(&mut sandbox, &[]), ["Bank *", "Forum", "Mail *"]);
+    assert_eq!(
+        list(&mut sandbox, &["--tag", "work", "--favorites"]),
+        ["Mail *"]
+    );
+    let output = sandbox.vault(&["edit", "Bank", "--no-favorite"], &lines(&[PASSPHRASE]));
+    expect(&output, 0);
+    assert_eq!(list(&mut sandbox, &["--favorites"]), ["Mail *"]);
+    let output = sandbox.vault(&["get", "Bank"], &lines(&[PASSPHRASE]));
+    assert!(stdout(&output).contains("favorite: no"));
+
+    // Tags added, removed, and cleared by edit drive the filter and search.
+    let output = sandbox.vault(
+        &["edit", "Forum", "--tag", "hobby", "--tag", "social"],
+        &lines(&[PASSPHRASE]),
+    );
+    expect(&output, 0);
+    assert_eq!(list(&mut sandbox, &["--tag", "hobby"]), ["Forum"]);
+    let output = sandbox.vault(&["search", "SOCIAL"], &lines(&[PASSPHRASE]));
+    expect(&output, 0);
+    assert!(stdout(&output).trim_end().ends_with("  Forum"));
+    assert_eq!(stdout(&output).lines().count(), 1);
+    let output = sandbox.vault(
+        &["edit", "Forum", "--remove-tag", "hobby"],
+        &lines(&[PASSPHRASE]),
+    );
+    expect(&output, 0);
+    assert!(list(&mut sandbox, &["--tag", "hobby"]).is_empty());
+    assert_eq!(list(&mut sandbox, &["--tag", "social"]), ["Forum"]);
+    let output = sandbox.vault(&["edit", "Forum", "--clear-tags"], &lines(&[PASSPHRASE]));
+    expect(&output, 0);
+    assert!(list(&mut sandbox, &["--tag", "social"]).is_empty());
+    let output = sandbox.vault(&["get", "Forum"], &lines(&[PASSPHRASE]));
+    assert!(stdout(&output).contains("tags: \n") || stdout(&output).contains("tags: \r\n"));
+}
+
+#[test]
+fn search_never_matches_or_prints_secret_fields() {
+    const SECRET_PASSWORD: &str = "synthetic-pw-uniquetoken-7Kq";
+    const SECRET_NOTES: &str = "synthetic-notes-hiddenword-Lm2";
+    let mut sandbox = Sandbox::new("search-secrets");
+    sandbox.init();
+    let output = sandbox.vault(
+        &[
+            "add",
+            "Portal",
+            "--username",
+            "synthetic-portal-user",
+            "--url",
+            "https://portal.example.test",
+            "--tag",
+            "intranet",
+            "--notes",
+        ],
+        &lines(&[PASSPHRASE, SECRET_PASSWORD, SECRET_PASSWORD, SECRET_NOTES]),
+    );
+    expect(&output, 0);
+
+    // The password and notes, whole or in part, never match.
+    for query in [
+        SECRET_PASSWORD,
+        "uniquetoken",
+        "7kq",
+        SECRET_NOTES,
+        "hiddenword",
+        "LM2",
+    ] {
+        let output = sandbox.vault(&["search", query], &lines(&[PASSPHRASE]));
+        expect(&output, 0);
+        assert!(output.stdout.is_empty(), "{query} matched a secret field");
+    }
+
+    // Matches on visible fields show only the short id and the title.
+    for query in [
+        "portal",
+        "synthetic-portal-user",
+        "EXAMPLE.TEST",
+        "intranet",
+    ] {
+        let output = sandbox.vault(&["search", query], &lines(&[PASSPHRASE]));
+        expect(&output, 0);
+        let shown = stdout(&output);
+        assert_eq!(shown.lines().count(), 1, "{query}");
+        let (id, title) = shown.trim_end().split_once("  ").unwrap();
+        assert_eq!(id.len(), 8);
+        assert_eq!(title, "Portal");
+        assert!(!shown.contains("synthetic-portal-user") || query == "synthetic-portal-user");
+        assert!(!shown.contains("https://"));
+    }
+    for secret in [SECRET_PASSWORD, SECRET_NOTES, PASSPHRASE] {
+        assert!(
+            !contains(&sandbox.transcript, secret),
+            "transcript leaks a secret"
+        );
+    }
+    assert!(!contains(&vault_bytes(&sandbox.vault), SECRET_NOTES));
+}
+
+#[test]
+fn config_manages_non_secret_settings() {
+    let mut sandbox = Sandbox::new("config");
+    let data = sandbox.dir.join("data");
+    let expected_file = if cfg!(windows) {
+        data.join("LorexisVault").join("config")
+    } else if cfg!(target_os = "macos") {
+        data.join("Library")
+            .join("Application Support")
+            .join("LorexisVault")
+            .join("config")
+    } else {
+        data.join("lorexisvault").join("config")
+    };
+
+    let output = sandbox.run(&["config", "path"], "");
+    expect(&output, 0);
+    assert_eq!(
+        stdout(&output).trim_end(),
+        expected_file.display().to_string()
+    );
+    let output = sandbox.run(&["config", "keys"], "");
+    expect(&output, 0);
+    assert!(stdout(&output).contains("vault "));
+    assert!(stdout(&output).contains("generate.length "));
+    let output = sandbox.run(&["config"], "");
+    expect(&output, 0);
+    assert!(stdout(&output).contains("(not present)"));
+    assert!(stdout(&output).contains("generate.length: 24 (built-in default)"));
+    let output = sandbox.run(&["config", "get", "vault"], "");
+    expect(&output, 5);
+
+    // Invalid keys and values are usage errors that write nothing and never
+    // echo the input.
+    const SECRET: &str = "synthetic-config-secret";
+    for args in [
+        &["config", "set", SECRET, "x"][..],
+        &["config", "get", SECRET],
+        &["config", "unset", SECRET],
+        &["config", "set", "vault", "synthetic-config-secret-relative"],
+        &["config", "set", "vault", ""],
+        &["config", "set", "generate.length", "7"],
+        &["config", "set", "generate.length", SECRET],
+        &["config", "set", "vault"],
+        &["config", SECRET],
+        &["config", "path", SECRET],
+    ] {
+        let output = sandbox.run(args, "");
+        expect(&output, 2);
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+    assert!(!contains(&sandbox.transcript, SECRET));
+    assert!(!expected_file.exists());
+
+    // A configured vault path is used when --vault and LVAULT_VAULT are absent.
+    let configured = sandbox.dir.join("configured.lvault");
+    let configured_arg = configured.to_str().unwrap().to_owned();
+    let output = sandbox.run(&["config", "set", "vault", &configured_arg], "");
+    expect(&output, 0);
+    assert!(expected_file.is_file());
+    let output = sandbox.run(&["config", "get", "vault"], "");
+    expect(&output, 0);
+    assert_eq!(stdout(&output).trim_end(), configured_arg);
+    let output = sandbox.run(&["config"], "");
+    expect(&output, 0);
+    assert!(stdout(&output).contains("vault source: configuration file"));
+    assert!(stdout(&output).contains(&format!("vault: {configured_arg}")));
+    let output = sandbox.run(
+        &["--passphrase-stdin", "init", "--kdf-profile", "minimum"],
+        &lines(&[PASSPHRASE, PASSPHRASE]),
+    );
+    expect(&output, 0);
+    assert!(configured.is_file());
+    // --vault still wins over the configuration file.
+    let output = sandbox.vault(&["config"], "");
+    assert!(stdout(&output).contains("vault source: --vault option"));
+
+    // generate.length changes the default generated length only.
+    let output = sandbox.run(&["config", "set", "generate.length", "40"], "");
+    expect(&output, 0);
+    let output = sandbox.run(&["generate"], "");
+    expect(&output, 0);
+    assert_eq!(stdout(&output).trim_end().len(), 40);
+    let output = sandbox.run(&["generate", "--length", "12"], "");
+    assert_eq!(stdout(&output).trim_end().len(), 12);
+    let output = sandbox.run(&["config"], "");
+    assert!(stdout(&output).contains("generate.length: 40 (configuration file)"));
+
+    // The file holds only the documented keys, never a secret.
+    let text = std::fs::read_to_string(&expected_file).unwrap();
+    assert!(text.contains("generate.length = 40"));
+    assert!(!text.contains(PASSPHRASE));
+    let leftovers: Vec<_> = std::fs::read_dir(expected_file.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.contains(".tmp-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+
+    // A malformed file is an error naming the line, never a silent fallback;
+    // path and unset still work.
+    std::fs::write(
+        &expected_file,
+        format!("vault = {configured_arg}\ngenerate.length = 7\n"),
+    )
+    .unwrap();
+    for args in [&["config"][..], &["generate"], &["config", "get", "vault"]] {
+        let output = sandbox.run(args, "");
+        expect(&output, 1);
+        assert!(stderr(&output).contains("line 2"), "{args:?}");
+    }
+    let output = sandbox.run(&["--passphrase-stdin", "status"], "");
+    expect(&output, 1);
+    let output = sandbox.run(&["config", "path"], "");
+    expect(&output, 0);
+    let output = sandbox.run(&["config", "unset", "generate.length"], "");
+    expect(&output, 0);
+    assert!(stdout(&output).contains("Removed generate.length"));
+    let output = sandbox.run(&["config"], "");
+    expect(&output, 0);
+    let output = sandbox.run(&["config", "unset", "generate.length"], "");
+    expect(&output, 0);
+    assert!(stdout(&output).contains("was not set"));
+    let output = sandbox.run(&["config", "unset", "vault"], "");
+    expect(&output, 0);
+    let output = sandbox.run(&["config", "get", "vault"], "");
+    expect(&output, 5);
 }

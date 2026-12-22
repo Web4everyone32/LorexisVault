@@ -12,7 +12,9 @@ use vault_storage::VaultStore;
 use zeroize::Zeroizing;
 
 use crate::args::{Opt, Parsed, flag, parse, repeated, value};
-use crate::error::{CliError, OK};
+use crate::completions;
+use crate::config;
+use crate::error::{CliError, OK, USAGE};
 use crate::generate::{self, Classes, DEFAULT_LENGTH};
 use crate::help;
 use crate::paths::{self, Source};
@@ -54,8 +56,9 @@ pub fn run(command: &str, args: &[OsString], globals: Globals) -> Result<u8, Cli
         "restore" => restore(&mut ctx, &parsed),
         "change-password" => change_password(&mut ctx, &parsed),
         "rotate-key" => rotate_key(&mut ctx),
-        "config" => config(&ctx),
+        "config" => config_command(&ctx, &parsed),
         "doctor" => doctor(&ctx),
+        "completions" => completions_command(&parsed),
         "version" => {
             println!("lvault {}", env!("CARGO_PKG_VERSION"));
             Ok(OK)
@@ -289,9 +292,13 @@ fn kdf_profile(parsed: &Parsed) -> Result<KdfProfile, CliError> {
     }
 }
 
+/// Reject an empty or over-long new passphrase as invalid input (exit 2).
 fn check_new_passphrase(passphrase: &str) -> Result<(), CliError> {
     if passphrase.is_empty() || passphrase.len() > 1024 {
-        return Err(CliError::runtime("the passphrase must be 1 to 1024 bytes"));
+        return Err(CliError::new(
+            USAGE,
+            "the new passphrase must be 1 to 1024 bytes; nothing was changed",
+        ));
     }
     Ok(())
 }
@@ -326,6 +333,7 @@ fn init(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     refuse_existing(&path)?;
     ctx.prompter.ensure_available()?;
     let passphrase = new_passphrase(&mut ctx.prompter)?;
+    ctx.prompter.ensure_consumed()?;
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -345,6 +353,7 @@ fn init(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
 
 fn unlock(ctx: &mut Context) -> Result<u8, CliError> {
     let unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
     let entries = unlocked.entries()?;
     println!("Unlocked the vault and verified {} entries.", entries.len());
     println!(
@@ -390,9 +399,10 @@ fn generator_classes(parsed: &Parsed) -> Classes {
     }
 }
 
+/// The `--length` option, else the `generate.length` setting, else 24.
 fn generator_length(parsed: &Parsed) -> Result<usize, CliError> {
     match parsed.str_value("--length")? {
-        None => Ok(DEFAULT_LENGTH),
+        None => Ok(config::load()?.generate_length.unwrap_or(DEFAULT_LENGTH)),
         Some(text) => text
             .parse::<usize>()
             .ok()
@@ -476,6 +486,7 @@ fn add(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     if parsed.has("--notes") {
         entry.set_notes(entry_notes(&mut ctx.prompter)?)?;
     }
+    ctx.prompter.ensure_consumed()?;
     let encoded = entry.encode()?;
     let (id, staged) = unlocked
         .session
@@ -551,6 +562,7 @@ fn get(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     }
     parsed.exclusive("--field", "--show-password")?;
     let unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
     let entries = unlocked.entries()?;
     let (id, entry) = &entries[select(&entries, selector)?];
     if let Some(field) = field {
@@ -605,6 +617,7 @@ fn list(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     let tag = parsed.str_value("--tag")?;
     let favorites = parsed.has("--favorites");
     let unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
     let entries = unlocked.entries()?;
     let shown: Vec<_> = entries
         .iter()
@@ -624,6 +637,7 @@ fn search(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
         return Err(CliError::usage("search needs a non-empty query"));
     }
     let unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
     let entries = unlocked.entries()?;
     let shown: Vec<_> = entries
         .iter()
@@ -705,6 +719,7 @@ fn edit(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     if parsed.has("--clear-notes") {
         entry.set_notes(Zeroizing::new(String::new()))?;
     }
+    ctx.prompter.ensure_consumed()?;
     entry.set_modified(now().max(entry.created()));
     let encoded = entry.encode()?;
     let staged = unlocked
@@ -730,6 +745,7 @@ fn remove(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     let mut unlocked = ctx.unlock()?;
     let entries = unlocked.entries()?;
     let (id, entry) = &entries[select(&entries, selector)?];
+    ctx.prompter.ensure_consumed()?;
     if !confirmed
         && !ctx.prompter.confirm(&format!(
             "Remove entry {} ({})?",
@@ -761,20 +777,45 @@ fn backup(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     );
     refuse_existing(&destination)?;
     let unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
     unlocked.entries()?;
+    // Both this command and the store refuse an existing destination, so a
+    // successful backup_to means this command created the file.
     unlocked.opened.store.backup_to(&destination)?;
-    let copy = VaultStore::open_untrusted_snapshot(&destination)
-        .and_then(|store| store.load())
-        .map_err(|_| CliError::runtime("the backup was written but could not be read back"))?;
-    let verified = UnlockedVault::unlock(&copy, unlocked.passphrase.as_bytes())
-        .and_then(|session| session.verify_all(&copy).map(|()| session))
-        .map_err(|_| CliError::runtime("the backup was written but failed verification"))?;
-    let count = decode_entries(&verified, &copy)?.len();
+    let count = verify_new_backup(&destination, || {
+        let copy = VaultStore::open_untrusted_snapshot(&destination)
+            .and_then(|store| store.load())
+            .map_err(|_| CliError::runtime("the backup was written but could not be read back"))?;
+        let verified = UnlockedVault::unlock(&copy, unlocked.passphrase.as_bytes())
+            .and_then(|session| session.verify_all(&copy).map(|()| session))
+            .map_err(|_| CliError::runtime("the backup was written but failed verification"))?;
+        Ok(decode_entries(&verified, &copy)?.len())
+    })?;
     println!(
         "Wrote a backup to {} and verified it by unlocking ({count} entries).",
         destination.display()
     );
     Ok(OK)
+}
+
+/// Run `verify` on a backup this command just created. If verification
+/// fails, remove the copy so an unverified file is never left behind, and say
+/// whether the removal worked.
+fn verify_new_backup<T>(
+    destination: &Path,
+    verify: impl FnOnce() -> Result<T, CliError>,
+) -> Result<T, CliError> {
+    verify().map_err(|error| {
+        let outcome = match std::fs::remove_file(destination) {
+            Ok(()) => "the unverified copy was removed".to_owned(),
+            Err(removal) => format!(
+                "the unverified copy at {} could not be removed ({}); delete it",
+                destination.display(),
+                removal.kind()
+            ),
+        };
+        CliError::new(error.code, format!("{}; {outcome}", error.message))
+    })
 }
 
 fn recovery_passphrase(prompter: &mut Prompter) -> Result<Zeroizing<String>, CliError> {
@@ -811,6 +852,7 @@ fn export(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     }
     let passphrase = ctx.passphrase()?;
     let recovery = new_recovery_passphrase(&mut ctx.prompter)?;
+    ctx.prompter.ensure_consumed()?;
     let summary =
         vault_recovery::export_vault(&path, passphrase.as_bytes(), recovery.as_bytes(), &package)?;
     println!(
@@ -830,6 +872,7 @@ fn verify_package_command(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliE
     ctx.prompter.ensure_available()?;
     let recovery = recovery_passphrase(&mut ctx.prompter)?;
     let passphrase = ctx.passphrase()?;
+    ctx.prompter.ensure_consumed()?;
     let summary =
         vault_recovery::verify_package(&package, recovery.as_bytes(), passphrase.as_bytes())?;
     println!(
@@ -851,6 +894,7 @@ fn restore(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     ctx.prompter.ensure_available()?;
     let recovery = recovery_passphrase(&mut ctx.prompter)?;
     let passphrase = ctx.passphrase()?;
+    ctx.prompter.ensure_consumed()?;
     let summary = vault_recovery::restore_vault(
         &package,
         recovery.as_bytes(),
@@ -870,6 +914,7 @@ fn change_password(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     let profile = kdf_profile(parsed)?;
     let mut unlocked = ctx.unlock()?;
     let new = new_passphrase(&mut ctx.prompter)?;
+    ctx.prompter.ensure_consumed()?;
     let staged = unlocked.session.change_passphrase(
         &unlocked.opened.snapshot,
         unlocked.passphrase.as_bytes(),
@@ -883,6 +928,7 @@ fn change_password(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
 
 fn rotate_key(ctx: &mut Context) -> Result<u8, CliError> {
     let mut unlocked = ctx.unlock()?;
+    ctx.prompter.ensure_consumed()?;
     let staged = unlocked
         .session
         .rotate(&unlocked.opened.snapshot, unlocked.passphrase.as_bytes())?;
@@ -894,7 +940,43 @@ fn rotate_key(ctx: &mut Context) -> Result<u8, CliError> {
     Ok(OK)
 }
 
-fn config(ctx: &Context) -> Result<u8, CliError> {
+fn config_command(ctx: &Context, parsed: &Parsed) -> Result<u8, CliError> {
+    let action = parsed.positional_str(0, "config action")?.unwrap_or("show");
+    let key = parsed.positional_str(1, "configuration key")?;
+    let value = parsed.positional_str(2, "configuration value")?;
+    match (action, key, value) {
+        ("show", None, None) => return config_show(ctx),
+        ("keys", None, None) => {
+            for (key, description) in config::KEYS {
+                println!("{key:<16} {description}");
+            }
+        }
+        ("path", None, None) => println!("{}", config::file_path()?.display()),
+        ("get", Some(key), None) => println!("{}", config::get(key)?),
+        ("set", Some(key), Some(value)) => {
+            let path = config::set(key, value)?;
+            println!("Set {key} in {}", path.display());
+        }
+        ("unset", Some(key), None) => {
+            let (path, removed) = config::unset(key)?;
+            if removed {
+                println!("Removed {key} from {}", path.display());
+            } else {
+                println!("{key} was not set; nothing changed");
+            }
+        }
+        _ => {
+            return Err(CliError::usage(
+                "config takes show, keys, path, get KEY, set KEY VALUE, or unset KEY",
+            ));
+        }
+    }
+    Ok(OK)
+}
+
+fn config_show(ctx: &Context) -> Result<u8, CliError> {
+    let file = config::file_path()?;
+    let settings = config::load()?;
     let (path, source) = ctx.vault_path()?;
     let profile = KdfProfile::V1_DEFAULT;
     println!("vault: {}", path.display());
@@ -911,7 +993,29 @@ fn config(ctx: &Context) -> Result<u8, CliError> {
         "new passphrase KDF: Argon2id, {} KiB, {} passes, {} lanes",
         profile.memory_kib, profile.passes, profile.lanes
     );
-    println!("configuration file: none; settings come from options and environment variables");
+    println!(
+        "configuration file: {} ({})",
+        file.display(),
+        if file.exists() {
+            "present"
+        } else {
+            "not present"
+        }
+    );
+    match settings.generate_length {
+        Some(length) => println!("generate.length: {length} (configuration file)"),
+        None => println!("generate.length: {DEFAULT_LENGTH} (built-in default)"),
+    }
+    Ok(OK)
+}
+
+fn completions_command(parsed: &Parsed) -> Result<u8, CliError> {
+    let shell = parsed
+        .positional_str(0, "shell name")?
+        .ok_or_else(|| CliError::usage("completions needs bash, zsh, fish, or powershell"))?;
+    let script = completions::script(shell)
+        .ok_or_else(|| CliError::usage("the shell must be bash, zsh, fish, or powershell"))?;
+    print!("{script}");
     Ok(OK)
 }
 
@@ -958,6 +1062,9 @@ fn doctor(ctx: &Context) -> Result<u8, CliError> {
         println!("ok: no journal sidecars");
     }
     report_permissions(&metadata);
+    // TODO: report stale lvault temporary files next to the vault once
+    // vault-storage exposes a function that finds them. Do not guess their
+    // names here; the storage crate owns the temporary-file scheme.
     if journal || problems > 0 {
         println!("skipped: schema verification (resolve the findings above first)");
     } else {
@@ -1047,6 +1154,37 @@ mod tests {
             select(&entries, "missing").unwrap_err().code,
             crate::error::NOT_FOUND
         );
+    }
+
+    #[test]
+    fn a_backup_that_fails_verification_is_removed() {
+        let dir = std::env::temp_dir().join(format!("lvault-backup-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("copy.lvault");
+        std::fs::write(&copy, b"synthetic backup bytes").unwrap();
+        let error = verify_new_backup::<()>(&copy, || {
+            Err(CliError::runtime(
+                "the backup was written but failed verification",
+            ))
+        })
+        .unwrap_err();
+        assert_eq!(error.code, crate::error::RUNTIME);
+        assert!(error.message.contains("failed verification"));
+        assert!(error.message.contains("the unverified copy was removed"));
+        assert!(!copy.exists());
+
+        // A verified copy is kept.
+        std::fs::write(&copy, b"synthetic backup bytes").unwrap();
+        assert_eq!(verify_new_backup(&copy, || Ok(7)).unwrap(), 7);
+        assert!(copy.exists());
+
+        // A failed removal is reported with the path.
+        let missing = dir.join("never-written.lvault");
+        let error =
+            verify_new_backup::<()>(&missing, || Err(CliError::runtime("failed"))).unwrap_err();
+        assert!(error.message.contains("could not be removed"));
+        assert!(error.message.contains("never-written.lvault"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
