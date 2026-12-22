@@ -16,6 +16,8 @@ interface SessionState {
    * locks, so the unlock screen can say that they are gone.
    */
   unsaved: boolean;
+  /** A copied value could not be removed. Outlives a lock, as the value may. */
+  clipboardFailed: boolean;
   page: Page;
   load: () => Promise<void>;
   setSession: (session: SessionView) => void;
@@ -39,6 +41,7 @@ export const useSession = create<SessionState>()((set) => ({
   settings: null,
   lockReason: null,
   unsaved: false,
+  clipboardFailed: false,
   page: "vault",
   load: async () => {
     const [info, session, settings] = await Promise.all([api.appInfo(), api.session(), api.settings()]);

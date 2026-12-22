@@ -22,6 +22,11 @@ function blockBrowserKeys(event: KeyboardEvent) {
   if (reload || (modifierHeld(event) && (is("r") || is("p")))) event.preventDefault();
 }
 
+/** The webview's own menu can reload and print. Text fields keep theirs, for pasting. */
+function blockBrowserMenu(event: MouseEvent) {
+  if (!(event.target instanceof Element && event.target.closest("input, textarea"))) event.preventDefault();
+}
+
 export function App() {
   const phase = useSession((state) => state.session?.phase);
   const vault = useSession((state) => state.session?.vault);
@@ -30,16 +35,26 @@ export function App() {
 
   useEffect(() => {
     window.addEventListener("keydown", blockBrowserKeys, { capture: true });
-    return () => window.removeEventListener("keydown", blockBrowserKeys, { capture: true });
+    window.addEventListener("contextmenu", blockBrowserMenu);
+    return () => {
+      window.removeEventListener("keydown", blockBrowserKeys, { capture: true });
+      window.removeEventListener("contextmenu", blockBrowserMenu);
+    };
   }, []);
 
   useEffect(() => {
     const { load, locked } = useSession.getState();
     // Listen first, so no lock is missed between loading and listening.
     const listening = events.onLocked(locked);
-    listening.then(load).catch(() => setFailed(true));
+    // The workspace also reports results, but it is gone once the vault locks.
+    const clipboard = events.onClipboard((result) =>
+      useSession.setState({ clipboardFailed: result === "failed" }),
+    );
+    Promise.all([listening, clipboard])
+      .then(load)
+      .catch(() => setFailed(true));
     return () => {
-      listening.then((stop) => stop()).catch(() => undefined);
+      for (const each of [listening, clipboard]) each.then((stop) => stop()).catch(() => undefined);
     };
   }, []);
 

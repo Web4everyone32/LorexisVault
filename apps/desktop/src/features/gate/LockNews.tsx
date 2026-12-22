@@ -17,7 +17,14 @@ export function LockNews() {
 
   const mine = job.vault !== null && job.vault === vault;
   const running = mine && job.busy === "work" && job.action;
-  const outcome = mine && !job.busy ? job.outcome : null;
+  const ended = mine && !job.busy ? job.outcome : null;
+  // Another program may have set a passphrase since, so this vault's own last
+  // operation cannot say which one applies or that the latest version is open.
+  const changedElsewhere = reason === "changed";
+  const outcome =
+    ended && changedElsewhere && !ended.ok && !ended.uncertain && job.action
+      ? { ...ended, text: jobs[job.action].failed }
+      : ended;
   return (
     <div role="status" aria-label="Lock status" className="mb-4 grid gap-2 leading-snug empty:mb-0">
       {ready && reason && <p className="text-emerald">{lockMessage(reason, locksOnMinimize)}</p>}
@@ -34,7 +41,7 @@ export function LockNews() {
         </p>
       )}
       {ready && outcome && <JobResult outcome={outcome} />}
-      {ready && outcome && !outcome.uncertain && job.action === "passphrase" && (
+      {ready && outcome && !outcome.uncertain && !changedElsewhere && job.action === "passphrase" && (
         <p className="font-medium">
           {outcome.ok ? "Unlock with the new passphrase." : "Unlock with the old passphrase."}
         </p>

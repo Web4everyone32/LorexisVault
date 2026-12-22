@@ -68,8 +68,6 @@ export interface VaultState {
   /** What to do once the user agrees to discard those changes. */
   leaving: (() => void) | null;
   notice: Notice | null;
-  /** The copied value is overdue but could not be removed. Shown until that changes. */
-  clipboardFailed: boolean;
   focus: { target: FocusTarget; tick: number } | null;
 
   start: () => () => void;
@@ -248,7 +246,6 @@ export function createVaultStore() {
       dirty: false,
       leaving: null,
       notice: null,
-      clipboardFailed: false,
       focus: null,
 
       start: () => {
@@ -437,12 +434,12 @@ export function createVaultStore() {
         }),
       copied: (text, clearsInSeconds) => {
         // The new value took the place of any that could not be cleared.
-        set({ clipboardFailed: false });
+        useSession.setState({ clipboardFailed: false });
         get().notify({ text, tone: "info", clearsAt: Date.now() + clearsInSeconds * 1000 });
       },
       clipboardCleared: (result) => {
         const { notice } = get();
-        set({ clipboardFailed: result === "failed" });
+        useSession.setState({ clipboardFailed: result === "failed" });
         // Another message, perhaps with an undo, is worth more than this one.
         if (notice !== null && notice.clearsAt === undefined) return;
         get().notify(result === "failed" ? null : { text: clearedText[result], tone: "info" });
@@ -452,7 +449,7 @@ export function createVaultStore() {
           const result = await api.clearClipboard();
           if (!running) return;
           // Asked for, so it is answered whatever is on screen.
-          set({ clipboardFailed: false });
+          useSession.setState({ clipboardFailed: false });
           get().notify({ text: clearedText[result], tone: "info" });
         } catch (error) {
           if (!running) return;

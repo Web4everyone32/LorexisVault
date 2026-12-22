@@ -13,7 +13,6 @@ Download only from [GitHub Releases](https://github.com/Web4everyone32/LorexisVa
 | macOS 13.3 or later | `LorexisVault_<version>_universal.dmg` | Apple silicon and Intel |
 | Ubuntu 22.04 or later | `LorexisVault_<version>_amd64.deb` | 64-bit Intel or AMD. Needs WebKitGTK 4.1, version 2.40 or later. Debian should work with the same packages but has not been tested |
 | Fedora | `LorexisVault-<version>-1.x86_64.rpm` | 64-bit Intel or AMD. The release workflow checks one Fedora version |
-| Other Linux | `LorexisVault_<version>_amd64.AppImage` | Runs without installation. Needs glibc 2.35 or later |
 
 The Windows files are large because they contain Microsoft's WebView2 installer. It runs only if WebView2 is missing, and it is meant to work without a network. That case has not been tested yet.
 
@@ -91,14 +90,7 @@ sudo dnf install ./LorexisVault-<version>-1.x86_64.rpm
 sudo dnf remove lorexis-vault
 ```
 
-**AppImage.** Make the file executable, then open it. To uninstall, delete the file.
-
-```sh
-chmod +x LorexisVault_<version>_amd64.AppImage
-./LorexisVault_<version>_amd64.AppImage
-```
-
-If it reports that FUSE is missing, install your distribution's FUSE 2 package, or start it with `--appimage-extract-and-run`. The AppImage contains copies of system libraries from its build machine. They get security fixes only with a new LorexisVault release. Prefer the DEB or RPM where it works.
+An AppImage is built and tested but not offered yet, because it contains system libraries and the license notices of some of them are missing.
 
 ## Where your data is
 
@@ -128,9 +120,6 @@ LorexisVault is licensed under Apache 2.0. The notices of the third-party code i
 | DMG | `LorexisVault.app/Contents/Resources/third-party-notices.txt` |
 | DEB | `/usr/share/doc/lorexis-vault/copyright` |
 | RPM | `/usr/share/licenses/lorexis-vault/third-party-notices.txt` |
-| AppImage | `usr/share/doc/lorexis-vault/copyright`, after `--appimage-extract` |
-
-The AppImage also contains system libraries from Ubuntu 22.04. The build tool copies the notices it finds for them into `usr/share/doc` inside it, and some are missing.
 
 ## Get help
 

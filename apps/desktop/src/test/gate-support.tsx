@@ -44,6 +44,7 @@ export function start(api: typeof Contract.api, session: SessionView) {
     settings: defaults,
     lockReason: null,
     unsaved: false,
+    clipboardFailed: false,
     page: "vault",
   });
   const spies = [

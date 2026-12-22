@@ -191,7 +191,7 @@ export function SettingsPage() {
           )}
           <div>
             <dt>Network</dt>
-            <dd>LorexisVault makes no network connections. Updates are not checked.</dd>
+            <dd>LorexisVault makes no network connections of its own and does not check for updates.</dd>
           </div>
           <div>
             <dt>License</dt>

@@ -258,6 +258,12 @@ jobs:
           npm ci
           npm audit --audit-level=low
 
+      - name: Check the third-party notices
+        if: runner.os == 'Linux'
+        run: |
+          cargo +stable fetch --locked
+          RUSTUP_TOOLCHAIN=stable node scripts/desktop-notices.mjs --check
+
       - name: Check, test and build the interface
         working-directory: apps/desktop
         run: |

@@ -36,6 +36,8 @@
 | fish completions and Windows terminal prompts | NOT RUN | CI has no fish, and no test drives a Windows console. Neither is verified. |
 | Clipboard clearing | Accepted | Checking and clearing are separate system calls, so text that another program copies between them is lost. A program that hangs while it owns a Wayland clipboard can delay the answer to an unlock. |
 | Lock when minimized on Wayland | Accepted | The protocol does not report minimizing. The settings say so; the idle limit still locks. |
+| AppImage | Withheld | The license notices of some system libraries in it are missing. [Release preparation](../RELEASING.md#what-the-evidence-covers) says what is needed. |
+| Rust standard library notices | Open | The notices give its MIT license and refer to `COPYRIGHT-library.html` of the Rust distribution, which is not included. |
 | Automated tests of the packaged Linux application | Accepted | Its private page context refuses automation. CI drives a separate build with that context off, and checks the packaged one by its window image. |
 
 See [authorization](AUTHORIZATION.md) for the standing maintainer decision.

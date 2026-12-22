@@ -2,8 +2,8 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-l
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "@/App";
-import { useVaultJob } from "@/components/form/vault-job";
-import { api, events, type LockReason, type PackageInfo } from "@/lib/contract";
+import { useVaultJob, vaultKey } from "@/components/form/vault-job";
+import { api, type ClipboardResult, events, type LockReason, type PackageInfo } from "@/lib/contract";
 import { useSession } from "@/state/session";
 import { defaults, deferred, expectAccessible, locked, packed, start, unlocked } from "@/test/gate-support";
 
@@ -30,6 +30,7 @@ const OLD = "synthetic words only here";
 const NEW = "other synthetic words";
 let nothingStored: () => void;
 let lock: (reason: LockReason) => void;
+let clipboard: (result: ClipboardResult) => void;
 beforeEach(() => {
   nothingStored = start(api, unlocked);
   vi.mocked(api.appInfo).mockResolvedValue({ version: "9.9.9", experimental: true });
@@ -37,6 +38,12 @@ beforeEach(() => {
   vi.mocked(api.session).mockResolvedValue(unlocked);
   vi.spyOn(events, "onLocked").mockImplementation(async (run) => {
     lock = (reason) => act(() => run(reason));
+    return () => undefined;
+  });
+});
+beforeEach(() => {
+  vi.spyOn(events, "onClipboard").mockImplementation(async (run) => {
+    clipboard = (result) => act(() => run(result));
     return () => undefined;
   });
 });
@@ -189,4 +196,45 @@ test("reload and print keys do nothing on any screen, and zoom keys still work",
   check();
   lock("user");
   check();
+});
+
+test("another program's change leaves no claim about which passphrase applies", async () => {
+  await open("settings");
+  for (const outcome of [
+    { ok: true, text: "Passphrase changed." },
+    { ok: false, text: "Not changed. The latest version is loaded." },
+  ]) {
+    act(() => {
+      const vault = vaultKey(useSession.getState().session?.vault);
+      useVaultJob.setState({ busy: null, action: "passphrase", vault, outcome });
+    });
+    lock("changed");
+    expect(lockStatus()).toHaveTextContent(/another program changed/);
+    expect(lockStatus()).not.toHaveTextContent(/Unlock with the|latest version/);
+    lock("idle");
+    expect(lockStatus()).toHaveTextContent(outcome.ok ? /Unlock with the new/ : /Unlock with the old/);
+    act(() => useSession.getState().setSession(unlocked));
+  }
+});
+
+test("a clipboard that was not cleared is reported on the unlock screen and after it", async () => {
+  await open("settings");
+  lock("idle");
+  clipboard("failed");
+  expect(screen.getByText(/copied value may still be there/)).toHaveRole("alert");
+  await expectAccessible(document.body);
+  // Unlocking keeps it for the notices of the workspace.
+  act(() => useSession.getState().setSession(unlocked));
+  lock("idle");
+  expect(screen.getByText(/copied value may still be there/)).toHaveRole("alert");
+  clipboard("removed");
+  expect(screen.queryByText(/copied value may still be there/)).not.toBeInTheDocument();
+});
+
+test("the browser menu opens only in text fields", async () => {
+  await open("settings");
+  const blocked = (target: Element) => !fireEvent.contextMenu(target);
+  expect(blocked(document.body)).toBe(true);
+  lock("user");
+  expect(blocked(screen.getByLabelText("Passphrase"))).toBe(false);
 });

@@ -41,6 +41,6 @@ The entry encoding has no kind field, and this decision does not change it. An e
 - **Rust 1.92** becomes the workspace minimum, because the maintained Tauri 2.13 line needs it and [ADR 0006](ADR-0006-sqlite-binding.md) rejects split minimums.
 - **Dialogs** use `rfd` directly with its GTK 3 backend. The Tauri dialog plugin needs Rust 1.94 and brings a file-system plugin. The single-instance plugin brings unmaintained `zbus` crates; it is not used, and concurrent instances are handled by the storage compare-and-swap.
 - **Licenses**: five MPL-2.0 crates and one Apache-2.0 WITH LLVM-exception crate are allowed by name in `deny.toml`. The two BSL-1.0 crates behind `arboard` are added by name with that dependency.
-- **WebView2** is embedded in the Windows installers as the offline installer, so installation needs no network.
+- **WebView2** is embedded in the Windows installers as the offline installer, so that installation needs no network. That case has not been tested.
 - **Updates** are not checked. Signed updates need a private key held by the maintainer and network access, so the updater stays out of the build until both are decided. Experimental releases carry checksums, an SBOM and GitHub build attestations.
 - **Code signing** needs paid accounts. Until they exist, Windows and macOS builds are unsigned and the release notes must say so.

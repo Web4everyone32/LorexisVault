@@ -81,7 +81,8 @@ Windows Installer ignores the fourth number when it compares versions. An MSI th
 
 1. Write `docs/releases/<tag>.md` from the [template](releases/TEMPLATE-desktop.md).
 2. Merge the version and the notes to the default branch, and pass a dry run there.
-3. Push the tag `v<version>` or `desktop-v<version>` on that commit.
+3. Wait until every job of `ci.yml` has passed on that commit of the default branch. The release workflow refuses the tag otherwise.
+4. Push the tag `v<version>` or `desktop-v<version>` on that commit.
 
 The tag starts the workflow. It stops if the tag, a version, the notes or the branch does not match. After every check has passed, one job with write access attests the files and creates a **draft** prerelease. That job runs no code from the repository. Nothing is public until the maintainer publishes the draft. Download the draft's files, verify them, and install them on real machines first.
 
@@ -106,6 +107,7 @@ The release workflow runs it with `--check` and stops if the file is stale. A pa
 - Linux is checked on Ubuntu 22.04, the newest hosted Ubuntu, and Fedora 44. Debian is not checked.
 
 - The SBOM is CycloneDX 1.5. `scripts/desktop-sbom.mjs` writes it from `cargo tree`, `cargo metadata`, `Cargo.lock` and `npm sbom`, so it needs no extra tool. It also lists the bundled SQLite source, Tailwind CSS and the embedded WebView2 installer. It does not list the system libraries inside the AppImage, the AppImage runtime, or the code that NSIS and WiX add to the installers. The document names these gaps.
+- The AppImage is built and tested but withheld from the release, because the notices of some system libraries in it are missing. To offer it, collect every notice, say where the source of the LGPL libraries is, and undo the step in `desktop-release.yml` and `desktop-assemble.sh`.
 - Tauri downloads the WebView2 installer, NSIS, WiX and the AppImage tools during the build. The workflow checks Microsoft's signature on the WebView2 installer. It does not check the other tools itself.
 - Hosted Windows runners already have WebView2, so installing offline on a computer without it is untested. Test it on a machine without WebView2 and without a network.
 - The Windows and macOS packages have no trusted signature. That needs a Windows code signing certificate and an Apple Developer ID.

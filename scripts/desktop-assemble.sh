@@ -12,7 +12,6 @@ limit=$((2 * 1024 * 1024 * 1024))
 
 expected=$(LC_ALL=C sort <<EOF
 LorexisVault-$version-1.x86_64.rpm
-LorexisVault_${version}_amd64.AppImage
 LorexisVault_${version}_amd64.deb
 LorexisVault_${version}_sbom.cdx.json
 LorexisVault_${version}_universal.dmg

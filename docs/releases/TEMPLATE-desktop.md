@@ -18,7 +18,7 @@ This is an experimental prerelease of the LorexisVault desktop application, an o
 | --- | --- | --- |
 | Windows x64 | EXE, MSI | {{Windows versions from the workflow run and manual tests}} |
 | macOS 13.3 or later, Apple silicon and Intel | DMG | {{macOS versions}} |
-| Linux x86-64 | DEB, RPM, AppImage | {{distributions and versions}} |
+| Linux x86-64 | DEB, RPM | {{distributions and versions}} |
 
 ## Changes
 
@@ -48,4 +48,4 @@ gh attestation verify <file> --repo Web4everyone32/LorexisVault \
   --source-ref refs/tags/{{tag}}
 ```
 
-`LorexisVault_{{version}}_sbom.cdx.json` lists the Rust crates and npm packages in CycloneDX format. It does not list the system libraries inside the AppImage, the AppImage runtime, or the code that NSIS and WiX add to the Windows installers. The application shows the license notices of its third-party code, and every package contains them as a file.
+`LorexisVault_{{version}}_sbom.cdx.json` lists the Rust crates and npm packages in CycloneDX format. It does not list the code that NSIS and WiX add to the Windows installers. The application shows the license notices of its third-party code, and every package contains them as a file.

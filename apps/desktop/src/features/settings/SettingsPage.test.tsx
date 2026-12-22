@@ -33,7 +33,9 @@ const sent = () => vi.mocked(api.setSettings).mock.calls.map(([value]) => value)
 test("settings are labelled, and About states the limits of the build", async () => {
   const { container } = render(<SettingsPage />);
   expect(screen.getByText("LorexisVault 9.9.9")).toBeInTheDocument();
-  expect(screen.getByText(/no network connections\. Updates are not checked/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/no network connections of its own and does not check for updates/),
+  ).toBeInTheDocument();
   expect(screen.getByText("Apache-2.0")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: /screen capture/ })).toHaveAccessibleDescription(
     /Support varies.*Linux has none/,

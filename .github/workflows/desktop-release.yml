@@ -31,6 +31,9 @@ jobs:
   versions:
     name: Check versions and release notes
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 10
     outputs:
       version: ${{ steps.check.outputs.version }}
@@ -91,6 +94,12 @@ jobs:
             position=$(gh api "repos/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq .status)
             if [ "$position" != identical ] && [ "$position" != behind ]; then
               echo "::error::The tagged commit is not on $DEFAULT_BRANCH ($position)"
+              exit 1
+            fi
+            # ci.yml has the only functional test on Linux.
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)
+            if [ "$passed" -eq 0 ]; then
+              echo "::error::No complete, successful CI run on $DEFAULT_BRANCH for this commit"
               exit 1
             fi
             cp "$notes" notes/notes.md
@@ -513,6 +522,12 @@ jobs:
         with:
           name: desktop-webview2
           path: webview2
+
+      # It carries system libraries, and the notices of some of them are missing.
+      - name: Withhold the AppImage
+        run: |
+          mkdir withheld
+          mv release/*.AppImage withheld/
 
       - name: Write the SBOM and the checksums
         env:
