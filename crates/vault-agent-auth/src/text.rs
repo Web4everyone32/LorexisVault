@@ -27,36 +27,64 @@ impl fmt::Display for TextError {
 
 impl std::error::Error for TextError {}
 
-/// Characters that change how surrounding text is displayed without being
-/// visible: bidirectional embeddings, overrides, and isolates, zero-width
-/// characters, and the byte-order mark.
-fn is_invisible_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
+/// Characters no label may contain: every Unicode control character, and the
+/// invisible formatting characters `vault-core` forbids in entry labels
+/// (soft hyphen, Arabic letter mark, Mongolian vowel separator, zero-width
+/// characters and directional marks, line and paragraph separators,
+/// bidirectional embeddings, overrides and isolates, word joiner and invisible
+/// operators, byte-order mark, interlinear annotation controls).
+///
+/// The engine also forbids characters that render as nothing and so let two
+/// different labels look identical: the combining grapheme joiner (U+034F),
+/// the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), and the tag characters
+/// (U+E0000 to U+E007F). A tag or category that `vault-core` stores with one of
+/// these cannot be represented here; the server must treat it as absent,
+/// which is safe because selectors only ever allow.
+pub(crate) fn is_forbidden_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{034F}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{3164}'
+                | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
 }
 
-/// Validates human-readable text: non-empty, at most `max_bytes` UTF-8 bytes,
-/// no control or invisible formatting characters, no surrounding whitespace.
+/// Validates engine-owned text (display names, descriptions): non-empty, at
+/// most `max_bytes` UTF-8 bytes, no forbidden characters, no surrounding
+/// whitespace.
 fn validate_label(value: &str, max_bytes: usize) -> Result<(), TextError> {
-    if value.is_empty() {
+    validate_vault_label(value, max_bytes)?;
+    if value.starts_with(char::is_whitespace) || value.ends_with(char::is_whitespace) {
+        return Err(TextError::SurroundingWhitespace);
+    }
+    Ok(())
+}
+
+/// Validates vault data (tags, categories) by the same rule as `vault-core`
+/// plus the extra forbidden characters: not empty or only whitespace, at most
+/// `max_bytes` bytes, no forbidden characters. Surrounding whitespace is
+/// allowed, as in `vault-core`, and is significant when comparing.
+fn validate_vault_label(value: &str, max_bytes: usize) -> Result<(), TextError> {
+    if value.trim().is_empty() {
         return Err(TextError::Empty);
     }
     if value.len() > max_bytes {
         return Err(TextError::TooLong);
     }
-    if value
-        .chars()
-        .any(|c| c.is_control() || is_invisible_format(c))
-    {
+    if value.chars().any(is_forbidden_char) {
         return Err(TextError::InvalidCharacter);
-    }
-    if value.starts_with(char::is_whitespace) || value.ends_with(char::is_whitespace) {
-        return Err(TextError::SurroundingWhitespace);
     }
     Ok(())
 }
@@ -89,8 +117,8 @@ macro_rules! text_type {
 
 text_type!(
     /// The display name of an agent identity: 1 to 64 bytes of UTF-8, with no
-    /// control or invisible formatting characters and no surrounding
-    /// whitespace.
+    /// control or invisible formatting characters (the `vault-core` set plus
+    /// the engine's additions) and no surrounding whitespace.
     DisplayName,
     redacted = false
 );
@@ -111,8 +139,9 @@ impl DisplayName {
 }
 
 text_type!(
-    /// An entry tag, compared exactly (case-sensitively): 1 to 64 bytes, the
-    /// same limit as `vault-core`, with the [`DisplayName`] character rules.
+    /// An entry tag, compared exactly (case- and whitespace-sensitively): 1 to
+    /// 64 bytes and not only whitespace, the same limit as `vault-core`, with
+    /// no forbidden characters.
     /// `Debug` shows only the length, because tags are vault data.
     Tag,
     redacted = true
@@ -128,15 +157,15 @@ impl Tag {
     ///
     /// Returns a [`TextError`] describing the first rule the value breaks.
     pub fn new(value: &str) -> Result<Self, TextError> {
-        validate_label(value, Self::MAX_BYTES)?;
+        validate_vault_label(value, Self::MAX_BYTES)?;
         Ok(Self(value.to_owned()))
     }
 }
 
 text_type!(
-    /// An entry category, compared exactly (case-sensitively): 1 to 64 bytes,
-    /// the same limit as `vault-core`, with the [`DisplayName`] character
-    /// rules. `Debug` shows only the length, because categories are vault
+    /// An entry category, compared exactly (case- and whitespace-sensitively):
+    /// 1 to 64 bytes and not only whitespace, the same limit as `vault-core`,
+    /// with no forbidden characters. `Debug` shows only the length, because categories are vault
     /// data.
     Category,
     redacted = true
@@ -152,7 +181,7 @@ impl Category {
     ///
     /// Returns a [`TextError`] describing the first rule the value breaks.
     pub fn new(value: &str) -> Result<Self, TextError> {
-        validate_label(value, Self::MAX_BYTES)?;
+        validate_vault_label(value, Self::MAX_BYTES)?;
         Ok(Self(value.to_owned()))
     }
 }
@@ -281,6 +310,46 @@ mod tests {
         );
         assert!(DisplayName::new("Release helper ü").is_ok());
         assert!(Tag::new("work").is_ok());
+        assert!(Tag::new("work ").is_ok(), "vault-core accepts padding");
+        assert_eq!(Tag::new("   "), Err(TextError::Empty));
+        for c in [
+            '\u{AD}',
+            '\u{61C}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{FFF9}',
+            '\u{FFFB}',
+            '\u{E0041}',
+            '\u{E0000}',
+            '\u{E007F}',
+            '\u{3164}',
+            '\u{34F}',
+            '\u{115F}',
+            '\u{1160}',
+            '\u{FFA0}',
+            '\u{200B}',
+            '\u{200D}',
+            '\u{2066}',
+            '\u{FEFF}',
+            '\u{85}',
+        ] {
+            let text = format!("a{c}b");
+            assert_eq!(
+                Tag::new(&text),
+                Err(TextError::InvalidCharacter),
+                "{:04X}",
+                c as u32
+            );
+            assert_eq!(
+                OperationDescription::new(&text),
+                Err(TextError::InvalidCharacter),
+                "{:04X}",
+                c as u32
+            );
+        }
+        assert!(Tag::new("caf\u{E9}").is_ok());
+        assert!(Tag::new("\u{E0080}x").is_ok(), "just past the tag block");
         assert!(Category::new("Logins").is_ok());
         assert!(OperationDescription::new("Update entry fields: title").is_ok());
     }
