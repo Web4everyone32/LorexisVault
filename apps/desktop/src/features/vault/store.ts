@@ -77,6 +77,8 @@ export interface VaultState {
   search: (text: string) => void;
   select: (id: string | null, options?: { open?: boolean }) => void;
   back: () => void;
+  /** Fetch the selected entry again: changing the vault key gives every entry a new revision. */
+  reloadDetail: () => void;
 
   create: (kind: EntryKind) => void;
   edit: () => void;
@@ -228,8 +230,9 @@ export function createVaultStore() {
       notify: (notice) => set({ notice: notice && { ...notice, id: ++counter } }),
       fail: (cause) => {
         const error = toAppError(cause);
-        // The lock event normally arrives first. If it was missed, ask Rust.
-        if (error.code === "locked" && useSession.getState().session?.phase === "unlocked") {
+        // Either error can mean that the session has ended, so ask Rust.
+        const maybeLocked = error.code === "locked" || error.code === "conflict";
+        if (maybeLocked && useSession.getState().session?.phase === "unlocked") {
           api
             .session()
             .then((session) => {
@@ -268,6 +271,10 @@ export function createVaultStore() {
         const changed = id !== get().selected;
         set((state) => ({ selected: id, detailOpen: open || state.detailOpen, focus: null }));
         if (changed || get().detailError) void loadDetail(id);
+      },
+      reloadDetail: () => {
+        const { selected, editor } = get();
+        if (selected !== null && !editor) void loadDetail(selected);
       },
       back: () => {
         set({ detailOpen: false });

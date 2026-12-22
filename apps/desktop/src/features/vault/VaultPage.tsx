@@ -1,12 +1,16 @@
+import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { EntryDetailPane } from "./EntryDetailPane";
 import { EntryEditor } from "./EntryEditor";
 import { EntryListPane } from "./EntryListPane";
 import { ENTRIES_ID } from "./hooks";
-import { useVault } from "./store";
+import { useVault, useVaultStore } from "./store";
 
 /** List and detail side by side, or one at a time when there is no room. */
 export function VaultPage() {
+  const store = useVaultStore();
+  // Another page may have changed the vault since the entry was loaded.
+  useEffect(() => store.getState().reloadDetail(), [store]);
   const open = useVault((state) => state.detailOpen);
   const editor = useVault((state) => state.editor);
   return (

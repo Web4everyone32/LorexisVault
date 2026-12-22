@@ -50,6 +50,18 @@ describe("lock", () => {
     );
   });
 
+  test("a conflict finds out that the session has ended", async () => {
+    const { user, vault } = await openWorkspace();
+    await user.click(await screen.findByRole("option", { name: /Birchwood/ }));
+    vault.overrides.set("entry_set_favorite", () => {
+      vault.phase = "locked";
+      return Promise.reject({ code: "conflict" });
+    });
+    await user.click(await screen.findByRole("button", { name: "Remove from favorites" }));
+    await waitFor(() => expect(screen.getByLabelText("Gate")).toBeInTheDocument());
+    expectNowhere("Birchwood");
+  });
+
   test("a refused command finds out about a missed lock", async () => {
     const { vault } = await openWorkspace(undefined, (vault) => {
       vault.overrides.set("entry_list", () => {
@@ -148,6 +160,19 @@ test("the sidebar collapses to named icons", async () => {
   expect(button(/^Secure notes/)).toBeInTheDocument();
   await user.hover(button("Settings"));
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Settings");
+});
+
+test("an entry has its new revision after another page changed the vault key", async () => {
+  const { user, vault } = await openWorkspace();
+  await user.click(await screen.findByRole("option", { name: /Birchwood/ }));
+  await screen.findByRole("heading", { name: /Birchwood/ });
+  await user.click(button("Settings"));
+  for (const entry of vault.entries) entry.revision += 10;
+  await user.click(button(/All entries/));
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await user.type(await screen.findByLabelText("Title"), "!");
+  await user.click(button("Save"));
+  expect(await screen.findByRole("heading", { name: "Birchwood Bank!" })).toBeInTheDocument();
 });
 
 describe("overview", () => {
