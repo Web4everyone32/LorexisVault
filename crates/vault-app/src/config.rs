@@ -45,11 +45,12 @@ impl ConfigDir {
         self.store(SETTINGS_FILE, settings)
     }
 
-    /// The last vault's path, if a file is there now. A missing vault, such
-    /// as one on a removed drive, stays recorded for the next start.
+    /// The last vault's path. The file is not looked for, because a network
+    /// share that is out of reach would delay the start; unlocking reports a
+    /// vault that is missing.
     pub(crate) fn load_last_vault(&self) -> Option<PathBuf> {
         let LastVault { path } = read_json(&self.0.join(LAST_VAULT_FILE))?;
-        (path.is_absolute() && path.is_file()).then_some(path)
+        path.is_absolute().then_some(path)
     }
 
     pub(crate) fn store_last_vault(&self, path: &Path) -> Result<(), AppError> {

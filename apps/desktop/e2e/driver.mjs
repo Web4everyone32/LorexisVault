@@ -3,6 +3,7 @@
 // macOS has no WebDriver for the system webview, so it is not covered.
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const windows = process.platform === "win32";
@@ -23,7 +24,19 @@ export async function until(what, check, seconds = 60) {
   }
 }
 
+// Since version 150, WebView2 ignores its environment variables in an elevated
+// process, and every process on a hosted runner is elevated. Only the
+// machine's policy is left, which this must never set on anyone's computer.
+function allowDebugging(binary, port) {
+  if (process.env.GITHUB_ACTIONS !== "true") return;
+  const key = "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+  const value = ["/v", basename(binary), "/t", "REG_SZ", "/d", `--remote-debugging-port=${port}`, "/f"];
+  const { status, stderr } = spawnSync("reg", ["add", key, ...value], { encoding: "utf8" });
+  if (status !== 0) throw new Error(`the WebView2 policy was not set: ${stderr}`);
+}
+
 async function startWindows(binary, env, port) {
+  allowDebugging(binary, port);
   const child = spawn(binary, [], {
     env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
     stdio: "ignore",
@@ -110,6 +123,9 @@ async function startLinux(binary, env, port) {
       method,
       headers: { "content-type": "application/json" },
       body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(90_000),
+    }).catch((error) => {
+      throw new Error(`WebDriver ${method} ${path}: ${error.message}`);
     });
     const { value } = await response.json();
     if (!response.ok) throw new Error(value?.message ?? `WebDriver ${response.status}`);
@@ -118,6 +134,9 @@ async function startLinux(binary, env, port) {
   await until("tauri-driver", () => call("GET", "/status"), 20);
   const { sessionId } = await call("POST", "/session", {
     capabilities: { alwaysMatch: { "tauri:options": { application: binary } } },
+  }).catch((error) => {
+    driver.kill();
+    throw error;
   });
   const session = `/session/${sessionId}`;
   await call("POST", `${session}/timeouts`, { script: 60_000 });

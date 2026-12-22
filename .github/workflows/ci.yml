@@ -311,7 +311,13 @@ jobs:
 
       - name: Build the application and the command line tool
         run: |
-          (cd apps/desktop && npm ci && npm run tauri -- build --no-bundle -- --locked)
+          cd apps/desktop
+          npm ci
+          # Linux needs a build that allows automation; the packages do not.
+          config='{}'
+          if [ "$RUNNER_OS" = Linux ]; then config=$(node e2e/automation-config.mjs); fi
+          npm run tauri -- build --no-bundle --config "$config" -- --locked
+          cd ../..
           cargo +stable build --release --locked -p lvault
 
       - name: Test the application

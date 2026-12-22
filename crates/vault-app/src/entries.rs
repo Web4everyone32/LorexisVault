@@ -287,14 +287,23 @@ fn matches(entry: &Entry, query: &ListQuery, text: &str) -> bool {
             || entry.tags().iter().any(|tag| has(tag)))
 }
 
-pub(crate) fn reveal(entry: &Entry, field: &FieldRef) -> Result<SecretText, AppError> {
+pub(crate) fn reveal(
+    id: &RecordId,
+    entry: &Entry,
+    field: &FieldRef,
+) -> Result<SecretText, AppError> {
     let value = match field {
         FieldRef::Username => Some(entry.username()),
         FieldRef::Url => Some(entry.url()),
         FieldRef::Password => Some(entry.password()),
         FieldRef::Notes => Some(entry.notes()),
         FieldRef::Custom { name } => entry.custom_field(name).map(|field| field.value()),
-        FieldRef::History { index } => entry
+        FieldRef::History {
+            revision: claimed, ..
+        } if revision(id, entry)? != *claimed => {
+            return Err(AppError::new(ErrorCode::Conflict));
+        }
+        FieldRef::History { index, .. } => entry
             .password_history()
             .iter()
             .rev()

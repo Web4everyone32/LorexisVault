@@ -102,8 +102,8 @@ type Hook = Arc<dyn Fn(&Service, Stage) + Send + Sync>;
 ///
 /// After [`ErrorCode::Conflict`] the session is usually still open on the
 /// reloaded vault, but it is locked if the passphrase or the vault key was
-/// changed elsewhere. [`Service::poll`] does not report that lock; call
-/// [`Service::session`].
+/// changed elsewhere. [`Service::poll`] then reports
+/// [`LockReason::Changed`].
 pub struct Service {
     clock: Box<dyn Clock>,
     profile: KdfProfile,
@@ -302,17 +302,20 @@ impl Service {
 
     /// Return one field for display or for the clipboard. An empty field is
     /// an empty value; a custom field or history item that does not exist is
-    /// [`ErrorCode::NotFound`].
+    /// [`ErrorCode::NotFound`]. A history position read from an earlier
+    /// revision of the entry is a [`ErrorCode::Conflict`].
     pub fn reveal(&self, id: &str, field: &FieldRef) -> Result<SecretText, AppError> {
         let id = entries::parse_id(id)?;
-        self.read(|open| entries::reveal(&open.read(&id)?, field))
+        self.read(|open| entries::reveal(&id, &open.read(&id)?, field))
     }
 
     /// Create or update an entry. A revision that is no longer current is a
     /// [`ErrorCode::Conflict`], as is a change by another program.
     ///
-    /// A replaced password joins the history. If it does not fit the entry's
-    /// size limit, older history is dropped to make room.
+    /// A replaced password joins the history. The oldest former passwords are
+    /// dropped if there are too many or the entry would be too large. If the
+    /// replaced password does not fit even alone, it and the whole history
+    /// are dropped, and [`EntryDetail::history_dropped`] is set.
     pub fn save(&self, draft: EntryDraft) -> Result<EntryDetail, AppError> {
         let id = draft.id.as_deref().map(entries::parse_id).transpose()?;
         let exclusive = self.exclusive()?;
