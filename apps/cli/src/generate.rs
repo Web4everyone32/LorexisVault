@@ -19,9 +19,9 @@ const LOWERCASE: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
 const UPPERCASE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DIGITS: &[u8] = b"0123456789";
 const SYMBOLS: &[u8] = b"!#$%&()*+,-./:;<=>?@[]^_{|}~";
-/// Whole-password draws before giving up. With at least eight characters
-/// and every class at least ten percent of the alphabet, a draw lacks a class
-/// with probability below one half, so this bound is never reached in practice.
+/// Whole-password draws before giving up. The worst case, eight characters
+/// from all four classes, lacks a class with probability about 0.52, so all
+/// 256 draws fail with probability below 10^-70.
 const MAX_ATTEMPTS: usize = 256;
 
 /// The character classes to draw from.

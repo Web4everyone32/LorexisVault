@@ -127,7 +127,9 @@ impl fmt::Display for StorageError {
             Self::UnexpectedSidecar => {
                 f.write_str("unexpected -wal or -shm file next to the vault")
             }
-            Self::TooLarge => f.write_str("change would exceed the 1 GiB vault file limit"),
+            Self::TooLarge => {
+                f.write_str("change would exceed the 1 GiB vault file limit or the disk is full")
+            }
         }
     }
 }
@@ -776,14 +778,20 @@ fn refuse_existing(path: &Path) -> Result<(), StorageError> {
 #[doc(hidden)]
 #[must_use]
 pub fn has_reserved_suffix(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| {
-            let name = name.to_ascii_lowercase();
-            ["-journal", "-wal", "-shm"]
-                .iter()
-                .any(|suffix| name.ends_with(suffix))
-        })
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    // Windows drops trailing dots and spaces when it creates a file, and a
+    // colon names an alternate data stream, so judge the name the file
+    // system would use. Applying the same rule everywhere is only stricter.
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    if name.contains(':') {
+        return true;
+    }
+    let name = name.trim_end_matches(['.', ' ']);
+    ["-journal", "-wal", "-shm"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
 }
 
 fn refuse_wal_sidecars(path: &Path) -> Result<(), StorageError> {

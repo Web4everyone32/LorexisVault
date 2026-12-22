@@ -357,6 +357,11 @@ fn sidecar_named_destinations_are_refused() {
         "v.lvault-wal",
         "v.lvault-shm",
         "copy-JOURNAL",
+        "v.lvault-journal.",
+        "v.lvault-journal ",
+        "v.lvault-journal. .",
+        "v.lvault-wal.",
+        "stream:name",
     ] {
         let target = dir.join(name);
         assert_eq!(

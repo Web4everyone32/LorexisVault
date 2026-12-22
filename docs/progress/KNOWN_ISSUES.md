@@ -19,5 +19,9 @@
 | Crash leftovers | Open | A killed export or restore leaves a `.lvtmp` working directory (holding a snapshot whose records are still encrypted), and storage can leave a `.tmp` file. Nothing cleans them up automatically. |
 | Windows staging permissions | Open | Staging files and new vaults inherit the directory's ACL on Windows; owner-only modes apply on Unix. |
 | Restored record identifiers | Accepted | A restored vault keeps the source record identifiers, so the two files are linkable by metadata. |
+| CLI exit codes for malformed passphrases | Open | An empty or overlong new passphrase, a mismatched confirmation, or an invalid recovery passphrase exits 1; an empty vault passphrase exits 3. Malformed input should exit 2. |
+| Extra standard input | Open | `--passphrase-stdin` ignores lines left over after a command, so a script that feeds lines in the wrong order can go unnoticed. |
+| Unverified backup left behind | Open | If `backup` fails after writing, the copy stays on disk and the message does not say so. |
+| Non-secret fields in arguments | Accepted | Titles, `--username`, `--url`, and `--tag` come from arguments and appear in shell history and process lists; secrets never do. |
 
 See [authorization](AUTHORIZATION.md) for the standing maintainer decision.

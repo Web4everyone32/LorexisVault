@@ -198,7 +198,12 @@ fn decode_entries(
     let mut entries = Vec::new();
     for id in session.record_ids() {
         let contents = session.read_record(snapshot, id)?;
-        entries.push((*id, Entry::decode(contents.expose_secret())?));
+        // A stored entry that fails to decode is damaged data, not a usage
+        // mistake: report it as a runtime error that names the record.
+        let entry = Entry::decode(contents.expose_secret()).map_err(|_| {
+            CliError::runtime(format!("stored entry {} could not be decoded", hex(id)))
+        })?;
+        entries.push((*id, entry));
     }
     entries.sort_by(|(a_id, a), (b_id, b)| {
         a.title()
@@ -232,15 +237,43 @@ fn short_id(id: &RecordId) -> String {
 /// Escape control characters in a stored value before showing it on a
 /// terminal, so stored data cannot emit terminal control sequences.
 fn display(text: &str) -> String {
+    escape(text, false)
+}
+
+/// Like [`display`], but keeps tabs and line breaks for multi-line notes.
+fn display_lines(text: &str) -> String {
+    escape(text, true)
+}
+
+fn escape(text: &str, keep_lines: bool) -> String {
     text.chars()
         .flat_map(|c| {
-            if c.is_control() {
+            if keep_lines && matches!(c, '\n' | '\t') {
+                vec![c]
+            } else if c.is_control() || is_invisible_format(c) {
                 c.escape_default().collect::<Vec<_>>()
             } else {
                 vec![c]
             }
         })
         .collect()
+}
+
+/// Format characters that reorder or hide text: bidirectional controls,
+/// zero-width characters, line and paragraph separators, and the byte order
+/// mark. Escaping them keeps a title from being shown as something else.
+fn is_invisible_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+    )
 }
 
 fn kdf_profile(parsed: &Parsed) -> Result<KdfProfile, CliError> {
@@ -466,7 +499,13 @@ fn select(entries: &[(RecordId, Entry)], selector: &str) -> Result<usize, CliErr
             .filter(|&i| hex(&entries[i].0).starts_with(&lower))
             .collect();
         match matches.as_slice() {
-            [index] => return Ok(*index),
+            // An id match wins only when no other entry has that exact title.
+            [index] => {
+                if (0..entries.len()).any(|i| i != *index && entries[i].1.title() == selector) {
+                    return Err(ambiguous());
+                }
+                return Ok(*index);
+            }
             [] => {}
             _ => return Err(ambiguous()),
         }
@@ -517,11 +556,12 @@ fn get(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     if let Some(field) = field {
         let value: Zeroizing<String> = Zeroizing::new(match field {
             "id" => hex(id),
-            "title" => entry.title().to_owned(),
-            "username" => entry.username().to_owned(),
+            "title" => display(entry.title()),
+            "username" => display(entry.username()),
+            // The password is printed exactly, so scripts can use it.
             "password" => entry.password().to_owned(),
-            "url" => entry.url().to_owned(),
-            _ => entry.notes().to_owned(),
+            "url" => display(entry.url()),
+            _ => display_lines(entry.notes()),
         });
         println!("{}", *value);
         return Ok(OK);
@@ -991,6 +1031,11 @@ mod tests {
             (id(0xcd), entry("Bank")),
         ];
         assert_eq!(select(&entries, "aa111111").unwrap(), 0);
+        let shadowed = vec![(id(0xaa), entry("Mail")), (id(0xcd), entry("aa111111"))];
+        assert_eq!(
+            select(&shadowed, "aa111111").unwrap_err().code,
+            crate::error::USAGE
+        );
         assert_eq!(select(&entries, &hex(&id(0xcd))).unwrap(), 2);
         assert_eq!(select(&entries, "Mail").unwrap(), 0);
         assert_eq!(select(&entries, "bank").unwrap(), 2);
@@ -1008,5 +1053,10 @@ mod tests {
     fn display_escapes_control_characters() {
         assert_eq!(display("a\u{1b}[2Jb\n"), "a\\u{1b}[2Jb\\n");
         assert_eq!(display("plain é"), "plain é");
+        assert_eq!(display("a\u{202e}b\u{200b}c"), "a\\u{202e}b\\u{200b}c");
+        assert_eq!(
+            display_lines("one\n\ttwo\u{1b}]0;t\u{7}"),
+            "one\n\ttwo\\u{1b}]0;t\\u{7}"
+        );
     }
 }

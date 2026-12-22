@@ -275,9 +275,13 @@ pub fn restore_vault(
     drop(staged);
     match check_restored(destination, vault_passphrase) {
         Ok(snapshot) => Ok(PackageSummary::new(&snapshot, package_len)),
+        // Another process holds the new vault open, so it is in use: keep it
+        // rather than delete a file someone else is working with.
+        Err(error @ TransferError::Storage(StorageError::Busy)) => Err(error),
         Err(error) => {
-            // The destination did not exist before this call, so the file
-            // at that path is the one just created.
+            // The destination did not exist before this call and no other
+            // process holds it, so the file at that path is the one just
+            // created.
             remove_with_sidecars(destination);
             Err(error)
         }

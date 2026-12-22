@@ -892,3 +892,52 @@ fn export_verify_and_restore_round_trip_through_the_cli() {
     assert!(!contains(&sandbox.transcript, PASSPHRASE));
     assert!(!contains(&sandbox.transcript, RECOVERY));
 }
+
+#[test]
+fn stored_values_cannot_emit_terminal_sequences() {
+    let mut sandbox = Sandbox::new("escapes");
+    sandbox.init();
+    let output = sandbox.vault(
+        &["add", "Tricky", "--username", "u\u{1b}[2Jser", "--notes"],
+        &lines(&[
+            PASSPHRASE,
+            ENTRY_PASSWORD,
+            ENTRY_PASSWORD,
+            "note\u{1b}]0;title\u{7}",
+        ]),
+    );
+    expect(&output, 0);
+    for (field, shown) in [
+        ("username", "u\\u{1b}[2Jser"),
+        ("notes", "note\\u{1b}]0;title\\u{7}"),
+    ] {
+        let output = sandbox.vault(&["get", "Tricky", "--field", field], &lines(&[PASSPHRASE]));
+        expect(&output, 0);
+        assert!(!output.stdout.contains(&0x1b), "{field}");
+        assert_eq!(stdout(&output).trim_end(), shown);
+    }
+}
+
+#[test]
+fn sidecar_like_destinations_exit_2_without_writing() {
+    let mut sandbox = Sandbox::new("reserved");
+    sandbox.init();
+    for name in [
+        "vault.lvault-journal",
+        "vault.lvault-journal.",
+        "vault.lvault-wal ",
+    ] {
+        let target = sandbox.dir.join(name);
+        let output = sandbox.vault(&["backup", target.to_str().unwrap()], &lines(&[PASSPHRASE]));
+        expect(&output, 2);
+    }
+    let output = sandbox.vault(&["list"], &lines(&[PASSPHRASE]));
+    expect(&output, 0);
+    let mut names: Vec<_> = std::fs::read_dir(&sandbox.dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names.retain(|name| name != "data");
+    assert_eq!(names, ["vault.lvault"]);
+}
