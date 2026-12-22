@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type * as React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { EmptyState } from "@/components/common/EmptyState";
 import { shortcut } from "@/components/common/platform";
@@ -182,7 +183,11 @@ function EntryListbox({ entries, label }: { entries: EntrySummary[]; label: stri
       aria-label={label}
       aria-activedescendant={current >= 0 && selected ? optionId(selected) : undefined}
       onKeyDown={onKeyDown}
-      onScroll={(event) => setTop(event.currentTarget.scrollTop)}
+      onScroll={(event) => {
+        const { scrollTop } = event.currentTarget;
+        // Draw the new rows in this frame; a fast scroll would show a gap otherwise.
+        flushSync(() => setTop(scrollTop));
+      }}
       className="group/list relative min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]"
     >
       <div role="presentation" style={{ height: entries.length * ROW }} />

@@ -24,7 +24,7 @@ import {
   toEntryDraft,
 } from "./draft";
 import { errorText } from "./errors";
-import { useFocusTarget } from "./hooks";
+import { inSentence, useFocusTarget } from "./hooks";
 import { SecretInput, SecretTextarea } from "./SecretInput";
 import { type EditorTarget, useVault, useVaultStore } from "./store";
 
@@ -120,7 +120,7 @@ function StoredSecret({
       notify({ text: errorText(fail(error)), tone: "error" });
     }
   };
-  const name = label.toLowerCase();
+  const name = inSentence(label);
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-2">
       <span className="mr-auto text-muted-foreground">Saved, not shown</span>
@@ -136,7 +136,7 @@ function StoredSecret({
 }
 
 function KeepStored({ label, empty, onKeep }: { label: string; empty: boolean; onKeep: () => void }) {
-  const name = label.toLowerCase();
+  const name = inSentence(label);
   return (
     <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-muted-foreground">
       {empty && <span>Saving this empty removes the saved {name}.</span>}

@@ -143,7 +143,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
 
   return (
     <nav
-      aria-label="Sidebar"
+      aria-label="Workspace"
       className={cn(
         "flex min-h-0 shrink-0 flex-col border-r bg-sidebar [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin] [@media(max-height:420px)]:overflow-y-auto",
         collapsed ? "w-14" : "w-58",

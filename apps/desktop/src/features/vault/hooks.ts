@@ -4,6 +4,10 @@ import { api, type FieldRef } from "@/lib/contract";
 import { errorText } from "./errors";
 import { type FocusTarget, useVault, useVaultStore } from "./store";
 
+/** A label inside a sentence. Names the user gave to fields stay as written. */
+export const inSentence = (label: string) =>
+  /^(Username|Password|Notes?|Previous password \d+)$/.test(label) ? label.toLowerCase() : label;
+
 /** Move focus here when the store asks for it. */
 export function useFocusTarget(target: FocusTarget, ref: RefObject<HTMLElement | null>) {
   const store = useVaultStore();

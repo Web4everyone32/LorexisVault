@@ -4,6 +4,7 @@ import { IconButton } from "@/components/common/IconButton";
 import { useConceal } from "@/components/common/use-conceal";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { inSentence } from "./hooks";
 
 interface Props {
   id: string;
@@ -68,7 +69,7 @@ export function SecretInput({
         {...props}
       />
       <IconButton
-        label={`${shown === null ? "Show" : "Hide"} ${label.toLowerCase()}`}
+        label={`${shown === null ? "Show" : "Hide"} ${inSentence(label)}`}
         className="absolute top-0.5 right-0.5"
         onClick={() => setShown(shown === null ? Date.now() : null)}
       >

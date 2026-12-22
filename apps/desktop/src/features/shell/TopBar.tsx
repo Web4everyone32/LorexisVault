@@ -80,7 +80,7 @@ function Search() {
             else store.getState().focusOn("list");
           }
         }}
-        className="h-8 pr-8 pl-8.5 text-sm sm:pr-16"
+        className="h-8 bg-surface pr-8 pl-8.5 text-sm sm:pr-16"
       />
       {text ? (
         <IconButton

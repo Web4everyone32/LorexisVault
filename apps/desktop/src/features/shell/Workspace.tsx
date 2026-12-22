@@ -63,8 +63,7 @@ export function Workspace() {
 
   return (
     <VaultContext value={store}>
-      {/* biome-ignore lint/a11y/useSemanticElements: a landmark here would nest the page's main */}
-      <div role="group" aria-label="Workspace" className="flex h-full min-h-0">
+      <div className="flex h-full min-h-0">
         <Sidebar collapsed={collapsed} onToggle={() => setChosen({ narrow, collapsed: !collapsed })} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar />

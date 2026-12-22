@@ -24,7 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { EntryDetail, FieldRef } from "@/lib/contract";
 import { cn } from "@/lib/utils";
 import { errorText } from "./errors";
-import { useFocusTarget, useReveal } from "./hooks";
+import { inSentence, useFocusTarget, useReveal } from "./hooks";
 import { Monogram } from "./Monogram";
 import { useVault, useVaultStore } from "./store";
 
@@ -45,7 +45,7 @@ function CopyButton({ id, field, label }: { id: string; field: FieldRef; label: 
   }, [copied]);
   return (
     <IconButton
-      label={`Copy ${label.toLowerCase()}`}
+      label={`Copy ${inSentence(label)}`}
       hint={field.kind === "password" ? shortcut("C", true) : undefined}
       onClick={async () => {
         if (await store.getState().copy(id, field, label)) setCopied((count) => count + 1);
@@ -114,7 +114,7 @@ function SecretRow({
       actions={
         <>
           <IconButton
-            label={`${shown ? "Hide" : "Reveal"} ${label.toLowerCase()}`}
+            label={`${shown ? "Hide" : "Reveal"} ${inSentence(label)}`}
             onClick={shown ? hide : reveal}
           >
             {shown ? <EyeOffIcon /> : <EyeIcon />}
