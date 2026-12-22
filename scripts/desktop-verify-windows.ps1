@@ -60,6 +60,22 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
     return $false
 }
 
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace LorexisVerify {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    public static class Window {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetClassName(IntPtr window, StringBuilder name, int length);
+        [DllImport("user32.dll")]
+        public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    }
+}
+'@
+
 $programs = [Environment]::GetFolderPath('Programs')
 $commonPrograms = [Environment]::GetFolderPath('CommonPrograms')
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
@@ -177,16 +193,28 @@ try {
         Assert-True ($target -eq $executable) 'the start menu entry opens the installed application'
     }
 
-    $app = Start-Process -FilePath $executable -WorkingDirectory $installDir -PassThru
+    # Not from the installation folder: a WebView2 process that ends late would hold it.
+    $app = Start-Process -FilePath $executable -WorkingDirectory $env:SystemRoot -PassThru
+    $null = $app.Handle # without this, Windows PowerShell loses the exit code
     $hasWindow = Wait-Until { $app.Refresh(); $app.HasExited -or $app.MainWindowHandle -ne [IntPtr]::Zero } 60
     Assert-True ($hasWindow -and -not $app.HasExited) 'the application opens a window'
     Assert-True ($app.MainWindowTitle -eq $product) "the window title is '$product'"
+    # A failed start shows a small message box with the same title. The main window
+    # is at least 720 by 520 before display scaling, and a dialog has class #32770.
+    $class = New-Object System.Text.StringBuilder 64
+    [LorexisVerify.Window]::GetClassName($app.MainWindowHandle, $class, 64) | Out-Null
+    $rect = New-Object LorexisVerify.Rect
+    [LorexisVerify.Window]::GetWindowRect($app.MainWindowHandle, [ref]$rect) | Out-Null
+    $size = "$($rect.Right - $rect.Left)x$($rect.Bottom - $rect.Top)"
+    Assert-True ($class.ToString() -ne '#32770') "the window is not a message box (class '$class', $size)"
+    Assert-True (($rect.Right - $rect.Left) -ge 720 -and ($rect.Bottom - $rect.Top) -ge 520) 'the window has the size of the main window'
     Start-Sleep -Seconds 8
     $app.Refresh()
     Assert-True (-not $app.HasExited -and $app.MainWindowHandle -ne [IntPtr]::Zero) 'the window is still open after 8 seconds'
     Assert-True ($app.Responding) 'the window responds'
     $app.CloseMainWindow() | Out-Null
     Assert-True ($app.WaitForExit(20000)) 'the application exits when its window closes'
+    Assert-True ($app.ExitCode -eq 0) "the exit code is 0 (found '$($app.ExitCode)')"
     $app = $null
 
     Write-Output 'Uninstalling'

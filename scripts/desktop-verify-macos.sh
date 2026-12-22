@@ -73,12 +73,20 @@ executable=$app/Contents/MacOS/$(plist CFBundleExecutable)
 lipo "$executable" -verify_arch arm64 x86_64 || fail "the application is not universal"
 ok "the metadata matches and both architectures are present"
 
-# Counts normal on-screen windows of a process.
+# Counts on-screen windows of a process that have the size of the main window. The
+# message box of a failed start is smaller.
 cat >"$work/windows.swift" <<'SWIFT'
 import CoreGraphics
+import Foundation
 let pid = Int(CommandLine.arguments[1])!
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-print(list.filter { ($0["kCGWindowOwnerPID"] as? Int) == pid && ($0["kCGWindowLayer"] as? Int) == 0 }.count)
+func side(_ window: [String: Any], _ name: String) -> Double {
+    ((window["kCGWindowBounds"] as? [String: Any])?[name] as? NSNumber)?.doubleValue ?? 0
+}
+print(list.filter {
+    ($0["kCGWindowOwnerPID"] as? Int) == pid && ($0["kCGWindowLayer"] as? Int) == 0
+        && side($0, "Width") >= 720 && side($0, "Height") >= 520
+}.count)
 SWIFT
 swiftc -o "$work/windows" "$work/windows.swift"
 
