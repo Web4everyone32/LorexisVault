@@ -86,7 +86,8 @@ jobs:
               echo "::error::$notes still has placeholders"
               exit 1
             fi
-            # Only commits that reached the default branch were reviewed there.
+            # Release only from the default branch. This does not prove a review: no
+            # repository setting requires one.
             position=$(gh api "repos/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq .status)
             if [ "$position" != identical ] && [ "$position" != behind ]; then
               echo "::error::The tagged commit is not on $DEFAULT_BRANCH ($position)"
@@ -133,10 +134,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
 
+      - name: Install the locked interface dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      # The script works offline from the packages that these lockfiles pin.
+      - name: Check the third-party notices
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          cargo fetch --locked
+          node scripts/desktop-notices.mjs --check
+
       - name: Check, test and build the interface
         working-directory: apps/desktop
         run: |
-          npm ci
           npm audit --audit-level=low
           npm run check
           npm test
@@ -147,6 +159,37 @@ jobs:
           cargo +stable fmt --all -- --check
           cargo +stable clippy --workspace --all-targets --locked -- -D warnings
           cargo +stable test --workspace --locked
+
+  # The same gates as in ci.yml, on the released commit and with current advisories.
+  supply-chain:
+    name: Dependency advisories and policy
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the workflow commit
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Install pinned audit tools from crates.io
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable install --locked cargo-audit --version 0.23.0
+          cargo +stable install --locked cargo-deny --version 0.22.3
+
+      - name: Check RustSec advisories
+        run: cargo +stable audit --deny warnings --ignore RUSTSEC-2026-0374
+
+      - name: Check licenses, sources, and bans
+        run: cargo +stable deny --locked check
 
   build:
     name: Build (${{ matrix.platform }})
@@ -206,7 +249,13 @@ jobs:
           BUNDLES: ${{ matrix.bundles }}
           TARGET: ${{ matrix.target }}
           RUSTUP_TOOLCHAIN: stable
-        run: npm run tauri -- build ${TARGET:+--target "$TARGET"} --bundles "$BUNDLES" -- --locked
+        # The AppImage carries system libraries whose notices refer to these license texts.
+        run: |
+          config=()
+          if [ "$RUNNER_OS" = Linux ]; then
+            config=(--config "$GITHUB_WORKSPACE/scripts/desktop-appimage-licenses.json")
+          fi
+          npm run tauri -- build "${config[@]}" ${TARGET:+--target "$TARGET"} --bundles "$BUNDLES" -- --locked
 
       - name: Collect the packages
         env:
@@ -282,12 +331,26 @@ jobs:
           name: desktop-package-windows
           path: packages
 
+      - name: Install the locked test dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      # Includes the end-to-end test of the installed application.
       - name: Verify under Windows PowerShell 5.1
         shell: powershell
         run: |
           $files = @(Get-ChildItem -LiteralPath packages -File -Filter "*.$env:KIND")
           if ($files.Count -ne 1) { throw "Expected one $env:KIND, found $($files.Count)" }
-          ./scripts/desktop-verify-windows.ps1 -Installer $files[0].FullName -ExpectedVersion $env:VERSION
+          ./scripts/desktop-verify-windows.ps1 -Installer $files[0].FullName -ExpectedVersion $env:VERSION -EndToEnd
+
+      - name: Keep the screenshot of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-failure-${{ matrix.kind }}
+          path: ${{ runner.temp }}/lorexis-e2e-failure.png
+          if-no-files-found: ignore
+          retention-days: 7
 
   verify-macos:
     name: Copy, check and start the DMG (${{ matrix.os }})
@@ -321,7 +384,18 @@ jobs:
           path: packages
 
       - name: Verify
+        env:
+          LOREXIS_IMAGES: images
         run: scripts/desktop-verify-macos.sh "packages/LorexisVault_${VERSION}_universal.dmg" "$VERSION"
+
+      - name: Keep the image of the window
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-window-${{ matrix.os }}
+          path: images/*.png
+          if-no-files-found: ignore
+          retention-days: 7
 
   verify-linux:
     name: Install or run the ${{ matrix.kind }} (${{ matrix.os }})
@@ -340,6 +414,7 @@ jobs:
     env:
       VERSION: ${{ needs.versions.outputs.version }}
       KIND: ${{ matrix.kind }}
+      LOREXIS_IMAGES: images
       # Fedora 44, pinned by digest.
       FEDORA_IMAGE: registry.fedoraproject.org/fedora@sha256:b41ade077b5e1c683a42508e6a5735a85a07f22fd9840fa5738df83a2e77acba
     steps:
@@ -360,6 +435,9 @@ jobs:
         with:
           name: desktop-package-linux
           path: packages
+
+      - name: Make the folder for the image
+        run: mkdir images
 
       # An AppImage expects the graphics driver libraries of a desktop system.
       - name: Install the virtual display and the checkers
@@ -383,15 +461,26 @@ jobs:
         if: matrix.kind == 'rpm'
         run: |
           docker run --rm --shm-size=1g --env CI=true --env VERSION --volume "$PWD:/work:ro" \
+            --volume "$PWD/images:/images" --env LOREXIS_IMAGES=/images \
+            --volume "$(command -v node):/usr/local/bin/node:ro" \
             "$FEDORA_IMAGE" bash -euc '
               dnf install -y --setopt=install_weak_deps=False \
                 /usr/bin/xvfb-run /usr/bin/xwininfo /usr/bin/desktop-file-validate /usr/bin/cmp
               /work/scripts/desktop-verify-linux.sh "/work/packages/LorexisVault-$VERSION-1.x86_64.rpm" "$VERSION"
             '
 
+      - name: Keep the image of the window
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-window-${{ matrix.kind }}-${{ matrix.os }}
+          path: images/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
   assemble:
     name: SBOM and checksums
-    needs: [versions, checks, build, verify-windows, verify-macos, verify-linux]
+    needs: [versions, checks, supply-chain, build, verify-windows, verify-macos, verify-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
