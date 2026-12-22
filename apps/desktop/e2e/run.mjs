@@ -1,6 +1,6 @@
 // End-to-end test of the built application against its real Rust service.
 //
-//   node e2e/run.mjs <application> <lvault command line tool>
+//   node e2e/run.mjs <application> [<lvault command line tool>]
 //
 // In CI it also answers the native file dialogs and uses the real clipboard.
 // Elsewhere it leaves both alone, because they would take over the keyboard
@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -33,7 +34,8 @@ const PASSWORD = "SYNTHETIC-pw-7731";
 const NOTE = "SYNTHETIC-note-4402";
 const secrets = [PASSPHRASE, RECOVERY, PASSWORD, NOTE];
 
-const root = mkdtempSync(join(tmpdir(), "lorexis-e2e-"));
+// The long form of the path, because Windows may give a short one.
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "lorexis-e2e-")));
 const vault = join(root, "main.lvault");
 const env = { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(root, "webview") };
 let config = join(env.APPDATA ?? "", "io.github.web4everyone32.lorexisvault");
@@ -292,6 +294,8 @@ try {
       await fill("Recovery passphrase", RECOVERY);
       await fill("Vault passphrase", PASSPHRASE);
       await choose("Restore to a new vault", "Restore to a new vault", join(root, "restored.lvault"));
+      await see("Vault restored");
+      await press("Continue to unlock");
       await see("Unlock restored");
       await unlock();
       await unlocked();
@@ -306,15 +310,17 @@ try {
   if (native)
     await step("closing leaves the clipboard empty", () => assert.notEqual(readClipboard(), PASSWORD));
 
-  await step("the command line tool reads the same vault", () => {
-    const listed = spawnSync(cli, ["--vault", vault, "list", "--passphrase-stdin"], {
-      input: `${PASSPHRASE}\n`,
-      encoding: "utf8",
+  if (!cli) console.log("skip the command line tool: not given");
+  else
+    await step("the command line tool reads the same vault", () => {
+      const listed = spawnSync(cli, ["--vault", vault, "list", "--passphrase-stdin"], {
+        input: `${PASSPHRASE}\n`,
+        encoding: "utf8",
+      });
+      assert.equal(listed.status, 0, listed.stderr);
+      assert.match(listed.stdout, /Example login/);
+      assert.doesNotMatch(listed.stdout, /Example note/);
     });
-    assert.equal(listed.status, 0, listed.stderr);
-    assert.match(listed.stdout, /Example login/);
-    assert.doesNotMatch(listed.stdout, /Example note/);
-  });
   await step("no file written by the application holds a secret in clear", () => {
     const forms = secrets.flatMap((secret) => [Buffer.from(secret), Buffer.from(secret, "utf16le")]);
     let files = 0;
@@ -342,8 +348,13 @@ try {
   app?.kill();
   await sleep(1000);
   // Both were created by this run.
-  rmSync(config, { recursive: true, force: true });
-  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  for (const folder of [config, root]) {
+    try {
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (error) {
+      console.error(`left behind: ${error.message}`);
+    }
+  }
 }
 
 async function openNew(kind) {

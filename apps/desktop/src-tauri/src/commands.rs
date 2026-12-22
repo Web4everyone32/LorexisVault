@@ -172,10 +172,7 @@ async fn entry_reveal(shell: Shared<'_>, id: String, field: FieldRef) -> Reply<S
 
 #[tauri::command]
 async fn entry_copy(shell: Shared<'_>, id: String, field: FieldRef) -> Reply<Copied> {
-    blocking(&shell, move |shell| {
-        shell.copy(|service| service.reveal(&id, &field))
-    })
-    .await
+    blocking(&shell, move |shell| shell.copy_field(&id, &field)).await
 }
 
 #[tauri::command]
@@ -225,7 +222,7 @@ async fn password_generate(shell: Shared<'_>, options: GeneratorOptions) -> Repl
 
 #[tauri::command]
 async fn password_copy(shell: Shared<'_>, value: SecretText) -> Reply<Copied> {
-    blocking(&shell, |shell| shell.copy(|_| Ok(value))).await
+    blocking(&shell, |shell| shell.copy_value(value)).await
 }
 
 #[tauri::command]
@@ -358,9 +355,10 @@ async fn settings_set<R: Runtime>(
     shell: Shared<'_>,
     settings: Settings,
 ) -> Reply<Settings> {
-    let stored = blocking(&shell, move |shell| shell.set_settings(settings)).await?;
-    window::protect(&window, &shell);
-    Ok(stored)
+    blocking(&shell, move |shell| {
+        shell.set_settings(settings, |stored| window::protect(&window, stored))
+    })
+    .await
 }
 
 #[cfg(test)]

@@ -91,7 +91,11 @@ fn every_field_is_revealed_by_name() {
     let detail = fixture.add(full("Example"));
     let mut draft = edit(&detail);
     draft.password = set("synthetic-password-next");
-    fixture.add(draft);
+    let revision = fixture.add(draft).revision;
+    let history = |index| FieldRef::History {
+        index,
+        revision: revision.clone(),
+    };
     let custom = |name: &str| FieldRef::Custom {
         name: name.to_owned(),
     };
@@ -102,11 +106,11 @@ fn every_field_is_revealed_by_name() {
         (FieldRef::Notes, "synthetic-notes-beta"),
         (custom("pin"), "synthetic-pin-gamma"),
         (custom("branch"), "synthetic branch"),
-        (FieldRef::History { index: 0 }, PASSWORD),
+        (history(0), PASSWORD),
     ] {
         assert_eq!(fixture.reveal(&detail.id, field), value);
     }
-    for missing in [custom("none"), FieldRef::History { index: 1 }] {
+    for missing in [custom("none"), history(1)] {
         assert_eq!(
             code(fixture.service.reveal(&detail.id, &missing)),
             ErrorCode::NotFound
@@ -414,9 +418,40 @@ fn replaced_passwords_are_kept_newest_first() {
         .map(|item| (item.index, item.replaced_at))
         .collect();
     assert_eq!(times, [(0, START + 20), (1, START + 10)]);
-    let history = |index| fixture.reveal(&detail.id, FieldRef::History { index });
+    let history = |index| {
+        let revision = detail.revision.clone();
+        fixture.reveal(&detail.id, FieldRef::History { index, revision })
+    };
     assert_eq!(history(0), "synthetic-second");
     assert_eq!(history(1), PASSWORD);
+}
+
+#[test]
+fn a_history_position_from_an_earlier_revision_is_a_conflict() {
+    let fixture = Fixture::new();
+    let first = fixture.add(login("one"));
+    let mut draft = edit(&first);
+    draft.password = set("synthetic-second");
+    let seen = fixture.add(draft);
+    let newest = |revision: &str| {
+        let field = FieldRef::History {
+            index: 0,
+            revision: revision.to_owned(),
+        };
+        fixture.service.reveal(&seen.id, &field)
+    };
+    assert_eq!(newest(&seen.revision).unwrap().expose(), PASSWORD);
+
+    let mut draft = edit(&seen);
+    draft.password = set("synthetic-third");
+    let now = fixture.add(draft);
+    // Position 0 is another password now.
+    assert_eq!(code(newest(&seen.revision)), ErrorCode::Conflict);
+    assert_eq!(code(newest("")), ErrorCode::Conflict);
+    assert_eq!(newest(&now.revision).unwrap().expose(), "synthetic-second");
+    // A new vault key changes no contents, so the view stays valid.
+    fixture.service.rotate_key(secret(PASSPHRASE)).unwrap();
+    assert_eq!(newest(&now.revision).unwrap().expose(), "synthetic-second");
 }
 
 #[test]
