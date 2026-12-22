@@ -101,9 +101,9 @@ If it reports that FUSE is missing, install your distribution's FUSE 2 package, 
 
 ## Where your data is
 
-**Vaults** are the `.lvault` files that you saved, in the folders that you chose. LorexisVault keeps no other copy. Write down where they are and back them up.
+**Vaults** are the `.lvault` files that you saved, in the folders that you chose. LorexisVault makes no automatic copy elsewhere. Write down where they are and back them up.
 
-**Settings** hold preferences and no passwords. They are in a folder named `io.github.web4everyone32.lorexisvault`:
+**Settings** hold your preferences and the location of the last vault you used, so its file name and folder can be read there. They hold no password or passphrase. They are in a folder named `io.github.web4everyone32.lorexisvault`:
 
 | System | Settings | Webview files |
 | --- | --- | --- |
