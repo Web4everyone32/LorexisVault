@@ -1,24 +1,39 @@
-import { invoke } from "@tauri-apps/api/core";
-import { Dialog } from "radix-ui";
 import { useEffect, useState } from "react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Gate } from "@/features/gate/Gate";
+import { Workspace } from "@/features/shell/Workspace";
+import { useTheme } from "@/hooks/use-theme";
+import { events } from "@/lib/contract";
+import { useSession } from "@/state/session";
 
 export function App() {
-  const [version, setVersion] = useState<string>();
+  const phase = useSession((state) => state.session?.phase);
+  const vault = useSession((state) => state.session?.vault);
+  const [failed, setFailed] = useState(false);
+  useTheme(useSession((state) => state.settings?.theme ?? "system"));
+
   useEffect(() => {
-    invoke<{ version: string }>("app_info").then((info) => setVersion(info.version));
+    const { load, locked } = useSession.getState();
+    // Listen first, so no lock is missed between loading and listening.
+    const listening = events.onLocked(locked);
+    listening.then(load).catch(() => setFailed(true));
+    return () => {
+      listening.then((stop) => stop()).catch(() => undefined);
+    };
   }, []);
+
+  if (failed) {
+    return (
+      <main role="alert" className="grid h-full place-items-center p-8 text-center">
+        <p>LorexisVault could not start its vault service. Close the application and open it again.</p>
+      </main>
+    );
+  }
+  if (!phase) return <main aria-busy="true" className="h-full" />;
+  // A new key unmounts everything that held vault data.
   return (
-    <main className="grid min-h-screen place-items-center bg-[#0d1117] font-sans text-slate-100">
-      <Dialog.Root>
-        <Dialog.Trigger className="rounded-lg bg-teal-700 px-4 py-2">LorexisVault {version}</Dialog.Trigger>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 bg-black/60" />
-          <Dialog.Content className="fixed top-1/3 left-1/3 rounded-xl bg-slate-800 p-6 text-white">
-            <Dialog.Title>About</Dialog.Title>
-            <Dialog.Description>Experimental build {version}</Dialog.Description>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-    </main>
+    <TooltipProvider delayDuration={400}>
+      {phase === "unlocked" ? <Workspace key={`${vault?.location}/${vault?.name}`} /> : <Gate key={phase} />}
+    </TooltipProvider>
   );
 }

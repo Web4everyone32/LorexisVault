@@ -1,0 +1,48 @@
+import { create } from "zustand";
+import { type AppInfo, api, type LockReason, type SessionView, type Settings } from "@/lib/contract";
+
+/** Pages of the unlocked application. */
+export type Page = "overview" | "vault" | "generator" | "recovery" | "settings";
+
+interface SessionState {
+  info: AppInfo | null;
+  /** Null until Rust has answered. */
+  session: SessionView | null;
+  settings: Settings | null;
+  /** Why the last session ended, for the lock screen. */
+  lockReason: LockReason | null;
+  page: Page;
+  load: () => Promise<void>;
+  setSession: (session: SessionView) => void;
+  setSettings: (settings: Settings) => void;
+  setPage: (page: Page) => void;
+  /** Rust ended the session. */
+  locked: (reason: LockReason) => void;
+}
+
+/**
+ * Non-secret application state, held in memory only. Never add an entry, a
+ * passphrase or a persistence middleware here. Everything below the unlocked
+ * workspace is unmounted when the phase changes, so vault data must live in
+ * component state or in a store created by the workspace.
+ */
+export const useSession = create<SessionState>()((set) => ({
+  info: null,
+  session: null,
+  settings: null,
+  lockReason: null,
+  page: "vault",
+  load: async () => {
+    const [info, session, settings] = await Promise.all([api.appInfo(), api.session(), api.settings()]);
+    set({ info, session, settings });
+  },
+  setSession: (session) => set({ session, lockReason: null, page: "vault" }),
+  setSettings: (settings) => set({ settings }),
+  setPage: (page) => set({ page }),
+  locked: (lockReason) =>
+    set((state) => ({
+      lockReason,
+      page: "vault",
+      session: state.session && { ...state.session, phase: "locked" },
+    })),
+}));
