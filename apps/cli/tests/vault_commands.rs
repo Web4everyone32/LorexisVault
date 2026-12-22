@@ -1053,6 +1053,11 @@ fn sidecar_like_destinations_exit_2_without_writing() {
         let target = sandbox.dir.join(name);
         let output = sandbox.vault(&["backup", target.to_str().unwrap()], &lines(&[PASSPHRASE]));
         expect(&output, 2);
+        assert!(
+            stderr(&output).contains("the destination name is reserved"),
+            "{}",
+            stderr(&output)
+        );
     }
     let output = sandbox.vault(&["list"], &lines(&[PASSPHRASE]));
     expect(&output, 0);

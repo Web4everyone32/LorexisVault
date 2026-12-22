@@ -247,7 +247,9 @@ fn validate_vault(value: &str) -> Result<PathBuf, &'static str> {
         return Err("the vault path must be absolute");
     }
     if vault_storage::has_reserved_suffix(&path) {
-        return Err("the vault path must not end in -journal, -wal, or -shm");
+        return Err(
+            "the vault path is reserved (it looks like a SQLite sidecar or a temporary file)",
+        );
     }
     Ok(path)
 }

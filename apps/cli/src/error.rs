@@ -108,9 +108,10 @@ impl From<StorageError> for CliError {
             StorageError::Format(_) => Self::runtime("the vault file is malformed"),
             StorageError::Io(kind) => Self::runtime(format!("file system error: {kind}")),
             StorageError::Sqlite(code) => Self::runtime(format!("storage engine error {code}")),
-            StorageError::ReservedName => {
-                Self::usage("the destination name must not end in -journal, -wal, or -shm")
-            }
+            StorageError::ReservedName => Self::new(
+                USAGE,
+                "the destination name is reserved (it looks like a SQLite sidecar or a temporary file)",
+            ),
             StorageError::UnexpectedSidecar => Self::runtime(
                 "a -wal or -shm file sits next to the vault; move it away after checking what created it",
             ),
@@ -221,10 +222,20 @@ mod tests {
                 RUNTIME,
             ),
             (StorageError::Sqlite(11), RUNTIME),
+            (StorageError::ReservedName, USAGE),
         ];
         for (error, code) in cases {
             assert_eq!(CliError::from(error).code, code, "{error:?}");
         }
+    }
+
+    #[test]
+    fn reserved_names_are_described_without_listing_suffixes() {
+        let message = CliError::from(StorageError::ReservedName).message;
+        assert_eq!(
+            message,
+            "the destination name is reserved (it looks like a SQLite sidecar or a temporary file)"
+        );
     }
 
     #[test]
