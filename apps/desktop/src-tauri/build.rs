@@ -5,7 +5,40 @@ use std::{env, fs, path::Path};
 
 /// Every command the window may be granted. A command missing here has no
 /// permission to grant and is refused.
-const COMMANDS: &[&str] = &["app_info"];
+const COMMANDS: &[&str] = &[
+    "app_info",
+    "session_get",
+    "vault_choose_new",
+    "vault_create",
+    "vault_open",
+    "vault_close",
+    "session_unlock",
+    "session_lock",
+    "session_touch",
+    "entry_list",
+    "vault_overview",
+    "entry_get",
+    "entry_reveal",
+    "entry_copy",
+    "entry_save",
+    "entry_set_favorite",
+    "entry_trash",
+    "entry_untrash",
+    "entry_purge",
+    "trash_empty",
+    "password_generate",
+    "password_copy",
+    "clipboard_clear",
+    "vault_change_passphrase",
+    "vault_rotate_key",
+    "vault_back_up",
+    "recovery_export",
+    "recovery_choose",
+    "recovery_verify",
+    "recovery_restore",
+    "settings_get",
+    "settings_set",
+];
 
 const PLACEHOLDER: &str = "<!doctype html><title>LorexisVault</title>\
 <p>The interface has not been built. Run npm run build in apps/desktop.</p>";
