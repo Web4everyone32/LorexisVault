@@ -5,9 +5,13 @@
 //! [`Service::reveal`], which returns one field for one explicit request.
 //! ADR 0011 holds the rules this crate implements.
 
+mod config;
+mod entries;
 mod error;
+mod map;
 mod model;
 mod service;
+mod state;
 
 pub use error::{AppError, ErrorCode};
 pub use model::{
