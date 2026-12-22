@@ -249,8 +249,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev rpm \
-            webkit2gtk-driver xvfb xauth openbox xdotool xclip
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev rpm
 
       - name: Install the locked interface dependencies
         working-directory: apps/desktop
@@ -273,18 +272,55 @@ jobs:
       - name: List the packages
         run: find target/release/bundle -maxdepth 2 -type f -exec ls -l {} +
 
-      # Drives the built application with its real vault service, native file
-      # dialogs and system clipboard. macOS has no WebDriver for its webview.
-      - name: Build the tools for the end-to-end test
-        if: runner.os != 'macOS'
+  # Drives the built application with its real vault service, native file
+  # dialogs and system clipboard. macOS has no WebDriver for its webview.
+  end-to-end:
+    name: Desktop end to end (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the workflow commit
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
         run: |
-          cargo +stable build --release --locked -p lvault
-          if [ "$RUNNER_OS" = Linux ]; then
-            cargo +stable install tauri-driver --version 2.2.0 --locked
-          fi
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
 
-      - name: Test the application end to end
-        if: runner.os != 'macOS'
+      - name: Set up stable Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install the webview libraries and the desktop tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            webkit2gtk-driver xvfb xauth openbox xdotool xclip
+          cargo +stable install tauri-driver --version 2.2.0 --locked
+
+      - name: Build the application and the command line tool
+        run: |
+          cd apps/desktop
+          npm ci
+          # Linux needs a build that allows automation; the packages do not.
+          config='{}'
+          if [ "$RUNNER_OS" = Linux ]; then config=$(node e2e/automation-config.mjs); fi
+          npm run tauri -- build --no-bundle --config "$config" -- --locked
+          cd ../..
+          cargo +stable build --release --locked -p lvault
+
+      - name: Test the application
         working-directory: apps/desktop
         run: |
           target=../../target/release

@@ -122,16 +122,34 @@ fn selecting_checks_the_file_and_locks_the_open_vault() {
 }
 
 #[test]
-fn a_missing_last_vault_is_remembered_for_later() {
+fn a_missing_last_vault_is_offered_and_unlocks_once_it_is_back() {
     let mut fixture = Fixture::new();
     let away = fixture.path("away");
     std::fs::rename(fixture.vault(), &away).unwrap();
     fixture.restart();
-    assert_eq!(fixture.service.session().phase, SessionPhase::NoVault);
-    fixture.service.set_settings(Settings::default()).unwrap();
-    std::fs::rename(&away, fixture.vault()).unwrap();
-    fixture.restart();
+    let view = fixture.service.session();
+    assert_eq!(view.phase, SessionPhase::Locked);
+    assert_eq!(view.vault.unwrap().name, "main");
+    assert_eq!(code(fixture.unlock(PASSPHRASE)), ErrorCode::Io);
     assert_eq!(fixture.service.session().phase, SessionPhase::Locked);
+    // Nothing was created at the empty place.
+    assert!(!fixture.vault().exists());
+    std::fs::rename(&away, fixture.vault()).unwrap();
+    fixture.unlock(PASSPHRASE).unwrap();
+
+    // The whole folder is gone, as with a removed drive.
+    let folder = fixture.path("drive");
+    let vault = folder.join("other.lvault");
+    fixture
+        .service
+        .create_vault(&vault, secret(PASSPHRASE))
+        .unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    fixture.restart();
+    assert_eq!(code(fixture.unlock(PASSPHRASE)), ErrorCode::Io);
+    // The user can leave it for another vault.
+    fixture.service.select_vault(&fixture.vault()).unwrap();
+    fixture.unlock(PASSPHRASE).unwrap();
 }
 
 #[test]
