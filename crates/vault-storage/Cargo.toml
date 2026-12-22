@@ -15,6 +15,7 @@ vault-format = { path = "../vault-format" }
 
 [dev-dependencies]
 vault-core = { path = "../vault-core" }
+vault-crypto = { path = "../vault-crypto" }
 
 [lints]
 workspace = true
