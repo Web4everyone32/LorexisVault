@@ -154,7 +154,11 @@ mod windows {
         println!("private vault:\n{}", listing(&path));
         let acl = sddl(&path, scratch.path());
         println!("private vault SDDL: {acl}");
-        assert_eq!(acl, format!("D:AI(A;ID;FA;;;{sid})"));
+        // SDDL writes well-known accounts by alias: the built-in
+        // Administrator (relative identifier 500), which hosted runners use,
+        // appears as `LA` rather than its full SID.
+        let owner = if sid.ends_with("-500") { "LA" } else { sid.as_str() };
+        assert_eq!(acl, format!("D:AI(A;ID;FA;;;{owner})"));
         assert_eq!(broad_access_warning(&path).unwrap(), None);
 
         let path_arg = path.to_str().unwrap();
