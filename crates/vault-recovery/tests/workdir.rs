@@ -255,8 +255,8 @@ fn cleanup_removes_only_exact_working_directories() {
             "package.age",
             "vault.lvault",
             "vault.lvault-journal",
-            ".vault.lvault.4242-0badcafe-17.tmp",
-            ".vault.lvault.4242-0badcafe-17.tmp-journal",
+            ".vault.lvault.lvault-tmp-4242-0badcafe-17.tmp",
+            ".vault.lvault.lvault-tmp-4242-0badcafe-17.tmp-journal",
         ],
     );
     let empty = work_dir_with(&dir, ".lvault-0000000a-0000000b-0000000c.lvtmp", &[]);

@@ -59,6 +59,14 @@ mod temporaries;
 pub use permissions::broad_access_warning;
 pub use temporaries::STALE_TEMPORARY_MIN_AGE;
 
+/// Whether `name` is this crate's temporary name, or its journal, for a
+/// destination file named `target`. Other crates use it to recognise
+/// storage leftovers in their own working directories.
+#[doc(hidden)]
+pub fn is_temporary_name_for(name: &str, target: &str) -> bool {
+    temporaries::parse_temp_name(name).is_some_and(|parsed| parsed.target == target)
+}
+
 /// The canonical v1 schema script.
 const SCHEMA_V1: &str = include_str!("../../vault-format/schema/v1.sql");
 /// ASCII `LVLT`.

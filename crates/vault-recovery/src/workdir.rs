@@ -24,7 +24,7 @@
 //!   process dies while writing one (reasoned from SQLite's rollback-journal
 //!   behaviour, not observed in a test).
 //! - The storage layer's temporary file for `vault.lvault`,
-//!   `.vault.lvault.<pid>-<8 hex>-<counter>.tmp`, and its `-journal`.
+//!   `.vault.lvault.lvault-tmp-<pid>-<8 hex>-<counter>.tmp`, and its `-journal`.
 //!
 //! # Cleanup
 //!
@@ -169,11 +169,6 @@ fn is_hex(text: &str, len: usize) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// Whether `text` is one or more ASCII decimal digits.
-fn is_decimal(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 /// Whether `name` follows the working directory pattern exactly.
 pub(crate) fn is_work_dir_name(name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
@@ -194,24 +189,9 @@ pub(crate) fn is_work_dir_name(name: &OsStr) -> bool {
 }
 
 /// Whether `name` is the storage layer's temporary name for `vault.lvault`,
-/// `.vault.lvault.<pid>-<8 hex>-<counter>.tmp`, or its journal.
+/// or its journal, as `vault-storage` defines it.
 fn is_storage_temp_name(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix(".vault.lvault.") else {
-        return false;
-    };
-    let Some(fields) = rest
-        .strip_suffix(".tmp")
-        .or_else(|| rest.strip_suffix(".tmp-journal"))
-    else {
-        return false;
-    };
-    let mut parts = fields.split('-');
-    let groups: [Option<&str>; 4] = [parts.next(), parts.next(), parts.next(), parts.next()];
-    matches!(
-        groups,
-        [Some(pid), Some(nanos), Some(count), None]
-            if is_decimal(pid) && is_hex(nanos, 8) && is_decimal(count)
-    )
+    vault_storage::is_temporary_name_for(name, "vault.lvault")
 }
 
 /// Whether an operation may leave a file with this name.
@@ -396,8 +376,8 @@ mod tests {
             "package.age",
             "vault.lvault",
             "vault.lvault-journal",
-            ".vault.lvault.4242-0badcafe-17.tmp",
-            ".vault.lvault.4242-0badcafe-17.tmp-journal",
+            ".vault.lvault.lvault-tmp-4242-0badcafe-17.tmp",
+            ".vault.lvault.lvault-tmp-4242-0badcafe-17.tmp-journal",
         ] {
             assert!(is_known_file(OsStr::new(name)), "{name}");
         }
@@ -406,10 +386,11 @@ mod tests {
             "vault.lvault-wal",
             "notes.txt",
             "Snapshot.sqlite",
-            ".vault.lvault.4242-0badcafe-17.tmp-wal",
-            ".vault.lvault.42x-0badcafe-17.tmp",
-            ".vault.lvault.4242-badcafe-17.tmp",
-            ".other.lvault.4242-0badcafe-17.tmp",
+            ".vault.lvault.lvault-tmp-4242-0badcafe-17.tmp-wal",
+            ".vault.lvault.lvault-tmp-42x-0badcafe-17.tmp",
+            ".vault.lvault.lvault-tmp-4242-badcafe-17.tmp",
+            ".other.lvault.lvault-tmp-4242-0badcafe-17.tmp",
+            ".vault.lvault.4242-0badcafe-17.tmp",
         ] {
             assert!(!is_known_file(OsStr::new(name)), "{name}");
         }

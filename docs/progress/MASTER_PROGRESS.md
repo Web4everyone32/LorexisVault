@@ -1,6 +1,6 @@
 # Master progress
 
-The [roadmap](../../ROADMAP.md) has 337 checklist items, including the eight release workflow steps. Fifty-five are complete and 282 remain. The foundation milestone (Phases 0–4) has 33 complete and 17 remaining. The previous update had 42 complete overall and 32 in the foundation; a recount matched those totals before this update.
+The [roadmap](../../ROADMAP.md) has 337 checklist items, including the eight release workflow steps. Fifty-nine are complete and 278 remain. The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. The previous update had 55 complete overall and 33 in the foundation; a recount matched those totals before this update.
 
 ## Foundation gates
 
@@ -26,12 +26,12 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 | 1 | 10 | 0 |
 | 2 | 10 | 0 |
 | 3 | 0 | 10 |
-| 4 | 3 | 7 |
-| 5 | 7 | 3 |
-| 6 | 5 | 7 |
+| 4 | 4 | 6 |
+| 5 | 8 | 2 |
+| 6 | 6 | 6 |
 | 7 | 0 | 10 |
 | 8 | 0 | 9 |
-| 9 | 5 | 4 |
+| 9 | 6 | 3 |
 | 10 | 0 | 13 |
 | 11 | 2 | 6 |
 | 12 | 0 | 9 |

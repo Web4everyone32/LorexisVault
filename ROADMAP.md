@@ -149,7 +149,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 - [ ] Manage master passphrases
 - [x] Generate random vault keys
-- [ ] Generate per-entry keys
+- [x] Generate per-entry keys
 - [ ] Manage device-specific keys
 - [x] Rotate keys
 - [ ] Revoke keys
@@ -171,7 +171,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Detect corruption
 - [ ] Migrate schemas
 - [x] Recover from interrupted writes
-- [ ] Isolate multiple vaults
+- [x] Isolate multiple vaults
 
 ### Phase 6 — Password management
 
@@ -183,7 +183,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [ ] Track password history
 - [x] Search and filter
 - [ ] Organize with categories and tags
-- [ ] Mark favorites
+- [x] Mark favorites
 - [ ] Detect duplicates
 - [ ] Support custom fields
 - [ ] Restore deleted entries from a recycle bin
@@ -221,7 +221,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Generate passwords
 - [ ] Search securely
 - [x] Back up and restore
-- [ ] Manage configuration
+- [x] Manage configuration
 - [ ] Generate shell completions
 - [x] Support scripting without placing secrets in command arguments
 

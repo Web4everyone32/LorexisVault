@@ -117,3 +117,22 @@ Pull request 2, 2026-12-22, Windows 11, stable Rust 1.100.1.
 | Independent review (AI subagent, not an external audit) | PASSED after fixes | Storage, transfer, and CLI. Fixed: sidecar-named destinations including Windows trailing dots and spaces, the 1 GiB bound, stray sidecar reporting, schema root pages, late profile validation, timing-based tests, terminal escapes in `get --field` and invisible format characters, cleanup while busy, decode error mapping, and id-prefix shadowing. Deferred items are in [known issues](KNOWN_ISSUES.md) |
 | Interactive terminal prompts | NOT RUN | Only the `--passphrase-stdin` path is tested |
 | Interrupted restore | NOT RUN | No crash-injection test for restore yet |
+
+## Priority 1 milestone
+
+Pull request 3, 2026-12-22, Windows 11, stable Rust 1.100.1.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| `cargo +stable clippy --workspace --all-targets --locked -- -D warnings` | PASSED | Workspace |
+| `cargo +stable test --workspace --locked --no-fail-fast` | PASSED | 295 passed, 0 failed, 2 ignored (the two 1 GiB tests) |
+| Interrupted export and restore (`vault-recovery/tests/interrupted.rs`) | PASSED | Child processes abort restore at four stages and export at five; the package or source vault is unchanged and leftovers are detected and removable |
+| Multi-vault isolation (`vault-storage/tests/isolation.rs`) | PASSED | Rows, slots, and manifests from another vault fail authentication; separate files do not interfere |
+| Per-entry content keys (`vault-storage/tests/keys.rs`) | PASSED | Distinct wrapped content keys per record and per write; swapped recipients fail |
+| Windows ACL inheritance (`vault-storage/tests/permissions.rs`) | PASSED | Vault, linked backup, and copied backup carry the directory's ACL exactly; a user-only directory gives a private vault |
+| Entry encoding v2 | PASSED | 43 integration tests plus unit tests; an independent AI review fuzzed 13,293 mutants and found none decoding non-canonically |
+| Pseudo-terminal prompt tests, bash, zsh, fish completion parsing | NOT RUN locally | Unix only. CI on Linux and macOS is their first run |
+| Reference `age` binary decrypting a Rust package | NOT RUN locally | Added to Linux and macOS CI with age v1.2.1 built by `go install` |
+| Unix-only storage and recovery paths (inode check, read-only directory, symlink refusal) | NOT RUN locally | CI on Linux and macOS |
+
+AI reviews of the entry encoding and the CLI are recorded here as development reviews. They are not external security audits.
