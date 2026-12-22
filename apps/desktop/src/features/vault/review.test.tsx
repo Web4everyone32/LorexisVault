@@ -161,9 +161,7 @@ describe("clipboard", () => {
     await pass(32);
     expect(notifications()).toHaveTextContent("Clearing the clipboard…");
     act(() => vault.emit("clipboard-clear", "replaced"));
-    expect(notifications()).toHaveTextContent(
-      "Something else was copied since, so there was nothing to clear.",
-    );
+    expect(notifications()).toHaveTextContent("The copied value was no longer on the clipboard.");
   });
 
   test("asks when no result arrives", async () => {
@@ -204,7 +202,9 @@ describe("clipboard", () => {
     expect(notifications()).not.toHaveTextContent("Clipboard cleared.");
     vault.overrides.set("clipboard_clear", () => "replaced");
     await user.click(button("Try now"));
-    await waitFor(() => expect(notifications()).toHaveTextContent("Something else was copied since"));
+    await waitFor(() =>
+      expect(notifications()).toHaveTextContent("The copied value was no longer on the clipboard"),
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

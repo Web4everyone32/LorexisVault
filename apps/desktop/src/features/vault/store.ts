@@ -32,7 +32,7 @@ export interface Notice {
 
 const clearedText: Record<Exclude<ClipboardResult, "failed">, string> = {
   removed: "Clipboard cleared.",
-  replaced: "Something else was copied since, so there was nothing to clear.",
+  replaced: "The copied value was no longer on the clipboard.",
   nothing: "No copied value was waiting to be cleared.",
 };
 

@@ -322,6 +322,11 @@ impl Shell {
         let value = read(&self.service)?;
         let seconds = self.settings().clipboard_seconds.0;
         let mut clipboard = hold(&self.clipboard);
+        // Clearing that is still due after an earlier lock must not take this
+        // copy instead.
+        if self.clear_wanted.swap(false, Ordering::SeqCst) {
+            clipboard.clear();
+        }
         // Locking raises the epoch before it waits for the clipboard, so a
         // copy that passes this check is cleared by that lock. The service can
         // also lock by itself. If it did so already, the session shows it; if
@@ -876,6 +881,20 @@ pub(crate) mod tests {
         open.round();
         assert!(open.shell.unlocked());
         assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn clearing_after_an_earlier_lock_spares_a_new_copy() {
+        let open = Open::new("late-clear");
+        open.copy().unwrap();
+        open.expire();
+        open.shell.unlock(secret(PASSPHRASE)).unwrap();
+        open.copy().unwrap();
+        open.shell.tend_clipboard();
+        assert!(open.copied());
+        open.expire();
+        open.round();
+        assert!(!open.copied());
     }
 
     #[test]

@@ -90,7 +90,7 @@ export function SettingsPage() {
         <Row
           id={`${id}-minimize`}
           label="Lock when minimized"
-          description="Locks as soon as the window is minimized."
+          description="Locks as soon as the window is minimized. Linux desktops that use Wayland do not report this, so rely on the time limit there."
         >
           <Switch
             id={`${id}-minimize`}

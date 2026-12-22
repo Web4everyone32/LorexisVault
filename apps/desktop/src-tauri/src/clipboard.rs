@@ -31,7 +31,8 @@ pub enum Cleared {
     Nothing,
     /// Our value was there and is gone.
     Removed,
-    /// Something else had already replaced our value.
+    /// Our value was not found: the clipboard is empty, holds something else
+    /// or cannot be read as text.
     Replaced,
     /// The clipboard could not be used. The value stays due.
     Failed,
@@ -95,7 +96,9 @@ impl Keeper {
         if due { self.clear() } else { Cleared::Nothing }
     }
 
-    /// Clear the clipboard now if it still holds a value written here.
+    /// Clear the clipboard now if it still holds a value written here. The
+    /// check and the clearing are separate steps for the system, so a program
+    /// that writes between them loses its text.
     pub fn clear(&mut self) -> Cleared {
         let Some(mut pending) = self.pending.take() else {
             return Cleared::Nothing;

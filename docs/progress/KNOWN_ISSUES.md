@@ -34,5 +34,8 @@
 | Secrets in the webview | Accepted | Typed passphrases and revealed values become JavaScript strings that cannot be wiped. [ADR 0011](../decisions/ADR-0011-desktop-application.md) limits what crosses and for how long. |
 | `LVAULT_VAULT` validation | Open | Unlike the config `vault` key, it accepts relative paths and invisible characters; printed paths are escaped. |
 | fish completions and Windows terminal prompts | NOT RUN | CI has no fish, and no test drives a Windows console. Neither is verified. |
+| Clipboard clearing | Accepted | Checking and clearing are separate system calls, so text that another program copies between them is lost. A program that hangs while it owns a Wayland clipboard can delay the answer to an unlock. |
+| Lock when minimized on Wayland | Accepted | The protocol does not report minimizing. The settings say so; the idle limit still locks. |
+| Automated tests of the packaged Linux application | Accepted | Its private page context refuses automation. CI drives a separate build with that context off, and checks the packaged one by its window image. |
 
 See [authorization](AUTHORIZATION.md) for the standing maintainer decision.
