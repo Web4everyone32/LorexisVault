@@ -196,7 +196,16 @@ pub(crate) mod tests {
 
     /// A clipboard and clock that tests control through a shared handle.
     #[derive(Clone, Default)]
-    pub(crate) struct Fake(Arc<Mutex<State>>);
+    pub(crate) struct Fake {
+        state: Arc<Mutex<State>>,
+        before_set: Arc<Mutex<Option<SetHook>>>,
+        when_read: Arc<Mutex<Option<ClockHook>>>,
+    }
+
+    type SetHook = Box<dyn FnOnce() + Send>;
+
+    /// Seconds that pass once, at the first reading for which this holds.
+    type ClockHook = (Box<dyn Fn() -> bool + Send>, u64);
 
     #[derive(Default)]
     pub(crate) struct State {
@@ -212,14 +221,24 @@ pub(crate) mod tests {
 
     impl Fake {
         pub fn with<T>(&self, run: impl FnOnce(&mut State) -> T) -> T {
-            run(&mut self.0.lock().unwrap())
+            run(&mut self.state.lock().unwrap())
+        }
+
+        /// Run `hook` when the next text is about to be placed.
+        pub fn before_set(&self, hook: impl FnOnce() + Send + 'static) {
+            *self.before_set.lock().unwrap() = Some(Box::new(hook));
+        }
+
+        /// Let `seconds` pass at the first reading of the clock when `ready`.
+        pub fn when_read(&self, ready: impl Fn() -> bool + Send + 'static, seconds: u64) {
+            *self.when_read.lock().unwrap() = Some((Box::new(ready), seconds));
         }
 
         pub fn keeper(&self) -> Keeper {
             Keeper::new(Box::new(self.clone()), Box::new(self.clone()))
         }
 
-        fn wait(&self, seconds: u64) {
+        pub fn wait(&self, seconds: u64) {
             self.with(|state| {
                 state.monotonic += seconds;
                 state.wall += seconds;
@@ -233,6 +252,10 @@ pub(crate) mod tests {
 
     impl Board for Fake {
         fn set(&mut self, text: &str) -> Result<(), Unavailable> {
+            let hook = self.before_set.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook();
+            }
             self.with(|state| {
                 if state.refuse {
                     return Err(Unavailable);
@@ -273,6 +296,11 @@ pub(crate) mod tests {
         }
 
         fn wall(&self) -> SystemTime {
+            let mut slot = self.when_read.lock().unwrap();
+            if let Some((_, seconds)) = slot.take_if(|(ready, _)| ready()) {
+                self.wait(seconds);
+            }
+            drop(slot);
             SystemTime::UNIX_EPOCH + Duration::from_secs(self.with(|state| state.wall))
         }
     }

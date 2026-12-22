@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use vault_app::{
-    AppError, ErrorCode, LockReason, PackageInfo, SecretText, Service, SessionPhase, SessionView,
-    Settings, VaultRef,
+    AppError, ErrorCode, FieldRef, LockReason, PackageInfo, SecretText, Service, SessionPhase,
+    SessionView, Settings, VaultRef,
 };
 
 use crate::clipboard::{Cleared, Keeper};
@@ -33,7 +33,7 @@ pub struct Copied {
 pub struct Shell {
     pub service: Service,
     clipboard: Mutex<Keeper>,
-    /// Rises at every lock. A copy that began before one must not finish
+    /// Rises at every lock and unlock. A copy that began before one must not finish
     /// after it.
     epoch: AtomicU64,
     /// Counts announced session ends. Held while the service locks, so that
@@ -42,8 +42,10 @@ pub struct Shell {
     /// An idle lock left the clipboard to be cleared.
     clear_wanted: AtomicBool,
     clear_failed: AtomicBool,
-    /// The last known settings, readable while the service is busy.
+    /// The last known settings, never held during a write.
     settings: Mutex<Settings>,
+    /// Held while settings are stored and applied.
+    settings_turn: Mutex<()>,
     new_vault: Mutex<Option<PathBuf>>,
     package: Mutex<Option<PathBuf>>,
     dialog_open: AtomicBool,
@@ -69,6 +71,7 @@ impl Shell {
             clipboard: Mutex::new(clipboard),
             epoch: AtomicU64::new(0),
             ends: Mutex::new(0),
+            settings_turn: Mutex::new(()),
             clear_wanted: AtomicBool::new(false),
             clear_failed: AtomicBool::new(false),
             new_vault: Mutex::new(None),
@@ -82,9 +85,17 @@ impl Shell {
         *hold(&self.settings)
     }
 
-    pub fn set_settings(&self, settings: Settings) -> Result<Settings, AppError> {
+    /// Store new settings and `apply` them. One call finishes before the next
+    /// starts, so the last one stored is the one in effect.
+    pub fn set_settings(
+        &self,
+        settings: Settings,
+        apply: impl FnOnce(Settings),
+    ) -> Result<Settings, AppError> {
+        let _turn = hold(&self.settings_turn);
         let stored = self.service.set_settings(settings)?;
         *hold(&self.settings) = stored;
+        apply(stored);
         Ok(stored)
     }
 
@@ -104,32 +115,41 @@ impl Shell {
 
     /// Lock at the user's request. May wait for the clipboard.
     pub fn lock(&self) {
-        self.end(|service| service.lock().then_some(LockReason::User));
+        let ended = {
+            let mut ends = hold(&self.ends);
+            let ended = self.service.lock();
+            *ends += u64::from(ended);
+            ended
+        };
+        if ended {
+            (self.notify)(Notice::Locked(LockReason::User));
+        }
         self.drop_copies();
     }
 
-    /// Lock if the idle limit has passed. Never waits for the clipboard, so a
+    /// Lock if the idle limit has passed, and take up a lock that the service
+    /// made during another call. Never waits for the clipboard, so a
     /// program that blocks the clipboard cannot keep the vault open.
     pub fn poll(&self) {
-        if self.end(Service::poll) {
-            self.epoch.fetch_add(1, Ordering::SeqCst);
-            self.clear_wanted.store(true, Ordering::SeqCst);
-        }
+        self.observe();
     }
 
-    /// End the session through `lock` and tell the interface once if there was
-    /// one to end.
-    fn end(&self, lock: impl FnOnce(&Service) -> Option<LockReason>) -> bool {
-        let reason = {
+    /// Announce a lock that the service made by itself, then return whether a
+    /// session is open and the count of ends at that moment.
+    fn observe(&self) -> (bool, u64) {
+        let (open, ends, reason) = {
             let mut ends = hold(&self.ends);
-            let reason = lock(&self.service);
+            let open = self.unlocked();
+            let reason = self.service.poll();
             *ends += u64::from(reason.is_some());
-            reason
+            (open && reason.is_none(), *ends, reason)
         };
         if let Some(reason) = reason {
             (self.notify)(Notice::Locked(reason));
+            self.epoch.fetch_add(1, Ordering::SeqCst);
+            self.clear_wanted.store(true, Ordering::SeqCst);
         }
-        reason.is_some()
+        (open, ends)
     }
 
     fn drop_copies(&self) {
@@ -185,26 +205,29 @@ impl Shell {
     pub fn create_vault(&self, passphrase: SecretText) -> Result<SessionView, AppError> {
         // The choice stays for another try if the passphrase is refused.
         let path = hold(&self.new_vault).clone().ok_or(NOTHING_CHOSEN)?;
-        self.switch(false, |service| service.create_vault(&path, passphrase))?;
+        self.switch(Reply::Opened, |service| {
+            service.create_vault(&path, passphrase)
+        })?;
         *hold(&self.new_vault) = None;
         self.opened()
     }
 
     pub fn select_vault(&self, path: &Path) -> Result<SessionView, AppError> {
-        self.switch(false, |service| service.select_vault(path))
+        self.switch(Reply::View, |service| service.select_vault(path))
     }
 
     pub fn close_vault(&self) -> Result<SessionView, AppError> {
-        self.switch(false, Service::close_vault)
+        self.switch(Reply::View, Service::close_vault)
     }
 
     pub fn unlock(&self, passphrase: SecretText) -> Result<SessionView, AppError> {
-        self.service.unlock(passphrase)?;
+        self.switch(Reply::Opened, |service| service.unlock(passphrase))?;
         self.opened()
     }
 
-    /// The session as it is now: it may have been locked again meanwhile, and
-    /// the interface has then already been told.
+    /// The session as it is now. It may have been locked again meanwhile. If
+    /// that ended a session, the interface has been told or is told at the
+    /// next poll.
     fn opened(&self) -> Result<SessionView, AppError> {
         let view = self.service.session();
         if view.phase == SessionPhase::Unlocked {
@@ -214,29 +237,41 @@ impl Shell {
         }
     }
 
-    /// Run an operation that replaces or closes the current session. The
-    /// interface learns of the change from the result if that is a new
-    /// session, and otherwise from an event.
+    /// Run an operation that opens, replaces or closes a session, and
+    /// announce the end of the session before it if the reply does not show it.
     fn switch<T>(
         &self,
-        announce: bool,
+        reply: Reply,
         run: impl FnOnce(&Service) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
-        let (was_unlocked, before) = {
-            let ends = hold(&self.ends);
-            (self.unlocked(), *ends)
-        };
+        // The service forgets an unreported lock when it selects or opens a
+        // vault, so take that up first.
+        let (was_unlocked, before) = self.observe();
         let result = run(&self.service);
-        let after = {
+        let (ended, reason) = {
             let mut ends = hold(&self.ends);
-            let ended = was_unlocked && !self.unlocked() && *ends == before;
+            // The service may have locked during the operation, for a reason
+            // of its own that nobody has announced.
+            let pending = self.service.poll();
+            let replaced = was_unlocked && !self.unlocked() && *ends == before;
+            let ended = pending.is_some() || replaced;
             *ends += u64::from(ended);
-            After::new(ended, announce, result.is_ok())
+            let hidden = match reply {
+                Reply::View => result.is_err(),
+                Reply::Opened | Reply::Other => true,
+            };
+            let reason = match reply {
+                // Creating leaves an open session unless the old one expired
+                // meanwhile, and the service then no longer says how.
+                Reply::Opened => LockReason::Idle,
+                Reply::View | Reply::Other => LockReason::User,
+            };
+            (ended, pending.or((replaced && hidden).then_some(reason)))
         };
-        if after.notify {
-            (self.notify)(Notice::Locked(LockReason::User));
+        if let Some(reason) = reason {
+            (self.notify)(Notice::Locked(reason));
         }
-        if after.clear {
+        if ended || result.is_ok() {
             self.drop_copies();
         }
         result
@@ -261,16 +296,26 @@ impl Shell {
         passphrase: SecretText,
         destination: &Path,
     ) -> Result<PackageInfo, AppError> {
-        self.switch(true, |service| {
+        self.switch(Reply::Other, |service| {
             service.restore_recovery(package, recovery, passphrase, destination)
         })
     }
 
     // Clipboard.
 
-    /// Copy what `read` returns, unless the session ends in between.
-    pub fn copy(
+    /// Copy one field of an entry, unless the session ends in between.
+    pub fn copy_field(&self, id: &str, field: &FieldRef) -> Result<Copied, AppError> {
+        self.copy(true, |service| service.reveal(id, field))
+    }
+
+    /// Copy a value that the interface supplied. Needs no session.
+    pub fn copy_value(&self, value: SecretText) -> Result<Copied, AppError> {
+        self.copy(false, |_| Ok(value))
+    }
+
+    fn copy(
         &self,
+        from_vault: bool,
         read: impl FnOnce(&Service) -> Result<SecretText, AppError>,
     ) -> Result<Copied, AppError> {
         let epoch = self.epoch.load(Ordering::SeqCst);
@@ -278,8 +323,10 @@ impl Shell {
         let seconds = self.settings().clipboard_seconds.0;
         let mut clipboard = hold(&self.clipboard);
         // Locking raises the epoch before it waits for the clipboard, so a
-        // copy that passes this check is cleared by that lock.
-        if epoch != self.epoch.load(Ordering::SeqCst) {
+        // copy that passes this check is cleared by that lock. The service can
+        // also lock by itself. If it did so already, the session shows it; if
+        // it does so from here on, `poll` has the clipboard cleared.
+        if epoch != self.epoch.load(Ordering::SeqCst) || (from_vault && !self.unlocked()) {
             return Err(AppError::new(ErrorCode::Locked));
         }
         clipboard
@@ -308,21 +355,16 @@ impl Shell {
     }
 }
 
-/// What follows an operation that may have replaced the session.
+/// What the reply to an operation tells the interface about the session.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct After {
-    notify: bool,
-    clear: bool,
-}
-
-impl After {
-    /// `ended` means that this operation, and nothing else, ended a session.
-    const fn new(ended: bool, announce: bool, succeeded: bool) -> Self {
-        Self {
-            notify: ended && (announce || !succeeded),
-            clear: ended || succeeded,
-        }
-    }
+enum Reply {
+    /// A successful reply shows the session, open or not.
+    View,
+    /// A successful reply shows an open session. If there is none, the reply
+    /// is an error.
+    Opened,
+    /// The reply is about something else.
+    Other,
 }
 
 /// Held while a native dialog is open.
@@ -336,6 +378,8 @@ impl Drop for DialogTurn {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use vault_app::{EntryDraft, EntryKind, SecretEdit, Theme};
+    use vault_core::KdfProfile;
     use zeroize::Zeroizing;
 
     use super::*;
@@ -353,7 +397,11 @@ pub(crate) mod tests {
         let notices = Notices::default();
         let sink = Arc::clone(&notices);
         let shell = Shell::new(
-            Service::new(&scratch(name), Box::new(fake.clone())),
+            Service::with_profile(
+                &scratch(name),
+                Box::new(fake.clone()),
+                KdfProfile::V1_MINIMUM,
+            ),
             fake.keeper(),
             Box::new(move |notice| sink.lock().unwrap().push(notice)),
         );
@@ -365,22 +413,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_session_end_is_announced_once_and_clears_the_clipboard() {
-        let (shell, fake, notices) = shell("announce");
-        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
-        shell.end(|_| Some(LockReason::Idle));
-        shell.end(|_| None);
-        // No vault is open, so these end nothing.
-        shell.poll();
-        shell.lock();
-        assert!(fake.with(|state| state.text.is_none()));
-        assert_eq!(*notices.lock().unwrap(), [Notice::Locked(LockReason::Idle)]);
-    }
-
-    #[test]
     fn the_timer_reports_a_cleared_clipboard() {
         let (shell, fake, notices) = shell("timer");
-        let copied = shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        let copied = shell.copy_value(secret("synthetic")).unwrap();
         shell.tend_clipboard();
         assert!(notices.lock().unwrap().is_empty());
         fake.with(|state| state.monotonic += u64::from(copied.clears_in_seconds));
@@ -396,7 +431,7 @@ pub(crate) mod tests {
     #[test]
     fn a_failed_clear_is_reported_once_and_then_how_it_ended() {
         let (shell, fake, notices) = shell("failed-clear");
-        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        shell.copy_value(secret("synthetic")).unwrap();
         fake.with(|state| {
             state.monotonic += 3600;
             state.refuse = true;
@@ -415,58 +450,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_idle_lock_leaves_the_clipboard_to_its_own_thread() {
-        let (shell, fake, notices) = shell("idle");
-        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
-        shell.clear_wanted.store(true, Ordering::SeqCst);
-        shell.tend_clipboard();
-        assert!(fake.with(|state| state.text.is_none()));
-        assert_eq!(
-            *notices.lock().unwrap(),
-            [Notice::Clipboard(Cleared::Removed)]
-        );
-    }
-
-    #[test]
-    fn a_blocked_clipboard_does_not_stop_the_idle_timer() {
-        let (shell, _, notices) = shell("blocked");
-        let clipboard = hold(&shell.clipboard);
-        let (done, finished) = mpsc::channel();
-        let timer = Arc::clone(&shell);
-        thread::spawn(move || {
-            timer.end(|_| Some(LockReason::Idle));
-            timer.poll();
-            done.send(()).unwrap();
-        });
-        finished.recv_timeout(Duration::from_secs(5)).unwrap();
-        drop(clipboard);
-        assert_eq!(*notices.lock().unwrap(), [Notice::Locked(LockReason::Idle)]);
-    }
-
-    #[test]
-    fn a_replaced_session_is_announced_only_when_the_result_does_not_show_it() {
-        // ended, announce, succeeded => notify, clear
-        for (ended, announce, succeeded, notify, clear) in [
-            (true, false, true, false, true),
-            (true, false, false, true, true),
-            (true, true, true, true, true),
-            (true, true, false, true, true),
-            (false, false, true, false, true),
-            (false, true, true, false, true),
-            (false, false, false, false, false),
-            (false, true, false, false, false),
-        ] {
-            assert_eq!(
-                After::new(ended, announce, succeeded),
-                After { notify, clear }
-            );
-        }
-    }
-
-    #[test]
     fn a_copy_that_overlaps_a_lock_is_refused() {
         let (shell, fake, _) = shell("overlap");
-        let result = shell.copy(|_| {
+        let result = shell.copy(false, |_| {
             shell.lock();
             Ok(secret("synthetic"))
         });
@@ -479,7 +465,7 @@ pub(crate) mod tests {
         let (shell, fake, _) = shell("refused");
         fake.with(|state| state.refuse = true);
         let refused = Err(AppError::new(ErrorCode::Clipboard));
-        assert_eq!(shell.copy(|_| Ok(secret("synthetic"))), refused);
+        assert_eq!(shell.copy_value(secret("synthetic")), refused);
         assert_eq!(
             shell.clear_clipboard(),
             Err(AppError::new(ErrorCode::Clipboard))
@@ -492,7 +478,7 @@ pub(crate) mod tests {
     #[test]
     fn shutting_down_clears_the_clipboard() {
         let (shell, fake, _) = shell("exit");
-        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        shell.copy_value(secret("synthetic")).unwrap();
         shell.shut_down();
         assert!(fake.with(|state| state.text.is_none()));
     }
@@ -500,7 +486,7 @@ pub(crate) mod tests {
     #[test]
     fn shutting_down_does_not_wait_long_for_a_held_clipboard() {
         let (shell, fake, _) = shell("held");
-        shell.copy(|_| Ok(secret("synthetic"))).unwrap();
+        shell.copy_value(secret("synthetic")).unwrap();
         fake.with(|state| state.refuse = true);
         let start = std::time::Instant::now();
         shell.shut_down();
@@ -529,5 +515,408 @@ pub(crate) mod tests {
         );
         drop(turn);
         assert!(shell.dialog().is_ok());
+    }
+
+    // With a real vault.
+
+    const PASSPHRASE: &str = "synthetic passphrase one";
+    const NEXT: &str = "synthetic passphrase two";
+    /// Past the default idle limit.
+    const LONG: u64 = 6 * 60;
+
+    /// A shell with an open vault that holds one login.
+    struct Open {
+        shell: Arc<Shell>,
+        fake: Fake,
+        notices: Notices,
+        directory: PathBuf,
+        id: String,
+    }
+
+    impl Drop for Open {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
+    }
+
+    impl Open {
+        fn new(name: &str) -> Self {
+            let directory = scratch(name);
+            let (shell, fake, notices) = shell(name);
+            shell.choose_new_vault(directory.join("main.lvault"));
+            shell.create_vault(secret(PASSPHRASE)).unwrap();
+            let id = shell.service.save(login()).unwrap().id;
+            assert!(notices.lock().unwrap().is_empty());
+            Self {
+                shell,
+                fake,
+                notices,
+                directory,
+                id,
+            }
+        }
+
+        fn copy(&self) -> Result<Copied, AppError> {
+            self.shell.copy_field(&self.id, &FieldRef::Password)
+        }
+
+        fn pass(&self, seconds: u64) {
+            self.fake.wait(seconds);
+        }
+
+        /// Let the service notice by itself that the session expired.
+        fn expire(&self) {
+            self.pass(LONG);
+            self.shell.service.touch();
+        }
+
+        /// One round of both timers.
+        fn round(&self) {
+            self.shell.poll();
+            self.shell.tend_clipboard();
+        }
+
+        fn copied(&self) -> bool {
+            self.fake.with(|state| state.text.is_some())
+        }
+
+        fn locks(&self) -> Vec<LockReason> {
+            let notices = self.notices.lock().unwrap();
+            let reason = |notice: &Notice| match notice {
+                Notice::Locked(reason) => Some(*reason),
+                Notice::Clipboard(_) => None,
+            };
+            notices.iter().filter_map(reason).collect()
+        }
+
+        /// Change the passphrase as another program would, and run into it.
+        fn change_elsewhere(&self) {
+            let path = self.directory.join("main.lvault");
+            let config = self.directory.join("other");
+            let clock = Box::new(self.fake.clone());
+            let other = Service::with_profile(&config, clock, KdfProfile::V1_MINIMUM);
+            other.select_vault(&path).unwrap();
+            other.unlock(secret(PASSPHRASE)).unwrap();
+            other
+                .change_passphrase(secret(PASSPHRASE), secret(NEXT))
+                .unwrap();
+            let conflict = self.shell.service.save(login()).unwrap_err();
+            assert_eq!(conflict.code, ErrorCode::Conflict);
+            assert!(!self.shell.unlocked());
+        }
+    }
+
+    fn login() -> EntryDraft {
+        EntryDraft {
+            id: None,
+            revision: None,
+            kind: EntryKind::Login,
+            title: "synthetic".into(),
+            username: "synthetic-user".into(),
+            url: String::new(),
+            category: None,
+            tags: Vec::new(),
+            favorite: false,
+            password: SecretEdit::Set {
+                value: secret("synthetic-password"),
+            },
+            notes: SecretEdit::Keep,
+            custom_fields: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_user_lock_ends_the_session_and_clears_the_clipboard() {
+        let open = Open::new("real-lock");
+        open.copy().unwrap();
+        assert!(open.copied());
+        open.shell.lock();
+        open.shell.lock();
+        open.round();
+        assert!(!open.copied());
+        assert_eq!(open.locks(), [LockReason::User]);
+        assert_eq!(open.copy(), Err(AppError::new(ErrorCode::Locked)));
+    }
+
+    #[test]
+    fn an_idle_lock_clears_the_clipboard_before_its_limit() {
+        let open = Open::new("real-idle");
+        let settings = Settings {
+            auto_lock_minutes: vault_app::AutoLock(1),
+            clipboard_seconds: vault_app::ClipboardClear(300),
+            ..open.shell.settings()
+        };
+        open.shell.set_settings(settings, drop).unwrap();
+        open.copy().unwrap();
+        open.pass(59);
+        open.round();
+        assert!(open.copied() && open.locks().is_empty());
+        open.pass(1);
+        open.round();
+        open.round();
+        assert!(!open.copied());
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn a_blocked_clipboard_does_not_stop_the_idle_timer() {
+        let open = Open::new("blocked");
+        let clipboard = hold(&open.shell.clipboard);
+        open.pass(LONG);
+        let (done, finished) = mpsc::channel();
+        let timer = Arc::clone(&open.shell);
+        thread::spawn(move || {
+            timer.poll();
+            done.send(()).unwrap();
+        });
+        finished.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(clipboard);
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn a_vault_changed_elsewhere_locks_and_clears_the_clipboard() {
+        let open = Open::new("real-changed");
+        open.copy().unwrap();
+        open.change_elsewhere();
+        open.round();
+        open.round();
+        assert!(!open.copied());
+        assert_eq!(open.locks(), [LockReason::Changed]);
+    }
+
+    #[test]
+    fn a_copy_is_refused_once_the_service_has_locked() {
+        let locked = Err(AppError::new(ErrorCode::Locked));
+        let open = Open::new("copy-expired");
+        let late = open.shell.copy(true, |service| {
+            let value = service.reveal(&open.id, &FieldRef::Password);
+            open.expire();
+            value
+        });
+        assert_eq!(late, locked);
+        assert!(!open.copied());
+
+        let open = Open::new("copy-changed");
+        let late = open.shell.copy(true, |service| {
+            let value = service.reveal(&open.id, &FieldRef::Password);
+            open.change_elsewhere();
+            value
+        });
+        assert_eq!(late, locked);
+        assert!(!open.copied());
+    }
+
+    #[test]
+    fn a_copy_that_is_just_ahead_of_an_idle_lock_is_cleared() {
+        let open = Open::new("copy-ahead");
+        // The service locks after the last check, while the text is placed.
+        let (shell, fake) = (Arc::clone(&open.shell), open.fake.clone());
+        open.fake.before_set(move || {
+            fake.wait(LONG);
+            assert!(!shell.unlocked());
+        });
+        open.copy().unwrap();
+        assert!(open.copied());
+        open.shell.poll();
+        // This would clear nothing if only the copy's own limit counted.
+        open.shell.tend_clipboard();
+        assert!(!open.copied());
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn a_copy_from_an_ended_session_does_not_reach_the_next_one() {
+        let open = Open::new("copy-next");
+        let late = open.shell.copy(true, |service| {
+            let value = service.reveal(&open.id, &FieldRef::Password);
+            open.expire();
+            open.shell.unlock(secret(PASSPHRASE)).unwrap();
+            value
+        });
+        assert_eq!(late, Err(AppError::new(ErrorCode::Locked)));
+        assert!(!open.copied());
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn a_generated_password_does_not_outlast_an_idle_lock() {
+        let open = Open::new("copy-generated-idle");
+        let late = open.shell.copy(false, |_| {
+            open.pass(LONG);
+            open.shell.poll();
+            Ok(secret("synthetic"))
+        });
+        assert_eq!(late, Err(AppError::new(ErrorCode::Locked)));
+        assert!(!open.copied());
+    }
+
+    #[test]
+    fn a_generated_password_needs_no_session() {
+        let open = Open::new("copy-generated");
+        open.shell.close_vault().unwrap();
+        open.shell.copy_value(secret("synthetic")).unwrap();
+        open.round();
+        assert!(open.copied());
+    }
+
+    #[test]
+    fn a_reply_that_shows_the_new_session_needs_no_event() {
+        let open = Open::new("switch-shown");
+        let main = open.directory.join("main.lvault");
+        open.copy().unwrap();
+        let view = open.shell.select_vault(&main).unwrap();
+        assert_eq!(view.phase, SessionPhase::Locked);
+        assert!(!open.copied());
+
+        open.shell.unlock(secret(PASSPHRASE)).unwrap();
+        open.copy().unwrap();
+        open.shell
+            .choose_new_vault(open.directory.join("second.lvault"));
+        let view = open.shell.create_vault(secret(PASSPHRASE)).unwrap();
+        assert_eq!(view.phase, SessionPhase::Unlocked);
+        assert!(!open.copied());
+
+        let view = open.shell.close_vault().unwrap();
+        assert_eq!(view.phase, SessionPhase::NoVault);
+        open.round();
+        assert!(open.locks().is_empty());
+    }
+
+    #[test]
+    fn a_reply_that_hides_the_end_of_a_session_comes_with_an_event() {
+        // Restoring selects the new vault but replies only with its name.
+        let open = Open::new("switch-hidden");
+        let main = open.directory.join("main.lvault");
+        open.copy().unwrap();
+        open.shell
+            .switch(Reply::Other, |service| service.select_vault(&main))
+            .unwrap();
+        open.round();
+        assert!(!open.copied());
+        assert_eq!(open.locks(), [LockReason::User]);
+    }
+
+    #[test]
+    fn a_failed_switch_keeps_the_session() {
+        let open = Open::new("switch-failed");
+        open.copy().unwrap();
+        let missing = open.directory.join("missing.lvault");
+        assert!(open.shell.select_vault(&missing).is_err());
+        open.round();
+        assert!(open.shell.unlocked() && open.copied());
+        assert!(open.locks().is_empty());
+    }
+
+    #[test]
+    fn a_session_that_expires_during_a_failed_switch_is_announced_once() {
+        let open = Open::new("switch-expired");
+        open.copy().unwrap();
+        let missing = open.directory.join("missing.lvault");
+        let result = open.shell.switch(Reply::View, |service| {
+            open.expire();
+            service.select_vault(&missing)
+        });
+        assert!(result.is_err());
+        assert!(!open.copied());
+        open.round();
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn a_session_that_the_timer_ends_during_a_switch_is_announced_once() {
+        let open = Open::new("switch-timer");
+        let main = open.directory.join("main.lvault");
+        open.shell
+            .switch(Reply::Other, |service| {
+                open.pass(LONG);
+                open.shell.poll();
+                service.select_vault(&main)
+            })
+            .unwrap();
+        open.round();
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn an_unreported_lock_survives_the_next_switch() {
+        let open = Open::new("switch-unreported");
+        let main = open.directory.join("main.lvault");
+        open.copy().unwrap();
+        open.expire();
+        open.shell.select_vault(&main).unwrap();
+        open.round();
+        assert!(!open.copied());
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn creating_a_vault_announces_an_old_session_that_expired_meanwhile() {
+        let open = Open::new("create-expired");
+        open.copy().unwrap();
+        let second = open.directory.join("second.lvault");
+        open.shell.choose_new_vault(second.clone());
+        // The first look at the clock after the file was written.
+        open.fake.when_read(move || second.exists(), LONG);
+        let result = open.shell.create_vault(secret(PASSPHRASE));
+        assert_eq!(result, Err(AppError::new(ErrorCode::Locked)));
+        open.round();
+        assert!(!open.copied());
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn unlocking_reports_an_earlier_lock_first() {
+        let open = Open::new("unlock");
+        open.copy().unwrap();
+        open.expire();
+        open.shell.unlock(secret(PASSPHRASE)).unwrap();
+        assert_eq!(open.locks(), [LockReason::Idle]);
+        assert!(!open.copied());
+        open.round();
+        assert!(open.shell.unlocked());
+        assert_eq!(open.locks(), [LockReason::Idle]);
+    }
+
+    #[test]
+    fn concurrent_settings_end_with_the_stored_ones() {
+        let open = Open::new("settings");
+        let (entered, first_applies) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let base = open.shell.settings();
+        let applied = Mutex::new(Vec::new());
+        let (shell, seen) = (&open.shell, &applied);
+        thread::scope(|scope| {
+            let first = move || {
+                let dark = Settings {
+                    theme: Theme::Dark,
+                    ..base
+                };
+                let apply = |settings: Settings| {
+                    entered.send(()).unwrap();
+                    released.recv_timeout(Duration::from_secs(10)).unwrap();
+                    seen.lock().unwrap().push(settings.theme);
+                };
+                shell.set_settings(dark, apply).unwrap();
+            };
+            scope.spawn(first);
+            first_applies.recv().unwrap();
+            // Reading does not wait for the call that is still at work.
+            assert_eq!(open.shell.settings().theme, Theme::Dark);
+            scope.spawn(|| {
+                let light = Settings {
+                    theme: Theme::Light,
+                    ..base
+                };
+                let apply = |settings: Settings| applied.lock().unwrap().push(settings.theme);
+                open.shell.set_settings(light, apply).unwrap();
+            });
+            thread::sleep(Duration::from_millis(100));
+            assert_eq!(open.shell.service.settings().theme, Theme::Dark);
+            release.send(()).unwrap();
+        });
+        assert_eq!(*applied.lock().unwrap(), [Theme::Dark, Theme::Light]);
+        assert_eq!(open.shell.settings(), open.shell.service.settings());
+        assert_eq!(open.shell.settings().theme, Theme::Light);
     }
 }
