@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 use crate::args::{Opt, Parsed, flag, parse, repeated, value};
 use crate::completions;
 use crate::config;
-use crate::error::{CliError, OK, USAGE};
+use crate::error::{CONFLICT, CliError, OK, USAGE};
 use crate::generate::{self, Classes, DEFAULT_LENGTH};
 use crate::help;
 use crate::paths::{self, Source};
@@ -457,6 +457,13 @@ fn custom_field_names(parsed: &Parsed) -> Result<(Vec<&str>, Vec<&str>), CliErro
     }
     let mut probe = Entry::new("probe", 0)?;
     for (index, name) in set.iter().enumerate() {
+        // `--field-set pin=1234` would store the value as a visible name.
+        if name.contains('=') {
+            return Err(CliError::new(
+                USAGE,
+                "--field-set takes only a name, without =; the value is prompted for. A value given as an argument may remain in shell history",
+            ));
+        }
         probe.set_custom_field(name, Zeroizing::new(String::new()), CustomFieldKind::Text)?;
         if set[..index].contains(name) {
             return Err(CliError::usage(
@@ -992,12 +999,27 @@ fn trash_list(ctx: &mut Context) -> Result<u8, CliError> {
     Ok(OK)
 }
 
+/// Whether an entry outside the trash, other than `id`, has this title.
+fn live_title_exists(entries: &[(RecordId, Entry)], id: &RecordId, title: &str) -> bool {
+    entries
+        .iter()
+        .any(|(other, entry)| other != id && !entry.is_trashed() && entry.title() == title)
+}
+
 fn untrash(ctx: &mut Context, parsed: &Parsed) -> Result<u8, CliError> {
     let selector = selector(parsed, "untrash")?;
     let mut unlocked = ctx.unlock()?;
     ctx.prompter.ensure_consumed()?;
     let entries = unlocked.entries()?;
     let (id, entry) = &entries[select(&entries, selector, Scope::Trashed)?];
+    // This CLI keeps titles unique across the trash, but another writer of
+    // the format may not have.
+    if live_title_exists(&entries, id, entry.title()) {
+        return Err(CliError::new(
+            CONFLICT,
+            "a live entry already has this title; rename it first. Nothing was changed",
+        ));
+    }
     let mut restored = entry.clone();
     restored.restore();
     restored.set_modified(now().max(restored.created()));
@@ -1543,6 +1565,16 @@ mod tests {
             select(&entries, "missing", Scope::Live).unwrap_err().code,
             crate::error::NOT_FOUND
         );
+    }
+
+    #[test]
+    fn restoring_detects_a_live_entry_with_the_same_title() {
+        let mut trashed = entry("Mail");
+        trashed.trash(1);
+        let mut entries = vec![(id(0xaa), trashed), (id(0xab), entry("Mail"))];
+        assert!(live_title_exists(&entries, &id(0xaa), "Mail"));
+        entries[1].1.trash(1);
+        assert!(!live_title_exists(&entries, &id(0xaa), "Mail"));
     }
 
     #[test]

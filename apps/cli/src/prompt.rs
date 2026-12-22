@@ -178,7 +178,12 @@ impl Prompter {
         self.lines
             .as_mut()
             .and_then(VecDeque::pop_front)
-            .ok_or_else(|| CliError::usage(format!("standard input ended before the {label} line")))
+            .ok_or_else(|| {
+                CliError::new(
+                    USAGE,
+                    format!("standard input ended before the {label} line"),
+                )
+            })
     }
 
     fn read_stdin_lines(&mut self) -> Result<VecDeque<Zeroizing<String>>, CliError> {

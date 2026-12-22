@@ -1,6 +1,6 @@
 # Master progress
 
-The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight release workflow steps. Fifty-nine are complete and 294 remain. Sixteen items were added on 2026-12-22 to Phases 25 to 27 for the MCP and Code Mode architecture ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)). The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. The previous update had 55 complete overall and 33 in the foundation; a recount matched those totals before this update.
+The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight release workflow steps. Sixty-six are complete and 287 remain. Sixteen items were added on 2026-12-22 to Phases 25 to 27 for the MCP and Code Mode architecture ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)). The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. The previous update had 55 complete overall and 33 in the foundation; a recount matched those totals before this update.
 
 ## Foundation gates
 
@@ -14,7 +14,7 @@ The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight rel
 
 Phases 6, 9, and 11 have started through the `lvault` CLI: adding, editing, removing, searching, and generating credentials; initializing vaults; backup, export, package verification, and restore; and scripting through `--passphrase-stdin` are covered by the CLI integration tests. Protected terminal prompts are implemented but have no automated test, so that item stays open.
 
-Phase 5 is in progress: encrypted records, vault creation, open and lock, transactions, atomic writes, corruption detection, and interrupted-write recovery are complete. Sensitive metadata encryption, schema migration, and multi-vault isolation remain.
+Phase 5 is in progress: encrypted records, vault creation, open and lock, transactions, atomic writes, corruption detection, and interrupted-write recovery are complete. Descriptive fields are encrypted and record lengths are padded ([ADR 0007](../decisions/ADR-0007-metadata-exposure.md)); record count and random identifiers stay visible. Schema migration remains.
 
 Phase 34's three checked items are the existing [contributor guide](../../CONTRIBUTING.md), [issue templates](../../.github/ISSUE_TEMPLATE/), and [pull request template](../../.github/pull_request_template.md). See [known issues](KNOWN_ISSUES.md) for blockers, [next tasks](NEXT_TASKS.md) for the handoff, and the [dependency register](DEPENDENCY_REGISTER.md) for deferred tooling.
 
@@ -27,11 +27,11 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 | 2 | 10 | 0 |
 | 3 | 0 | 10 |
 | 4 | 4 | 6 |
-| 5 | 8 | 2 |
-| 6 | 6 | 6 |
+| 5 | 9 | 1 |
+| 6 | 11 | 1 |
 | 7 | 0 | 10 |
 | 8 | 0 | 9 |
-| 9 | 6 | 3 |
+| 9 | 7 | 2 |
 | 10 | 0 | 13 |
 | 11 | 2 | 6 |
 | 12 | 0 | 9 |

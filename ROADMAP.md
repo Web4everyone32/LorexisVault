@@ -163,7 +163,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 ### Phase 5 — Encrypted storage engine
 
 - [x] Encrypt SQLite records
-- [ ] Encrypt sensitive metadata
+- [x] Encrypt sensitive metadata
 - [x] Create a vault
 - [x] Open and lock vaults
 - [x] Manage transactions
@@ -180,13 +180,13 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Delete credentials
 - [x] Generate passwords
 - [ ] Generate passphrases
-- [ ] Track password history
+- [x] Track password history
 - [x] Search and filter
-- [ ] Organize with categories and tags
+- [x] Organize with categories and tags
 - [x] Mark favorites
-- [ ] Detect duplicates
-- [ ] Support custom fields
-- [ ] Restore deleted entries from a recycle bin
+- [x] Detect duplicates
+- [x] Support custom fields
+- [x] Restore deleted entries from a recycle bin
 
 ### Phase 7 — Secure information storage
 
@@ -219,7 +219,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [ ] Authenticate with protected prompts
 - [x] Manage credentials
 - [x] Generate passwords
-- [ ] Search securely
+- [x] Search securely
 - [x] Back up and restore
 - [x] Manage configuration
 - [ ] Generate shell completions

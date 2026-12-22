@@ -21,7 +21,8 @@ non-empty line left over after the last prompt exits 2 before anything is
 changed or shown. Commands that read no secret (generate, status, config,
 doctor, lock, version, completions) exit 2 if --passphrase-stdin is given
 with any non-empty line on a non-terminal standard input. A selection,
-conflict, or authentication error can exit before the leftover-line check.";
+conflict, or authentication error can exit before the leftover-line check.
+With --passphrase-stdin, every command waits until standard input is closed.";
 
 macro_rules! command_help {
     ($usage:expr, $about:expr, $body:expr) => {
@@ -124,7 +125,7 @@ pub const COMMANDS: [CommandSpec; 26] = [
         help: command_help!(
             "lvault edit <ID|TITLE> [options]",
             "Change fields of one entry.",
-            "Options:\n  --title TITLE         New title\n  --username NAME       New username\n  --url URL             New URL\n  --password            Prompt for a new password\n  --generate            Generate a new password (with the generator options of add)\n  --notes               Prompt for new notes\n  --clear-notes         Remove the notes\n  --favorite, --no-favorite\n                        Set or clear the favorite mark\n  --tag TAG             Add a tag; repeat for more\n  --remove-tag TAG      Remove a tag; repeat for more\n  --clear-tags          Remove all tags before adding\n  --category LABEL      Set the category\n  --clear-category      Remove the category\n  --field-set NAME      Add or replace a custom field and prompt for its value;\n                        repeat for more\n  --hidden              Make the --field-set fields hidden\n  --field-remove NAME   Remove a custom field; repeat for more\n\nPrompts: vault passphrase; new entry password and confirmation (with\n--password); notes (with --notes); one value per --field-set, in argument\norder.\n\nA changed password moves the previous one to the password history (see lvault\nhistory), which keeps the 20 most recent. A replaced custom field keeps its\nkind unless --hidden makes it hidden; to make a hidden field text, remove it\nand set it again. A missing --field-remove name exits 5. An entry that would\nexceed 64 KiB exits 2. Entries in the trash cannot be edited."
+            "Options:\n  --title TITLE         New title\n  --username NAME       New username\n  --url URL             New URL\n  --password            Prompt for a new password\n  --generate            Generate a new password (with the generator options of add)\n  --notes               Prompt for new notes\n  --clear-notes         Remove the notes\n  --favorite, --no-favorite\n                        Set or clear the favorite mark\n  --tag TAG             Add a tag; repeat for more\n  --remove-tag TAG      Remove a tag; repeat for more\n  --clear-tags          Remove all tags before adding\n  --category LABEL      Set the category\n  --clear-category      Remove the category\n  --field-set NAME      Add or replace a custom field and prompt for its value;\n                        repeat for more\n  --hidden              Make the --field-set fields hidden\n  --field-remove NAME   Remove a custom field; repeat for more\n\nPrompts: vault passphrase; new entry password and confirmation (with\n--password); notes (with --notes); one value per --field-set, in argument\norder.\n\nA changed password moves the previous one to the password history (see lvault\nhistory), which keeps the 20 most recent; if it does not fit in the entry, the\nhistory is emptied and a note is printed. Replaced or removed custom field\nvalues and cleared notes are not kept anywhere. A replaced custom field keeps its\nkind unless --hidden makes it hidden; to make a hidden field text, remove it\nand set it again. A missing --field-remove name exits 5. An entry that would\nexceed 64 KiB exits 2. Entries in the trash cannot be edited."
         ),
     },
     CommandSpec {
@@ -154,7 +155,7 @@ pub const COMMANDS: [CommandSpec; 26] = [
         help: command_help!(
             "lvault untrash <ID|TITLE>",
             "Restore one entry from the trash.",
-            "Prompts: vault passphrase.\n\nThe selector matches only entries in the trash. Titles are unique across\nlive and trashed entries, so a restored entry never clashes with another.\n(lvault restore is a different command: it restores a recovery package.)"
+            "Prompts: vault passphrase.\n\nThe selector matches only entries in the trash. If a live entry\nalready has the same title, the command exits 4 and changes nothing.\n(lvault restore is a different command: it restores a recovery package.)"
         ),
     },
     CommandSpec {

@@ -570,3 +570,53 @@ fn a_password_change_that_cannot_keep_history_says_so() {
     let output = sandbox.plain(&["get", "Full", "--field", "password"]);
     assert_eq!(stdout(&output).trim_end(), new);
 }
+
+#[test]
+fn field_set_refuses_a_value_in_the_argument() {
+    let mut sandbox = Sandbox::new("field-value-argument");
+    for args in [
+        &["add", "A", "--field-set", "pin=SYNTH1234", "--hidden"][..],
+        &["add", "A", "--field-set=pin=SYNTH1234", "--hidden"][..],
+    ] {
+        let output = sandbox.vault(args, &lines(&[PASSPHRASE]));
+        expect(&output, 2);
+        assert!(stderr(&output).contains("takes only a name"));
+        assert!(!stderr(&output).contains("SYNTH1234"));
+    }
+    let output = sandbox.vault(&["list"], &lines(&[PASSPHRASE]));
+    expect(&output, 0);
+    assert!(stdout(&output).is_empty());
+}
+
+/// ADR 0007: the stored record length shows only the padding bucket.
+#[test]
+fn stored_record_lengths_hide_content_sizes() {
+    let mut sandbox = Sandbox::new("record-lengths");
+    for (title, notes) in [("A", "n".to_owned()), ("Longer title", "n".repeat(120))] {
+        let output = sandbox.vault(
+            &["add", title, "--notes"],
+            &lines(&[PASSPHRASE, "synthetic-pw", "synthetic-pw", &notes]),
+        );
+        expect(&output, 0);
+    }
+    let lengths = |sandbox: &Sandbox| -> Vec<usize> {
+        vault_storage::VaultStore::open(&sandbox.vault)
+            .unwrap()
+            .load()
+            .unwrap()
+            .records
+            .iter()
+            .map(|record| record.envelope.len())
+            .collect()
+    };
+    let small = lengths(&sandbox);
+    assert_eq!(small.len(), 2);
+    assert_eq!(small[0], small[1]);
+    // The comparison is not vacuous: a larger bucket gives a longer record.
+    let output = sandbox.vault(
+        &["add", "Big", "--notes"],
+        &lines(&[PASSPHRASE, "synthetic-pw", "synthetic-pw", &"n".repeat(400)]),
+    );
+    expect(&output, 0);
+    assert!(lengths(&sandbox).iter().any(|len| *len > small[0]));
+}

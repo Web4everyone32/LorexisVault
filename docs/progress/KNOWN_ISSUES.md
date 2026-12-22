@@ -26,5 +26,7 @@
 | Duplicated publish logic | Open | The no-replace publish code exists in both `vault-storage` and `vault-recovery`; storage should expose one function. |
 | Passphrase wordlist | Blocked on maintainer | The generator is implemented against a wordlist parameter. Shipping the EFF large wordlist (CC BY 3.0 US) needs maintainer approval. |
 | Desktop toolkit | Blocked on maintainer | [ADR 0008](../decisions/ADR-0008-desktop-framework.md) proposes egui/eframe; it needs decisions on the MSRV (1.89 pins a 2025 eframe, current eframe needs 1.95) and on allowing BSL-1.0 and OFL-1.1 licenses. |
+| `LVAULT_VAULT` validation | Open | Unlike the config `vault` key, it accepts relative paths and invisible characters; printed paths are escaped. |
+| fish completions and Windows terminal prompts | NOT RUN | CI has no fish, and no test drives a Windows console. Neither is verified. |
 
 See [authorization](AUTHORIZATION.md) for the standing maintainer decision.
