@@ -24,9 +24,18 @@ const wording: Record<ErrorCode, string> = {
     "Something went wrong inside LorexisVault. Try again, or close the application and open it again.",
 };
 
+/** Wording for the fields that an invalidInput error can name, where the general text is too vague. */
+const fields: Partial<Record<string, string>> = {
+  destination: "A file cannot be saved with that name or in that place. Choose another.",
+  revision: "This entry changed since it was opened. Open it again, then repeat your change.",
+  length: "Choose a password length from 8 to 128.",
+  classes: "Choose at least one kind of character.",
+};
+
 /** Wording for an error. `overrides` replaces a code where a screen can be more specific. */
 export function errorMessage(error: AppError, overrides?: Partial<Record<ErrorCode, string>>): string {
-  return overrides?.[error.code] ?? wording[error.code] ?? wording.internal;
+  const named = error.code === "invalidInput" && error.field ? fields[error.field] : undefined;
+  return named ?? overrides?.[error.code] ?? wording[error.code] ?? wording.internal;
 }
 
 /** Why the vault is locked. */

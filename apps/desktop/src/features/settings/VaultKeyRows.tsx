@@ -105,8 +105,9 @@ function ChangeForm({ task, onDone, onCancel }: FormProps) {
         await api.changePassphrase(currentValue, nextValue);
         onDone();
       } catch (error) {
-        const { code } = toAppError(error);
-        const text = errorMessage({ code }, wrongCurrent);
+        const problem = toAppError(error);
+        const { code } = problem;
+        const text = errorMessage(problem, wrongCurrent);
         if (code === "wrongPassphrase") fail({ current: text }, current.current);
         else if (code === "weakPassphrase") fail({ next: text }, next.current);
         else fail({ form: text }, current.current);
@@ -181,8 +182,9 @@ function RotateForm({ task, onDone, onCancel }: FormProps) {
         await api.rotateKey(value);
         onDone();
       } catch (error) {
-        const { code } = toAppError(error);
-        const text = errorMessage({ code }, wrongCurrent);
+        const problem = toAppError(error);
+        const { code } = problem;
+        const text = errorMessage(problem, wrongCurrent);
         fail(code === "wrongPassphrase" ? { passphrase: text } : { form: text }, passphrase.current);
       }
     });

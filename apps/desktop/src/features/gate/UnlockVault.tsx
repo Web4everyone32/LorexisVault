@@ -31,8 +31,9 @@ export function UnlockVault({ task }: { task: Task }) {
         const session = await enter(() => api.unlock(value));
         if (session?.phase === "locked") fail({ form: LOCKED_MEANWHILE }, passphrase.current);
       } catch (error) {
-        const { code } = toAppError(error);
-        const text = errorMessage({ code }, { locked: LOCKED_MEANWHILE });
+        const problem = toAppError(error);
+        const { code } = problem;
+        const text = errorMessage(problem, { locked: LOCKED_MEANWHILE });
         fail(code === "wrongPassphrase" ? { passphrase: text } : { form: text }, passphrase.current);
       }
     });

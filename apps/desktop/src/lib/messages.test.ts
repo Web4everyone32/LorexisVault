@@ -36,6 +36,14 @@ test("an unknown code falls back, and a screen can be more specific", () => {
   expect(errorMessage({ code: "io" }, { io: "Specific." })).toBe("Specific.");
 });
 
+test("an invalid field is named where that helps, and any other gets the general text", () => {
+  const general = errorMessage({ code: "invalidInput" });
+  for (const field of ["destination", "revision", "length", "classes"]) {
+    expect(errorMessage({ code: "invalidInput", field })).not.toBe(general);
+  }
+  expect(errorMessage({ code: "invalidInput", field: "title" })).toBe(general);
+});
+
 test("a wrong passphrase never claims to know that the file is intact", () => {
   expect(errorMessage({ code: "wrongPassphrase" })).toMatch(/wrong.*altered/);
 });

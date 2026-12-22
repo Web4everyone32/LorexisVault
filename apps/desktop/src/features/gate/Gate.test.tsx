@@ -149,6 +149,14 @@ test("a name that is taken asks for another location", async () => {
   expect(button("Choose location")).toHaveAccessibleDescription(/Nothing was replaced/);
 });
 
+test("a reserved file name asks for another location", async () => {
+  const user = await openCreate();
+  await fillCreate(user);
+  vi.mocked(api.vaultCreate).mockRejectedValue({ code: "invalidInput", field: "destination" });
+  await user.click(button("Create vault"));
+  expect(button("Choose location")).toHaveAccessibleDescription(/cannot be saved with that name/);
+});
+
 test("back returns focus to the path that was taken", async () => {
   const user = await openCreate();
   await user.click(button("Back"));
@@ -291,6 +299,18 @@ test("restore makes a new vault, explains the next step, then shows it locked", 
   await user.click(button("Continue to unlock"));
   expect(session()).toEqual(locked);
   expect(field("Passphrase")).toHaveFocus();
+});
+
+test("a restored vault that Rust did not select is still explained", async () => {
+  const { user, fill } = await openRestore();
+  await fill();
+  vi.mocked(api.recoveryRestore).mockResolvedValue({ file: vault, records: 3 });
+  vi.mocked(api.session).mockResolvedValue(noVault);
+  await user.click(button("Restore to a new vault"));
+  await user.click(button("Continue to unlock"));
+  expect(screen.getByText(/saved, but it could not be opened from here/)).toBeInTheDocument();
+  await user.click(button("Go to the welcome screen"));
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
 });
 
 test("cancelling the save dialog of a restore is not an error", async () => {

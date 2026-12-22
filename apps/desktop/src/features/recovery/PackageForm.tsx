@@ -82,21 +82,19 @@ export function PackageForm({ task, onRestored, onVerified, onCancel }: Props) {
           else setVerified(info);
         }
       } catch (error) {
-        const { code } = toAppError(error);
-        const text = errorMessage(
-          { code },
-          {
-            nothingChosen: "Choose a recovery package.",
-            wrongPassphrase:
-              "The recovery passphrase is right, but the vault passphrase did not open the vault inside. Use the one the vault had when the package was made.",
-            unsupportedFile: "That file is not a recovery package this version can open.",
-            damaged: "The package is damaged or was altered, so it was not used. Try another copy.",
-            io:
-              kind === "verify"
-                ? "The package could not be checked. Checking needs space and permission to write in the folder that holds it; if it is on read-only media, copy it to this computer first."
-                : "The package could not be read, or the new vault could not be written. Check that both drives are connected and have space.",
-          },
-        );
+        const problem = toAppError(error);
+        const { code } = problem;
+        const text = errorMessage(problem, {
+          nothingChosen: "Choose a recovery package.",
+          wrongPassphrase:
+            "The recovery passphrase is right, but the vault passphrase did not open the vault inside. Use the one the vault had when the package was made.",
+          unsupportedFile: "That file is not a recovery package this version can open.",
+          damaged: "The package is damaged or was altered, so it was not used. Try another copy.",
+          io:
+            kind === "verify"
+              ? "The package could not be checked. Checking needs space and permission to write in the folder that holds it; if it is on read-only media, copy it to this computer first."
+              : "The package could not be read, or the new vault could not be written. Check that both drives are connected and have space.",
+        });
         if (code === "wrongRecoveryPassphrase") fail({ recovery: text }, recovery.current);
         else if (code === "wrongPassphrase") fail({ passphrase: text }, passphrase.current);
         else if (code === "nothingChosen" || code === "unsupportedFile" || code === "damaged")

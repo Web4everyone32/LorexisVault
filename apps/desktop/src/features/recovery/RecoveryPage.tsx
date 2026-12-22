@@ -187,8 +187,9 @@ function BackUpForm({ task, onDone, onCancel }: FormProps) {
         setNote(NOTHING_SAVED);
         passphrase.current?.focus();
       } catch (error) {
-        const { code } = toAppError(error);
-        const text = errorMessage({ code }, wrongVaultPassphrase);
+        const problem = toAppError(error);
+        const { code } = problem;
+        const text = errorMessage(problem, wrongVaultPassphrase);
         fail(code === "wrongPassphrase" ? { passphrase: text } : { form: text }, passphrase.current);
       }
     });
@@ -257,8 +258,9 @@ function ExportForm({ task, onDone, onCancel }: FormProps) {
         setNote(NOTHING_SAVED);
         passphrase.current?.focus();
       } catch (error) {
-        const { code } = toAppError(error);
-        const text = errorMessage({ code }, wrongVaultPassphrase);
+        const problem = toAppError(error);
+        const { code } = problem;
+        const text = errorMessage(problem, wrongVaultPassphrase);
         if (code === "wrongPassphrase") fail({ passphrase: text }, passphrase.current);
         else if (code === "weakPassphrase") fail({ recovery: text }, recovery.current);
         else fail({ form: text }, passphrase.current);

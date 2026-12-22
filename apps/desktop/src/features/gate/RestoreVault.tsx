@@ -11,7 +11,7 @@ import { errorMessage, recordCount } from "@/lib/messages";
 
 export function RestoreVault({ task, onBack }: { task: Task; onBack: () => void }) {
   const [restored, setRestored] = useState<PackageInfo | null>(null);
-  if (restored) return <Restored task={task} vault={restored} />;
+  if (restored) return <Restored task={task} vault={restored} onLeave={onBack} />;
   return (
     <>
       <ScreenHeading title="Restore from a recovery package" busy={task.busy !== null} onBack={onBack}>
@@ -25,17 +25,20 @@ export function RestoreVault({ task, onBack }: { task: Task; onBack: () => void 
   );
 }
 
-function Restored({ task, vault }: { task: Task; vault: PackageInfo }) {
+function Restored({ task, vault, onLeave }: { task: Task; vault: PackageInfo; onLeave: () => void }) {
+  const [notSelected, setNotSelected] = useState(false);
   const { errors, fail } = useErrors<never>();
   const heading = useRef<HTMLHeadingElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  // Rust has already selected the new vault. The store follows only now,
-  // because its change replaces this screen with the unlock screen.
+  // The store follows Rust only now, because selecting the new vault replaces
+  // this screen with the unlock screen. Rust can also have saved the vault
+  // without selecting it, and then the user has to open it.
   const next = () =>
     task.run("dialog", async () => {
       try {
-        await enter(api.session);
+        const session = await enter(api.session);
+        if (session?.phase === "noVault") setNotSelected(true);
       } catch (error) {
         fail({ form: errorMessage(toAppError(error)) }, button.current);
       }
@@ -59,8 +62,18 @@ function Restored({ task, vault }: { task: Task; vault: PackageInfo }) {
         <li>Keep the package until you have made a new backup. It was not changed.</li>
       </ol>
       <FormError className="mt-5">{errors.form}</FormError>
-      <BusyButton ref={button} size="lg" busy={task.busy !== null} onClick={next} className="mt-7">
-        Continue to unlock
+      <p role="status" className="mt-5 leading-relaxed empty:absolute">
+        {notSelected &&
+          "The vault is saved, but it could not be opened from here. Go to the welcome screen and choose “Open a vault or backup”."}
+      </p>
+      <BusyButton
+        ref={button}
+        size="lg"
+        busy={task.busy !== null}
+        onClick={notSelected ? onLeave : next}
+        className="mt-7"
+      >
+        {notSelected ? "Go to the welcome screen" : "Continue to unlock"}
       </BusyButton>
     </>
   );

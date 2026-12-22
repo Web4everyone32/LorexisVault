@@ -61,9 +61,10 @@ export function CreateVault({ task, onBack }: { task: Task; onBack: () => void }
       try {
         await enter(() => api.vaultCreate(value));
       } catch (error) {
-        const { code } = toAppError(error);
-        const text = errorMessage({ code }, { nothingChosen: "Choose where to save the vault." });
-        if (code === "alreadyExists" || code === "nothingChosen") {
+        const problem = toAppError(error);
+        const { code } = problem;
+        const text = errorMessage(problem, { nothingChosen: "Choose where to save the vault." });
+        if (code === "alreadyExists" || code === "nothingChosen" || problem.field === "destination") {
           setPlace(null);
           fail({ place: text }, placeButton.current);
         } else if (code === "weakPassphrase") fail({ passphrase: text }, passphrase.current);
