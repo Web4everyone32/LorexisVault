@@ -2,6 +2,7 @@
 //! [`SecretText`] carries a secret.
 
 use std::fmt;
+use std::path::Path;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zeroize::Zeroizing;
@@ -64,6 +65,18 @@ pub struct VaultRef {
     pub name: String,
     /// The containing directory, for display only.
     pub location: String,
+}
+
+impl VaultRef {
+    pub(crate) fn of(path: &Path) -> Self {
+        let text = |part: Option<&std::ffi::OsStr>| {
+            part.map_or_else(String::new, |part| part.to_string_lossy().into_owned())
+        };
+        Self {
+            name: text(path.file_stem()),
+            location: text(path.parent().map(Path::as_os_str)),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
