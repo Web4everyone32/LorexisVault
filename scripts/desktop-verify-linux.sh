@@ -199,6 +199,15 @@ case $file in
     done
     ok "$(find "$docs" -name copyright | wc -l) packages have a notice in the AppImage"
     # Hosted runners and containers may have no FUSE.
+    # Before the image tools bring more libraries that could hide a missing one.
+    webkit=$(find "$work/squashfs-root" -name 'libwebkit2gtk-4.1.so.0' -print -quit)
+    [ -n "$webkit" ] || fail "WebKitGTK is not in the AppImage"
+    for binary in "$work/squashfs-root/usr/bin/$package" "$webkit"; do
+      if LD_LIBRARY_PATH="$(dirname -- "$webkit"):$work/squashfs-root/usr/lib" ldd "$binary" | grep 'not found'; then
+        fail "a shared library is missing for $binary"
+      fi
+    done
+    ok "the AppImage and the system provide every shared library"
     install_image_tools
     start_and_check "$work/app.AppImage" --appimage-extract-and-run
     ;;

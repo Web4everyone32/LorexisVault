@@ -242,9 +242,11 @@ The lists cover every supported system. Some packages are used on one only.
 
 This file does not cover:
 - Programs that only build the application.
-- System libraries inside the AppImage, such as GTK and WebKitGTK. The AppImage
-  has their notices in usr/share/doc, and usr/share/common-licenses has the
-  license texts they refer to. Run it with --appimage-extract to read them.
+- System libraries inside the AppImage, such as GTK and WebKitGTK. They come from
+  Ubuntu 22.04. The build tool copies the notices it finds for them into
+  usr/share/doc of the AppImage, and some are missing. The license texts they
+  refer to are in usr/share/common-licenses. Run the AppImage with
+  --appimage-extract to read them.
 - The AppImage runtime, the parts of NSIS and WiX in the Windows installers,
   the Microsoft C runtime, and the Microsoft Edge WebView2 Runtime installer.`,
   heading("Other components"),

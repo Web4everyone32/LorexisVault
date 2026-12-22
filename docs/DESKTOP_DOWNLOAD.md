@@ -130,7 +130,7 @@ LorexisVault is licensed under Apache 2.0. The notices of the third-party code i
 | RPM | `/usr/share/licenses/lorexis-vault/third-party-notices.txt` |
 | AppImage | `usr/share/doc/lorexis-vault/copyright`, after `--appimage-extract` |
 
-The AppImage also contains system libraries from Ubuntu 22.04. Their notices are in `usr/share/doc` inside it.
+The AppImage also contains system libraries from Ubuntu 22.04. The build tool copies the notices it finds for them into `usr/share/doc` inside it, and some are missing.
 
 ## Get help
 
