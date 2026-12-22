@@ -131,3 +131,29 @@ fn no_temporary_files_remain_after_fallback_publishing() {
         fs::read(dir.join("second.lvault")).unwrap()
     );
 }
+
+/// New vaults and backups are owner-only on Unix, whichever way they are
+/// published.
+#[cfg(unix)]
+#[test]
+fn published_files_are_owner_only_on_unix() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = common::fixture();
+    for links_disabled in [false, true] {
+        vault_storage::set_hard_links_disabled_for_tests(links_disabled);
+        let dir = common::TestDir::new(&format!("owner-only-{links_disabled}"));
+        let path = dir.join("vault.lvault");
+        let store = vault_storage::VaultStore::create(&path, &fixture.snapshot).unwrap();
+        let backup = dir.join("backup.lvault");
+        store.backup_to(&backup).unwrap();
+        for file in [&path, &backup] {
+            let mode = std::fs::metadata(file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                mode, 0o600,
+                "{file:?} with hard links disabled: {links_disabled}"
+            );
+        }
+    }
+    vault_storage::set_hard_links_disabled_for_tests(false);
+}

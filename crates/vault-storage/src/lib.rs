@@ -805,7 +805,7 @@ impl TempFile {
             if exists(&sidecar(&path, "-journal"))? {
                 continue;
             }
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
+            match owner_only_new().open(&path) {
                 Ok(_) => return Ok(Self { path }),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error.into()),
@@ -959,13 +959,25 @@ fn link_unsupported_code(_code: i32, _destination: &Path) -> bool {
     false
 }
 
+/// Options that create a new file and never open an existing one. On Unix the
+/// file is readable and writable only by its owner from the moment it exists;
+/// SQLite gives its journal the same permissions, and a hard link keeps them.
+/// On Windows the file inherits the access control list of its directory.
+fn owner_only_new() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+}
+
 /// Copy `temp` into a destination that this call creates, flush it, and
 /// compare it with `temp`. The destination is removed on any failure.
 fn copy_new(temp: &Path, destination: &Path) -> Result<(), StorageError> {
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(destination)?;
+    let file = owner_only_new().open(destination)?;
     let result = write_and_compare(temp, file, destination);
     if result.is_err() {
         let _ = fs::remove_file(destination);
