@@ -16,7 +16,7 @@ The existing CLI provides help and version output. The following requirements de
 
 ## Components
 
-The CLI handles argument parsing, protected input when implemented, and user-facing output. The core library owns vault operations and state transitions. Dedicated libraries will implement cryptographic adapters, key lifecycle, and persistence when those responsibilities land. The storage boundary accepts ciphertext and approved public metadata. Recovery and sync will use explicit operations on encrypted artifacts. See [crate boundaries](CRATE_BOUNDARIES.md) and [data flow](DATA_FLOW.md). AI agents reach the vault only through the optional, separate MCP server described in the [MCP architecture](MCP_ARCHITECTURE.md); the vault core has no MCP, LLM, or cloud dependency.
+The CLI handles argument parsing, protected input when implemented, and user-facing output. The core library owns vault operations and state transitions. Dedicated libraries will implement cryptographic adapters, key lifecycle, and persistence when those responsibilities land. The storage boundary accepts ciphertext and approved public metadata. Recovery and sync will use explicit operations on encrypted artifacts. See [crate boundaries](CRATE_BOUNDARIES.md) and [data flow](DATA_FLOW.md). AI agents reach the vault only through the optional, separate and deferred MCP server described in the [MCP architecture](MCP_ARCHITECTURE.md); the vault core has no MCP, LLM, or cloud dependency.
 
 ## Existing password managers
 

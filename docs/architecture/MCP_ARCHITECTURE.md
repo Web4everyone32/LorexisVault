@@ -1,6 +1,6 @@
 # MCP architecture
 
-This describes a future phase that has not started. The decisions are [ADR 0012](../decisions/ADR-0012-optimized-mcp.md) for the direction and [ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md) for the security rules, and the authorization rules are in [agent authorization](../security/AGENT_AUTHORIZATION.md). The decision engine and its durable state exist; the server, its tools, and the user commands do not. The roadmap tracks them in Phases 25 to 27.
+**Deferred.** This describes a future development phase that has not started. The decisions are [ADR 0012](../decisions/ADR-0012-optimized-mcp.md) for the direction and [ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md) for the security rules, and the authorization rules are in [agent authorization](../security/AGENT_AUTHORIZATION.md). The decision engine and its durable state exist; the server, its tools, and the user commands do not. The roadmap tracks them in Phases 25 to 27.
 
 ## Components
 
@@ -40,7 +40,8 @@ Tools map one to one onto capabilities. Names are stable, prefixed `vault_`, and
 
 | Tool | Capability | Result |
 | --- | --- | --- |
-| `search_tools` | none | Tool names, descriptions, or full schemas, limited to tools the identity may use |
+| `search_tools`, `list_categories`, `get_capabilities` | none | Names, short summaries and categories, limited to tools the identity may use |
+| `describe_tool` | none | The full schema of one tool the identity may use |
 | `vault_status` | `vault.status` | `{ locked, entries, trashed }` |
 | `vault_list_entries` | `entries.list` | Page of `{ handle, title, … granted fields }`, cursor |
 | `vault_search_entries` | `entries.search` | Same as list |

@@ -1,6 +1,6 @@
 # ADR 0012: Optimized MCP with dynamic tool discovery
 
-**Status** Accepted on 2026-12-23 by maintainer decision, as a direction for a future roadmap phase. Nothing is implemented and no dependency is added. It replaces the Code Mode direction of [ADR 0009](ADR-0009-mcp-and-code-mode.md). The security rules of ADR 0009 stay in force.
+**Status** Accepted on 2026-12-23 by maintainer decision, as a direction for a future, deferred roadmap phase. Nothing is implemented and no dependency is added. It replaces the Code Mode direction of [ADR 0009](ADR-0009-mcp-and-code-mode.md). The security rules of ADR 0009 stay in force.
 
 ## Context
 
@@ -26,7 +26,9 @@ The planned architecture is an ordinary MCP server that keeps context small by i
 10. **Compatibility.** Claude Desktop and Claude Code are the first test targets. The server uses standard `tools/list` and `tools/call`, so it needs no client-specific feature.
 11. **Measured claims only.** Benchmarks compare it with standard MCP for token use, latency, search quality and authorization. No improvement is claimed before results are published.
 
-Code Mode is no longer on the roadmap. A client that has it can still connect like any other, and gets no extra access. LorexisVault never runs model-generated code.
+12. **No generated code.** LorexisVault never runs AI-generated code, and no tool accepts code to run.
+
+This replaces Code Mode completely. Nothing in the design depends on it, and no client gets extra access by using it.
 
 ## Consequences
 

@@ -2,7 +2,7 @@
 
 An open-source, offline-first desktop password and secrets manager built on a Rust core for individuals, developers, organizations and AI agents.
 
-**Desktop first.** The primary deliverable is an installable application for Windows and Linux. macOS is unsupported and deferred indefinitely ([archive](docs/archive/macos/README.md)). The `lvault` CLI is the developer interface. MCP and MCP Harbor are optional integrations planned for a later phase. Desktop work runs in parallel with remaining backend work ([ADR 0011](docs/decisions/ADR-0011-desktop-application.md)).
+**Desktop first.** The primary deliverable is an installable application for Windows and Linux. macOS is unsupported and deferred indefinitely ([archive](docs/archive/macos/README.md)). The `lvault` CLI is the developer interface. MCP and MCP Harbor are optional integrations, deferred to a later phase. Desktop work runs in parallel with remaining backend work ([ADR 0011](docs/decisions/ADR-0011-desktop-application.md)).
 
 **Repository** `lorexis-vault` · **CLI** `lvault` · **Proposed license** Apache 2.0
 
@@ -35,7 +35,7 @@ Each milestone can ship independently once its checks pass. Mark experimental bu
 | v0.3.0 | GitHub Packages via GHCR | Self-hosted sync server image with version tag and immutable digest |
 | v0.3.0 | Mobile distribution | Android and iOS builds through their respective testing channels |
 | v0.4.0 | Language registries | Rust crates on crates.io, Python wheels on PyPI, TypeScript SDK on npm and tagged Go modules |
-| v0.5.0 | GitHub Packages via GHCR | MCP server image linked to the source repository |
+| v0.5.0 | GitHub Packages via GHCR | Deferred: MCP server image linked to the source repository |
 
 ### Release workflow
 
@@ -432,7 +432,7 @@ lvault lock
 
 ### Phase 25 — Optimized MCP with dynamic tool discovery
 
-A future phase. It has not started and blocks no release. The decision and its reasons are in [ADR 0012](docs/decisions/ADR-0012-optimized-mcp.md).
+**Deferred.** This is a future development phase. It has not started and blocks no release. The decision and its reasons are in [ADR 0012](docs/decisions/ADR-0012-optimized-mcp.md).
 
 - [ ] Ship `lvault-mcp` as a standalone, optional stdio server with no network listener
 - [ ] Load tool definitions lazily, starting from a small set of discovery tools
@@ -442,7 +442,7 @@ A future phase. It has not started and blocks no release. The decision and its r
 - [ ] Authorize every call separately from discovery
 - [ ] Identify and authenticate agents
 - [ ] Keep context and token use small with compact, filtered, paginated and size-limited results
-- [ ] Isolate credentials strictly and never expose a raw password to the LLM
+- [ ] Isolate credentials strictly and never expose a raw password or other secret to the LLM
 - [ ] Require human approval for sensitive operations, outside the MCP client
 - [ ] Record every call in a redacted audit log that no MCP tool can read or change
 - [ ] Declare typed input and output schemas and validate results before sending
