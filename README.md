@@ -17,10 +17,12 @@
 
 </div>
 
-LorexisVault is a free, open-source, offline-first password manager built with Rust. It keeps passwords and secure notes in an encrypted vault on your own computer, without requiring a cloud account.
-
 > [!WARNING]
 > **Experimental software.** LorexisVault has not undergone an independent security audit. Published packages are currently unsigned. Do not use it to store real passwords, recovery codes, private keys or other sensitive credentials yet. Use fictional test data.
+
+## What is LorexisVault?
+
+LorexisVault is a free, open-source, offline-first password manager built with Rust. It keeps passwords and secure notes in an encrypted vault on your own computer, without requiring a cloud account.
 
 ![The main window in the dark theme: entries on the left, and a selected login with its password hidden](docs/assets/screenshots/vault-dark.png)
 
@@ -89,7 +91,7 @@ LorexisVault needs a 64-bit Intel or AMD processor (x64). There is no ARM versio
 | Ubuntu | 22.04 and 26.04 | Other versions from 22.04 on |
 | Fedora | 44 | Other versions with WebKitGTK 4.1 |
 
-The tests install, start and remove each package on a fresh machine. Real Linux desktops have had little testing, so [your report](#reporting-issues) helps. macOS is not supported.
+The tests install, start and remove each package on a fresh machine. Nobody has tested it by hand on a real Linux desktop yet, so [your report](#reporting-issues) helps. macOS is not supported.
 
 ## Download
 
@@ -174,13 +176,13 @@ LorexisVault does not update itself or check for new versions. Look at the [rele
 | Ubuntu | `sudo apt remove lorexis-vault` |
 | Fedora | `sudo dnf remove lorexis-vault` |
 
-Uninstalling leaves your vaults, backups and settings in place. Make a backup first anyway, and note where your vault file is.
+Uninstalling leaves your vaults and backups in place. Your settings stay too, unless you select **Delete the application data** when the EXE version asks. Make a backup first anyway, and note where your vault file is.
 
 Something went wrong? See [common installation problems](docs/DESKTOP_DOWNLOAD.md#common-problems). The [full installation guide](docs/DESKTOP_DOWNLOAD.md) also covers stronger file checks and where your data is.
 
 ## Getting started
 
-Try these steps with made-up data. They take about five minutes.
+Try these steps with made-up data.
 
 1. **Start LorexisVault** and choose **Create a vault**.
 2. **Choose location** decides where the vault file is saved, for example `Test.lvault` in your documents.

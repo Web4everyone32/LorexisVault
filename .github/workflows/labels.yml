@@ -55,6 +55,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # Reads the history of labels.
+      issues: read
       pull-requests: write
     steps:
       - *checkout

@@ -11,7 +11,7 @@ body:
     id: description
     attributes:
       label: What is slow, and how long does it take?
-      description: Unlocking is slow on purpose, because it protects your passphrase. A few seconds is normal.
+      description: Unlocking is slow on purpose, because it protects your passphrase. A short wait is normal.
     validations:
       required: true
   - type: textarea
