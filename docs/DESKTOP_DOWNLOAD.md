@@ -1,5 +1,7 @@
 # Download and install LorexisVault for desktop
 
+The [README](../README.md#installation) has the short version of this guide, with links to the current files.
+
 LorexisVault is experimental. No external security audit has been done. Do not store real credentials in it yet. Try it with made-up data.
 
 Download only from [GitHub Releases](https://github.com/Web4everyone32/LorexisVault/releases). If no desktop release is listed there, none has been published. The application works offline and does not check for updates. Look at the releases page for new versions.
@@ -64,18 +66,45 @@ The packages are not signed. Your package manager may say so.
 **DEB.**
 
 ```sh
+sudo apt update
 sudo apt install ./LorexisVault_<version>_amd64.deb
-sudo apt remove lorexis-vault
 ```
 
 **RPM.**
 
 ```sh
 sudo dnf install ./LorexisVault-<version>-1.x86_64.rpm
-sudo dnf remove lorexis-vault
 ```
 
+**Start.** Open LorexisVault from your applications, or run `lorexis-vault`.
+
+**Uninstall.** Run `sudo apt remove lorexis-vault` or `sudo dnf remove lorexis-vault`.
+
 An AppImage is built and tested but not offered yet, because it contains system libraries and the license notices of some of them are missing.
+
+## Update
+
+LorexisVault does not update itself. To install a newer version:
+
+1. Read its release notes. An alpha version may change the vault format, and an older version may then not open the vault any more.
+2. Save a backup in **Backup and recovery**.
+3. Lock the vault and close the application.
+4. Install the new package over the old one, with the same kind of file as before.
+
+Only one version has been published, so updating has not been tested yet.
+
+## Common problems
+
+| Problem | What to do |
+| --- | --- |
+| The checksum does not match | Delete the file and download it again from [GitHub Releases](https://github.com/Web4everyone32/LorexisVault/releases). If it still differs, do not open it, and [report it](https://github.com/Web4everyone32/LorexisVault/security/policy). |
+| `sha256sum` says that no file was verified | The package and `SHA256SUMS` must be in the folder where you run the command, with their original names. |
+| Windows or an antivirus program blocks the file | Check the file as described above. Do not turn off your protection. If the file is right and still blocked, [report it](https://github.com/Web4everyone32/LorexisVault/issues/new/choose). |
+| `apt` says `Unsupported file` or cannot find the package | Start the file name with `./` and run the command in the folder of the file. |
+| `apt` cannot install `libwebkit2gtk-4.1-0` | Run `sudo apt update` and install pending updates. Ubuntu versions before 22.04 do not have this library. |
+| `apt` notes that the download is performed unsandboxed | This is harmless. It appears because the file is in your home folder. |
+| The package is for another architecture | There are packages only for 64-bit Intel and AMD processors, not for ARM. |
+| The application does not start on Linux | Run `lorexis-vault` in a terminal and [report](https://github.com/Web4everyone32/LorexisVault/issues/new/choose) what it prints, without personal paths. |
 
 ## Where your data is
 
