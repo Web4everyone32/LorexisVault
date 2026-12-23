@@ -87,7 +87,7 @@ It adds two registry packages, `rpassword` 7.5.5 and `rtoolbox` 0.0.6, both Apac
 
 ## MCP SDK review
 
-Reviewed on 2026-12-22 for the planned `lvault-mcp` binary ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)). Selected, not yet in the lockfile.
+Reviewed on 2026-12-22 for the planned `lvault-mcp` binary ([ADR 0012](../decisions/ADR-0012-optimized-mcp.md)), a future phase. Selected, not in the lockfile. Review it again when that phase starts.
 
 | Direct dependency | Version and features | Purpose | Declared MSRV |
 | --- | --- | --- | --- |

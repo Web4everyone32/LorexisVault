@@ -4,7 +4,7 @@
 
 ## Decision
 
-LorexisVault is a desktop-first product. The primary deliverable is an installable password and secrets manager for Windows and Linux. macOS was part of this decision until 2026-12-23, when the maintainer [deferred it indefinitely](../archive/macos/README.md); its source code stays. `lvault` stays supported as the developer interface. MCP, Code Mode and MCP Harbor stay optional and separate.
+LorexisVault is a desktop-first product. The primary deliverable is an installable password and secrets manager for Windows and Linux. macOS was part of this decision until 2026-12-23, when the maintainer [deferred it indefinitely](../archive/macos/README.md); its source code stays. `lvault` stays supported as the developer interface. MCP and MCP Harbor stay optional and separate.
 
 The desktop application uses Tauri 2, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide and Zustand over the existing Rust crates.
 

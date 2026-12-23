@@ -16,9 +16,9 @@
 - Bundled SQLite needs a C compiler. scrypt work factor 18 makes recovery tests slow in debug builds; do not lower production parameters to speed them up.
 - Python interoperability checks need `cryptography==49.0.0`: `cose_fixture.py`, `cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json`, `age_fixture.py`, and `age_fixture.py --verify-rust target/tmp/rust-recovery.age`.
 
-## MCP and Code Mode
+## MCP
 
-[ADR 0009](docs/decisions/ADR-0009-mcp-and-code-mode.md) governs agent access. Keep MCP code out of `vault-core`, `vault-storage`, and `vault-recovery`. Never execute model-generated code in any LorexisVault component, never return secrets through MCP, and never let an MCP tool grant, approve, revoke, disable, or read the audit log. Do not claim token or latency improvements without the benchmark results described in the [MCP architecture](docs/architecture/MCP_ARCHITECTURE.md#measurement).
+[ADR 0012](docs/decisions/ADR-0012-optimized-mcp.md) sets the direction, optimized MCP with dynamic tool discovery, as a future roadmap phase. Do not implement it or add its dependencies until the maintainer starts that phase. Code Mode is not on the roadmap. The security rules of [ADR 0009](docs/decisions/ADR-0009-mcp-and-code-mode.md) still apply. Keep MCP code out of `vault-core`, `vault-storage`, and `vault-recovery`. Never execute model-generated code in any LorexisVault component, never return secrets through MCP, and never let an MCP tool grant, approve, revoke, disable, or read the audit log. Do not claim token or latency improvements without the benchmark results described in the [MCP architecture](docs/architecture/MCP_ARCHITECTURE.md#measurement).
 
 ## Subagents
 
