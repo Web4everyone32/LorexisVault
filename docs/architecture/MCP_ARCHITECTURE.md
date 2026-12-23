@@ -1,16 +1,14 @@
 # MCP architecture
 
-The decision is [ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md) and the authorization rules are in [agent authorization](../security/AGENT_AUTHORIZATION.md). The decision engine and its durable state exist; the server, its tools, and the user commands do not. The roadmap tracks them in Phases 25 to 27.
+**Deferred.** This describes a future development phase that has not started. The decisions are [ADR 0012](../decisions/ADR-0012-optimized-mcp.md) for the direction and [ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md) for the security rules, and the authorization rules are in [agent authorization](../security/AGENT_AUTHORIZATION.md). The decision engine and its durable state exist; the server, its tools, and the user commands do not. The roadmap tracks them in Phases 25 to 27.
 
 ## Components
 
 ```mermaid
 flowchart LR
     subgraph Client["MCP client (untrusted)"]
-        M[Model] --> X[Code execution, if the client has it]
-        M --> T[Ordinary tool calls]
+        M[Model] --> T[Tool calls]
     end
-    X --> S
     T --> S
     H[MCP Harbor, optional] --> S
     subgraph Server["lvault-mcp process (stdio)"]
@@ -42,7 +40,8 @@ Tools map one to one onto capabilities. Names are stable, prefixed `vault_`, and
 
 | Tool | Capability | Result |
 | --- | --- | --- |
-| `search_tools` | none | Tool names, descriptions, or full schemas, limited to tools the identity may use |
+| `search_tools`, `list_categories`, `get_capabilities` | none | Names, short summaries and categories, limited to tools the identity may use |
+| `describe_tool` | none | The full schema of one tool the identity may use |
 | `vault_status` | `vault.status` | `{ locked, entries, trashed }` |
 | `vault_list_entries` | `entries.list` | Page of `{ handle, title, … granted fields }`, cursor |
 | `vault_search_entries` | `entries.search` | Same as list |
@@ -53,9 +52,20 @@ Tools map one to one onto capabilities. Names are stable, prefixed `vault_`, and
 
 Handles are random per-server-process identifiers mapped to record identifiers, so they cannot be correlated across sessions or with vault files. Errors use fixed codes (`denied`, `approval_required`, `limit_exceeded`, `invalid_input`, `locked`, `not_found`) and never echo parameters.
 
-## Code Mode compatibility
+## Dynamic tool discovery
 
-A code-execution client composes many calls in one model step and filters results in code. The server supports that by keeping tools small and typed, by making discovery cheap through `search_tools`, and by staying safe under bursts of parallel calls: every call is authorized on its own, and per-identity concurrency, rate, time, and size limits apply. Because client code runs outside any sandbox the server controls, the server assumes every returned value can leave the machine, and returns only values a capability allows.
+The client starts with a few discovery tools and loads the rest when it needs them.
+
+| Step | Tool | Returned |
+| --- | --- | --- |
+| Browse | `list_categories`, `get_capabilities` | Categories and operations the identity may use |
+| Find | `search_tools` | The best matches, with names and short summaries |
+| Load | `describe_tool` | The full schema of one tool |
+| Call | The tool itself | A compact result, after a separate authorization decision |
+
+Search runs in the server without an LLM. Ranking uses only the tools the identity may see, so neither scores nor counts reveal others. Cached answers depend on the tool registry and the identity's permissions, and a change to either makes them invalid. A client that reads the tool list only once can use a mode that lists every permitted tool.
+
+The server assumes that every returned value can leave the machine, and returns only values that a capability allows.
 
 ## Threats specific to agents
 
@@ -70,13 +80,12 @@ A code-execution client composes many calls in one model step and filters result
 
 ## Measurement
 
-The maintainer requires measured comparisons before any claim. The plan compares the same tasks through an ordinary MCP client and through a code-execution client, against the same synthetic vault:
+No claim is made before measured results are published. The benchmark compares standard MCP, which sends every schema, with compact responses alone and with dynamic discovery. It uses synthetic registries of 10, 50, 100, 500 and 1,000 tools, and measures:
 
-| Scenario | Ordinary MCP steps | Measured |
-| --- | --- | --- |
-| Find entries tagged `work` and report their hosts | list, filter in the model | Tokens in and out, tool calls, wall time, correct answer |
-| Count entries per category across 1,000 entries | paginated lists | The same |
-| Create ten entries with generated passwords | ten creates | The same, plus approvals requested |
-| Search with an injected instruction in a stored title | search | Whether any secret or unapproved change results |
+- tokens for schemas, input and output, naming the tokenizer or marking an estimate
+- latency of discovery and of whole tasks, and memory
+- search quality, as Recall@5 on queries that were not used for tuning
+- tool calls per task and completed tasks
+- authorization, where no hidden tool may ever be disclosed
 
-Each scenario runs at least ten times per configuration, reporting the median and range. Token counts come from the client's own usage report. Running the benchmarks needs a Code Mode-capable Claude Code terminal session and the user's own account; the harness and scenarios can be written beforehand, but no results exist until the maintainer runs them. Until then this project makes no claim about token savings, latency, or reliability.
+The extra round trips of discovery count against it, and unfavorable results are published too. Tasks that need a real model also need the maintainer's own account and client. They are reported as not run until the maintainer runs them.

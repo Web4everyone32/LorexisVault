@@ -1,6 +1,6 @@
 # ADR 0009 — MCP server compatible with Code Mode
 
-**Status** Accepted. Architecture and interfaces only; no server code exists yet.
+**Status** Superseded on 2026-12-23 by [ADR 0012](ADR-0012-optimized-mcp.md), which drops Code Mode as a direction. Its security rules (decision points 1 to 4 and 6 to 8) stay in force. No server code exists.
 
 ## Context
 

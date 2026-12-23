@@ -1,6 +1,6 @@
 # Agent authorization
 
-This specifies how the MCP server ([ADR 0009](../decisions/ADR-0009-mcp-and-code-mode.md)) decides whether an AI agent may perform an operation. The [authorization library](../../crates/vault-agent-auth/src/lib.rs) implements policy and decisions in memory, and the [state store](../../crates/vault-agent-store/src/lib.rs) keeps that policy sealed on disk and shares it between processes ([ADR 0010](../decisions/ADR-0010-agent-state-store.md)). Transport authentication, operation execution, result filtering, and audit logging belong to the server and administrator integration.
+This specifies how the planned MCP server ([ADR 0012](../decisions/ADR-0012-optimized-mcp.md), a deferred phase) decides whether an AI agent may perform an operation. The [authorization library](../../crates/vault-agent-auth/src/lib.rs) implements policy and decisions in memory, and the [state store](../../crates/vault-agent-store/src/lib.rs) keeps that policy sealed on disk and shares it between processes ([ADR 0010](../decisions/ADR-0010-agent-state-store.md)). Transport authentication, operation execution, result filtering, and audit logging belong to the server and administrator integration.
 
 ## Principles
 

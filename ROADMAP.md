@@ -2,7 +2,7 @@
 
 An open-source, offline-first desktop password and secrets manager built on a Rust core for individuals, developers, organizations and AI agents.
 
-**Desktop first.** The primary deliverable is an installable application for Windows and Linux. macOS is unsupported and deferred indefinitely ([archive](docs/archive/macos/README.md)). The `lvault` CLI is the developer interface. MCP, Code Mode and MCP Harbor are optional integrations. Desktop work runs in parallel with remaining backend work ([ADR 0011](docs/decisions/ADR-0011-desktop-application.md)).
+**Desktop first.** The primary deliverable is an installable application for Windows and Linux. macOS is unsupported and deferred indefinitely ([archive](docs/archive/macos/README.md)). The `lvault` CLI is the developer interface. MCP and MCP Harbor are optional integrations, deferred to a later phase. Desktop work runs in parallel with remaining backend work ([ADR 0011](docs/decisions/ADR-0011-desktop-application.md)).
 
 **Repository** `lorexis-vault` · **CLI** `lvault` · **Proposed license** Apache 2.0
 
@@ -35,7 +35,7 @@ Each milestone can ship independently once its checks pass. Mark experimental bu
 | v0.3.0 | GitHub Packages via GHCR | Self-hosted sync server image with version tag and immutable digest |
 | v0.3.0 | Mobile distribution | Android and iOS builds through their respective testing channels |
 | v0.4.0 | Language registries | Rust crates on crates.io, Python wheels on PyPI, TypeScript SDK on npm and tagged Go modules |
-| v0.5.0 | GitHub Packages via GHCR | MCP server image linked to the source repository |
+| v0.5.0 | GitHub Packages via GHCR | Deferred: MCP server image linked to the source repository |
 
 ### Release workflow
 
@@ -88,10 +88,10 @@ flowchart TD
     M --> P[Backup and recovery]
     O --> Q[Self-hosted server]
     J --> R[Audit engine]
-    T[AI agents and code-execution clients] --> S[Optional lvault-mcp server, stdio] --> U[Agent authorization engine] --> J
+    T[AI agents] --> S[Optional lvault-mcp server, stdio] --> U[Agent authorization engine] --> J
 ```
 
-Local records use symmetric encryption. The post-quantum work covers recipient key establishment, device pairing, recovery packages and signatures. Keep vault decryption keys on authorized clients and document any metadata the sync server can observe. The MCP server is optional and separate from the vault core, which has no dependency on MCP, an LLM, a cloud service, or an API key. Generated code always runs in the client, never in LorexisVault ([ADR 0009](docs/decisions/ADR-0009-mcp-and-code-mode.md), [MCP architecture](docs/architecture/MCP_ARCHITECTURE.md)).
+Local records use symmetric encryption. The post-quantum work covers recipient key establishment, device pairing, recovery packages and signatures. Keep vault decryption keys on authorized clients and document any metadata the sync server can observe. The MCP server is optional and separate from the vault core, which has no dependency on MCP, an LLM, a cloud service, or an API key. LorexisVault never runs model-generated code ([ADR 0012](docs/decisions/ADR-0012-optimized-mcp.md), [MCP architecture](docs/architecture/MCP_ARCHITECTURE.md)).
 
 ## Stage I — Foundation
 
@@ -430,24 +430,26 @@ lvault lock
 
 ## Stage VII — AI and MCP integration
 
-### Phase 25 — MCP server
+### Phase 25 — Optimized MCP with dynamic tool discovery
 
-- [ ] Implement Model Context Protocol server
-- [ ] Connect MCP Harbor
-- [ ] Identify agents
-- [ ] Register tools
-- [ ] Scope operations by permission
-- [ ] Authenticate agents
-- [ ] Request human approval
-- [ ] Log redacted audit events
-- [ ] Deny raw secret retrieval by default
+**Deferred.** This is a future development phase. It has not started and blocks no release. The decision and its reasons are in [ADR 0012](docs/decisions/ADR-0012-optimized-mcp.md).
+
 - [ ] Ship `lvault-mcp` as a standalone, optional stdio server with no network listener
-- [ ] Declare typed input and output schemas for every tool and validate results against them before sending
-- [ ] Provide progressive tool discovery through `search_tools`, limited to tools the identity may use
-- [ ] Keep tools composable and safe for code-execution clients (Code Mode) as well as ordinary MCP clients
-- [ ] Return minimum structured results with pagination and size caps
-- [ ] Enforce per-identity concurrency, rate, timeout, and result-size limits
-- [ ] Benchmark token use, latency, tool-call counts, and reliability against ordinary MCP workflows before claiming any improvement
+- [ ] Load tool definitions lazily, starting from a small set of discovery tools
+- [ ] Return tool schemas only on demand
+- [ ] Offer semantic tool search that runs locally and needs no LLM
+- [ ] Limit discovery to tools the identity may use, without revealing that others exist
+- [ ] Authorize every call separately from discovery
+- [ ] Identify and authenticate agents
+- [ ] Keep context and token use small with compact, filtered, paginated and size-limited results
+- [ ] Isolate credentials strictly and never expose a raw password or other secret to the LLM
+- [ ] Require human approval for sensitive operations, outside the MCP client
+- [ ] Record every call in a redacted audit log that no MCP tool can read or change
+- [ ] Declare typed input and output schemas and validate results before sending
+- [ ] Enforce per-identity concurrency, rate, timeout and result-size limits
+- [ ] Verify compatibility with Claude Desktop and Claude Code
+- [ ] Connect MCP Harbor as an optional adapter
+- [ ] Benchmark performance and token efficiency against standard MCP before claiming any improvement
 
 ### Phase 26 — Agent authorization engine
 
