@@ -8,7 +8,7 @@ Nothing yet.
 
 ## 0.1.0-alpha.1 - 2026-12-23
 
-The first published version: an experimental prerelease of the desktop application. It contains everything developed so far.
+The first published version: an experimental prerelease of the desktop application. This section lists everything developed so far. The packages contain only the desktop application; `lvault` is built from source.
 
 - Added the LorexisVault desktop application for Windows, macOS and Linux: create, open, unlock and lock vaults; logins and secure notes with favorites, categories, tags, custom fields, search and trash; a password generator; verified backups and recovery packages; passphrase and key changes; automatic locking and clipboard clearing; light and dark themes; and keyboard navigation. It works offline and reads the same vault files as `lvault`.
 - Fixed a case on Linux and macOS where reading a vault's header could drop another operation's file lock in the same process, and made commits flush to the disk more strictly.

@@ -154,9 +154,15 @@ impl Shell {
 
     fn drop_copies(&self) {
         self.epoch.fetch_add(1, Ordering::SeqCst);
-        let cleared = hold(&self.clipboard).clear();
+        let (cleared, resolved) = {
+            let mut clipboard = hold(&self.clipboard);
+            let cleared = clipboard.clear();
+            let resolved =
+                cleared != Cleared::Failed && self.clear_failed.swap(false, Ordering::SeqCst);
+            (cleared, resolved)
+        };
         // The interface still shows that an earlier attempt failed.
-        if cleared != Cleared::Failed && self.clear_failed.swap(false, Ordering::SeqCst) {
+        if resolved {
             (self.notify)(Notice::Clipboard(cleared));
         }
     }
@@ -164,16 +170,19 @@ impl Shell {
     /// Clear the clipboard when due or after an idle lock. This may wait for
     /// another program, so it has a thread of its own.
     pub fn tend_clipboard(&self) {
-        let cleared = {
+        // `clear_failed` changes only while the clipboard is held, so a new copy
+        // cannot come between the result and its record.
+        let (cleared, failed, failed_before) = {
             let mut clipboard = hold(&self.clipboard);
-            if self.clear_wanted.swap(false, Ordering::SeqCst) {
+            let cleared = if self.clear_wanted.swap(false, Ordering::SeqCst) {
                 clipboard.clear()
             } else {
                 clipboard.tick()
-            }
+            };
+            let failed = cleared == Cleared::Failed;
+            let failed_before = self.clear_failed.swap(failed, Ordering::SeqCst);
+            (cleared, failed, failed_before)
         };
-        let failed = cleared == Cleared::Failed;
-        let failed_before = self.clear_failed.swap(failed, Ordering::SeqCst);
         if (cleared != Cleared::Nothing || failed_before) && !(failed && failed_before) {
             (self.notify)(Notice::Clipboard(cleared));
         }
@@ -349,7 +358,8 @@ impl Shell {
     }
 
     pub fn clear_clipboard(&self) -> Result<Cleared, AppError> {
-        match hold(&self.clipboard).clear() {
+        let mut clipboard = hold(&self.clipboard);
+        match clipboard.clear() {
             Cleared::Failed => {
                 // The answer shows it, so what follows has to resolve it.
                 self.clear_failed.store(true, Ordering::SeqCst);

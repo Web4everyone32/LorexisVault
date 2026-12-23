@@ -64,7 +64,7 @@ Importing from other tools, signed packages and updates, post-quantum key exchan
 Known limits:
 
 - Nobody can recover a forgotten passphrase.
-- The number of records, their padded sizes and the file's change times stay visible to someone who has the file.
+- The number of records, their padded sizes, some technical identifiers and settings, and the file's change times stay visible to someone who has the file.
 - An older copy of a vault still opens, and LorexisVault cannot tell that it is old.
 - Passphrases you type and values you reveal pass through the webview's memory, which cannot be wiped reliably.
 - A compromised computer can read an unlocked vault.

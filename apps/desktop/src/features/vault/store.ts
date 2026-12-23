@@ -447,11 +447,13 @@ export function createVaultStore() {
       clearClipboard: async () => {
         try {
           const result = await api.clearClipboard();
+          useSession.setState({ clipboardFailed: false });
           if (!running) return;
           // Asked for, so it is answered whatever is on screen.
-          useSession.setState({ clipboardFailed: false });
           get().notify({ text: clearedText[result], tone: "info" });
         } catch (error) {
+          // The unlock screen shows it if a lock came first.
+          if (toAppError(error).code === "clipboard") useSession.setState({ clipboardFailed: true });
           if (!running) return;
           const failure = get().fail(error);
           if (failure.code === "clipboard") get().clipboardCleared("failed");
