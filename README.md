@@ -33,10 +33,9 @@ Published versions are on [GitHub Releases](https://github.com/Web4everyone32/Lo
 | System | Packages |
 | --- | --- |
 | Windows, 64-bit Intel or AMD | EXE, MSI |
-| macOS 13.3 or later, Apple silicon and Intel | DMG |
 | Linux, 64-bit Intel or AMD | DEB, RPM |
 
-An AppImage is built and tested but not offered yet, because the license notices of some system libraries in it are missing. The application does not update itself.
+An AppImage is built and tested but not offered yet, because the license notices of some system libraries in it are missing. The application does not update itself. Other systems are not supported; [macOS is deferred indefinitely](docs/archive/macos/README.md).
 
 ## What works today
 
@@ -104,7 +103,7 @@ npm run tauri -- build
 
 ## Contributing
 
-Start with the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Trying the application on your system and reporting what you see is especially useful, because macOS and many Linux desktops have had little testing. Use made-up credentials in examples, and remove sensitive information from logs and screenshots.
+Start with the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Trying the application on your system and reporting what you see is especially useful, because many Linux desktops have had little testing. Use made-up credentials in examples, and remove sensitive information from logs and screenshots.
 
 Report a suspected vulnerability privately, as the [security policy](SECURITY.md) describes.
 

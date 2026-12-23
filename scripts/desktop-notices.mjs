@@ -18,12 +18,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const desktop = join(root, "apps/desktop");
 const output = join(desktop, "src/generated/third-party-notices.txt");
 const manifest = join(desktop, "src-tauri/Cargo.toml");
-const TARGETS = [
-  "x86_64-pc-windows-msvc",
-  "x86_64-unknown-linux-gnu",
-  "aarch64-apple-darwin",
-  "x86_64-apple-darwin",
-];
+const TARGETS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"];
 const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index";
 // Development packages whose own code or CSS is copied into the bundle.
 const BUNDLED_TOOLS = ["tailwindcss", "vite", "rolldown"];

@@ -8,6 +8,6 @@
 6. Add `lvault import`, the one required command that is missing.
 7. Share one no-replace publishing routine between storage and recovery, and let `verify-package` work on read-only media.
 8. Specify schema migration and a trusted freshness mechanism. Do not claim rollback protection before the latter is implemented and verified.
-9. Test installation on a clean Windows machine without a network and on real macOS and Linux desktops.
+9. Test installation on a clean Windows machine without a network and on real Linux desktops.
 
-Waiting for the project owner: code-signing accounts for Windows and macOS, a signing key for updates, protection rules for `main` and release tags, and the EFF word list.
+Waiting for the project owner: a code-signing certificate for Windows, a signing key for updates, protection rules for `main` and release tags, and the EFF word list.

@@ -50,7 +50,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "dmg", "app", "appimage", "deb", "rpm"],
+    "targets": ["nsis", "msi", "appimage", "deb", "rpm"],
     "publisher": "LorexisVault contributors",
     "license": "Apache-2.0",
     "licenseFile": "../../../LICENSE",

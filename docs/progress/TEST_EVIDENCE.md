@@ -188,4 +188,3 @@ Branch `feat/desktop-foundation`, 2026-12-23, Windows 11 and hosted runners.
 | Installing on Windows offline without WebView2 | NOT RUN | Hosted machines already have WebView2 |
 | Release workflow without publishing | PASSED | [Run 51232212028](https://github.com/Web4everyone32/LorexisVault/actions/runs/51232212028) at `28ee78a`: EXE and MSI on Windows Server 2025 (19 steps in the installed application), DMG on macOS 15 Intel and macOS 26 Apple silicon, DEB on Ubuntu 22.04 and 26.04, RPM on Fedora 44, and the withheld AppImage. Checksums verified after download |
 | All CI jobs on `main` | PASSED | [Run 51232142238](https://github.com/Web4everyone32/LorexisVault/actions/runs/51232142238) at `2012686`, after two attempts found no macOS machine |
-| End-to-end test on macOS | NOT RUN | The system webview has no WebDriver |

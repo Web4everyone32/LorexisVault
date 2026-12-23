@@ -43,7 +43,7 @@ try {
     Write-Output "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)); $($compiler[0]); host $triple"
 
     # The workspace tests compile bundled SQLite C sources (vault-storage), which
-    # require a C compiler: MSVC Build Tools on Windows, cc on Linux and macOS.
+    # require a C compiler: MSVC Build Tools on Windows, cc on Linux.
     cargo "+$Toolchain" test --workspace @cargoFlags
     if ($LASTEXITCODE -ne 0) { throw 'Workspace tests failed' }
     cargo "+$Toolchain" build --release --package lvault --target $triple @cargoFlags

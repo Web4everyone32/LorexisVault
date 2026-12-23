@@ -18,8 +18,6 @@ jobs:
           # PowerShell 7 (pwsh) is preinstalled on all GitHub-hosted runners.
           - os: ubuntu-latest
             powershell: pwsh
-          - os: macos-latest
-            powershell: pwsh
           - os: windows-latest
             powershell: pwsh
           # The script also supports Windows PowerShell 5.1.
@@ -62,7 +60,7 @@ jobs:
           echo 'Mismatched tag rejected as expected'
 
       # Workspace tests compile bundled SQLite C sources; hosted runners provide
-      # MSVC on Windows and cc on Linux and macOS.
+      # MSVC on Windows and cc on Linux.
       - name: Test, package, and verify (PowerShell 7)
         if: matrix.powershell == 'pwsh'
         shell: pwsh

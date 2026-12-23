@@ -2,7 +2,7 @@
 
 ## CLI archive dry run
 
-Run from the repository root with stable Rust and either Windows PowerShell 5.1 or PowerShell 7 or later. Linux and macOS need PowerShell 7 (`pwsh`) and `tar`. The workspace tests compile the SQLite C sources bundled with `rusqlite` for `vault-storage`, so a C compiler is also required: the MSVC C++ Build Tools on Windows (the `cc` crate locates them without a developer prompt), and `cc` (GCC or Clang, such as the Xcode Command Line Tools) on Linux and macOS.
+Run from the repository root with stable Rust and either Windows PowerShell 5.1 or PowerShell 7 or later. Linux needs PowerShell 7 (`pwsh`) and `tar`. The workspace tests compile the SQLite C sources bundled with `rusqlite` for `vault-storage`, so a C compiler is also required: the MSVC C++ Build Tools on Windows (the `cc` crate locates them without a developer prompt), and `cc` (GCC or Clang) on Linux.
 
 ```powershell
 # Windows PowerShell 5.1
@@ -15,11 +15,11 @@ The script checks workspace tests, builds the native release binary, packages it
 
 Use `-ExpectedTag vX.Y.Z` to verify a release tag matches every workspace package version; a mismatched tag fails before any build starts. Use `-Offline` to pass `--offline` to Cargo when the dependency cache is already populated, and `-Toolchain <name>` to select a rustup toolchain other than `stable`.
 
-The GitHub Actions dry run checks the selected ref on Linux and macOS with PowerShell 7 and on Windows with both PowerShell 7 and Windows PowerShell 5.1, after the workflow reaches the default branch. Each job first confirms that a mismatched tag is rejected. Dispatch it from a branch to verify packaging before tagging, or from a matching tag to verify tag consistency. Each job uses the runner's native target and keeps its archive on the runner. The workflow's token has read access to the repository contents.
+The GitHub Actions dry run checks the selected ref on Linux with PowerShell 7 and on Windows with both PowerShell 7 and Windows PowerShell 5.1, after the workflow reaches the default branch. Each job first confirms that a mismatched tag is rejected. Dispatch it from a branch to verify packaging before tagging, or from a matching tag to verify tag consistency. Each job uses the runner's native target and keeps its archive on the runner. The workflow's token has read access to the repository contents.
 
 ## Continuous integration checks
 
-The Rust CI workflow runs formatting, Clippy with warnings denied, locked builds and tests, and documentation generation with stable Rust on Linux, Windows and macOS. After the tests, each platform installs exactly `cryptography==49.0.0` from wheels into a fresh virtual environment and runs the independent Python interoperability checks:
+The Rust CI workflow runs formatting, Clippy with warnings denied, locked builds and tests, and documentation generation with stable Rust on Linux and Windows. After the tests, each platform installs exactly `cryptography==49.0.0` from wheels into a fresh virtual environment and runs the independent Python interoperability checks:
 
 ```sh
 python crates/vault-format/tests/cose_fixture.py
@@ -45,11 +45,11 @@ gh run list --repo Web4everyone32/LorexisVault --workflow release-dry-run.yml
 gh run watch <run-id> --repo Web4everyone32/LorexisVault --exit-status
 ```
 
-Confirm that the run used the expected commit and that the Ubuntu, Windows, and macOS jobs each verified a native archive. Record the run URL, tested commit, platform triples, test outcomes, and SHA-256 manifests from the job logs in [test evidence](progress/TEST_EVIDENCE.md).
+Confirm that the run used the expected commit and that the Ubuntu and Windows jobs each verified a native archive. Record the run URL, tested commit, platform triples, test outcomes, and SHA-256 manifests from the job logs in [test evidence](progress/TEST_EVIDENCE.md).
 
 ## Desktop packages
 
-[desktop-release.yml](../.github/workflows/desktop-release.yml) builds the Windows EXE and MSI, a universal macOS DMG, and the Linux DEB, RPM and AppImage. It installs, starts and removes them on fresh runners, runs `cargo audit` and `cargo deny`, then writes the SBOM and `SHA256SUMS`. A dispatched run is a dry run by default and keeps its files as workflow artifacts:
+[desktop-release.yml](../.github/workflows/desktop-release.yml) builds the Windows EXE and MSI, and the Linux DEB, RPM and AppImage. It installs, starts and removes them on fresh runners, runs `cargo audit` and `cargo deny`, then writes the SBOM and `SHA256SUMS`. A dispatched run is a dry run by default and keeps its files as workflow artifacts:
 
 ```sh
 gh workflow run desktop-release.yml --repo Web4everyone32/LorexisVault --ref <branch-or-tag>
@@ -70,7 +70,7 @@ Use `X.Y.Z`, or `X.Y.Z-alpha.N`, `-beta.N` or `-rc.N` with N from 1 to 9999. The
 
 | Format | `0.1.0-alpha.1` becomes | Reason |
 | --- | --- | --- |
-| EXE, DMG, AppImage | `0.1.0-alpha.1` | Accepted unchanged |
+| EXE, AppImage | `0.1.0-alpha.1` | Accepted unchanged |
 | MSI | `0.1.0.1` | Four numbers only. Beta adds 10000 to N, rc adds 20000, and a final release uses 30000 |
 | RPM | `0.1.0~alpha.1` | Tauri writes the tilde, which sorts before `0.1.0` |
 | DEB | `0.1.0~alpha.1` | Tauri keeps the hyphen, which sorts after `0.1.0`. `desktop-repack-deb.sh` corrects it |
@@ -103,14 +103,14 @@ The release workflow runs it with `--check` and stops if the file is stale. A pa
 ### What the evidence covers
 
 - On Windows the workflow drives the installed application through its interface, with a real vault, native dialogs and the clipboard.
-- On macOS and Linux it checks that the installed application shows the first screen: it captures the window and looks for the colors of the interface. It keeps the images as artifacts. The packaged application refuses test drivers there, so `ci.yml` tests its functions on Linux in a separate test build, and on macOS they are not tested end to end.
+- On Linux it checks that the installed application shows the first screen: it captures the window and looks for the colors of the interface. It keeps the images as artifacts. The packaged application refuses test drivers there, so `ci.yml` tests its functions in a separate test build.
 - Linux is checked on Ubuntu 22.04, the newest hosted Ubuntu, and Fedora 44. Debian is not checked.
 
 - The SBOM is CycloneDX 1.5. `scripts/desktop-sbom.mjs` writes it from `cargo tree`, `cargo metadata`, `Cargo.lock` and `npm sbom`, so it needs no extra tool. It also lists the bundled SQLite source, Tailwind CSS and the embedded WebView2 installer. It does not list the system libraries inside the AppImage, the AppImage runtime, or the code that NSIS and WiX add to the installers. The document names these gaps.
 - The AppImage is built and tested but withheld from the release, because the notices of some system libraries in it are missing. To offer it, collect every notice, say where the source of the LGPL libraries is, and add it to the released files in `desktop-release.yml` and `desktop-assemble.sh`.
 - Tauri downloads the WebView2 installer, NSIS, WiX and the AppImage tools during the build. The workflow checks Microsoft's signature on the WebView2 installer. It does not check the other tools itself.
 - Hosted Windows runners already have WebView2, so installing offline on a computer without it is untested. Test it on a machine without WebView2 and without a network.
-- The Windows and macOS packages have no trusted signature. That needs a Windows code signing certificate and an Apple Developer ID.
+- The Windows packages have no trusted signature. That needs a code signing certificate.
 
 ### Open item: signed updates
 
@@ -122,7 +122,7 @@ The application has no updater. Adding one needs these decisions and steps from 
 - A decision on network access, because the application makes no network connection today. This changes [ADR 0011](decisions/ADR-0011-desktop-application.md). Prefer a check that the user starts, and keep every other feature offline.
 - A dependency review of the updater plugin and its HTTP client, the Tauri permission for it, and protection against downgrades.
 
-An update signature does not replace Windows code signing or Apple notarization.
+An update signature does not replace Windows code signing.
 
 ## Release gates
 

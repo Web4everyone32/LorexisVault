@@ -1,6 +1,5 @@
 // Runs the built application and evaluates scripts in its page. Windows uses
 // WebView2's debugging port. Linux uses WebKitWebDriver through tauri-driver.
-// macOS has no WebDriver for the system webview, so it is not covered.
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
