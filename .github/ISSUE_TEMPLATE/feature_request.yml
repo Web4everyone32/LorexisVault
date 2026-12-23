@@ -1,0 +1,63 @@
+name: Feature request
+description: Suggest something new or an improvement
+labels: ["type: feature", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Never include a real vault, password, master passphrase, recovery passphrase, API key or private key. Remove names and personal paths from logs and screenshots, and use made-up data.
+        Report a security vulnerability [privately](https://github.com/Web4everyone32/LorexisVault/security/policy), not here.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe what you are trying to do.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should LorexisVault do?
+    validations:
+      required: true
+  - type: textarea
+    id: benefit
+    attributes:
+      label: Who would benefit, and how?
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried or considered instead?
+    validations:
+      required: false
+  - type: dropdown
+    id: part
+    attributes:
+      label: Affected part
+      multiple: true
+      options:
+        - Vault and entries
+        - Unlocking and passphrases
+        - Password generator
+        - Password history
+        - Secure notes
+        - Search and filters
+        - Backup and recovery
+        - Clipboard
+        - Settings
+        - Appearance and layout
+        - Keyboard or screen reader
+        - Installing or updating
+        - lvault command line tool
+        - Not sure
+    validations:
+      required: false
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report has no passwords, passphrases, keys, real vault files or personal information.
+          required: true

@@ -1,0 +1,36 @@
+name: Documentation improvement
+description: Something is missing, wrong or hard to understand
+labels: ["type: documentation", "area: documentation", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Never include a real vault, password, master passphrase, recovery passphrase, API key or private key. Remove names and personal paths from logs and screenshots, and use made-up data.
+        Report a security vulnerability [privately](https://github.com/Web4everyone32/LorexisVault/security/policy), not here.
+  - type: input
+    id: page
+    attributes:
+      label: Which page?
+      description: A link or a file name.
+      placeholder: docs/DESKTOP_DOWNLOAD.md
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: How could it be better?
+    validations:
+      required: false
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report has no passwords, passphrases, keys, real vault files or personal information.
+          required: true

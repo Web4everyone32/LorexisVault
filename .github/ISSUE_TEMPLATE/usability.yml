@@ -1,0 +1,79 @@
+name: Usability or accessibility problem
+description: Something is confusing, hard to use or hard to reach
+labels: ["type: usability", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Never include a real vault, password, master passphrase, recovery passphrase, API key or private key. Remove names and personal paths from logs and screenshots, and use made-up data.
+        Report a security vulnerability [privately](https://github.com/Web4everyone32/LorexisVault/security/policy), not here.
+  - type: textarea
+    id: description
+    attributes:
+      label: What was difficult?
+      description: Say what you wanted to do and what got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would make it easier?
+    validations:
+      required: false
+  - type: input
+    id: assistive
+    attributes:
+      label: Assistive technology
+      description: For example a screen reader, magnifier or keyboard only. Leave it empty if it does not apply.
+    validations:
+      required: false
+  - type: dropdown
+    id: part
+    attributes:
+      label: Affected part
+      multiple: true
+      options:
+        - Vault and entries
+        - Unlocking and passphrases
+        - Password generator
+        - Password history
+        - Secure notes
+        - Search and filters
+        - Backup and recovery
+        - Clipboard
+        - Settings
+        - Appearance and layout
+        - Keyboard or screen reader
+        - Installing or updating
+        - lvault command line tool
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Application version
+      description: Shown in Settings under About. For a source build, give the commit.
+      placeholder: 0.1.0-alpha.1
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      multiple: true
+      options:
+        - Windows 11
+        - Windows 10
+        - Ubuntu
+        - Fedora
+        - Another Linux distribution
+    validations:
+      required: true
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report has no passwords, passphrases, keys, real vault files or personal information.
+          required: true

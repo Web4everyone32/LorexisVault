@@ -1,0 +1,117 @@
+name: Bug report
+description: Something does not work as it should
+labels: ["type: bug", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Never include a real vault, password, master passphrase, recovery passphrase, API key or private key. Remove names and personal paths from logs and screenshots, and use made-up data.
+        Report a security vulnerability [privately](https://github.com/Web4everyone32/LorexisVault/security/policy), not here.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem, and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest way to see it again, with made-up data.
+      placeholder: "1. Open a vault"
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Affected part
+      multiple: true
+      options:
+        - Vault and entries
+        - Unlocking and passphrases
+        - Password generator
+        - Password history
+        - Secure notes
+        - Search and filters
+        - Backup and recovery
+        - Clipboard
+        - Settings
+        - Appearance and layout
+        - Keyboard or screen reader
+        - Installing or updating
+        - lvault command line tool
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Application version
+      description: Shown in Settings under About. For a source build, give the commit.
+      placeholder: 0.1.0-alpha.1
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      multiple: true
+      options:
+        - Windows 11
+        - Windows 10
+        - Ubuntu
+        - Fedora
+        - Another Linux distribution
+    validations:
+      required: true
+  - type: dropdown
+    id: architecture
+    attributes:
+      label: Architecture
+      options:
+        - 64-bit Intel or AMD (x64)
+        - ARM64
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Installation method
+      options:
+        - EXE installer
+        - MSI installer
+        - DEB package
+        - RPM package
+        - Built from source
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error text or logs
+      description: Optional. Check every line for personal information first.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional. Use a vault with made-up entries.
+    validations:
+      required: false
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report has no passwords, passphrases, keys, real vault files or personal information.
+          required: true
