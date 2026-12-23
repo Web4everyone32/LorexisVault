@@ -37,7 +37,7 @@ cargo +1.92.0 test --workspace --locked
 
 ## Hosted rehearsal
 
-After authorization to push and dispatch, make the workflow available on the default branch and select the branch or tag to rehearse. Record that ref's commit before dispatch so the results can be tied to the reviewed source.
+Select the branch or tag to rehearse, and note its commit so that the results can be tied to the reviewed source.
 
 ```sh
 gh workflow run release-dry-run.yml --repo Web4everyone32/LorexisVault --ref <branch-or-tag>
@@ -45,7 +45,7 @@ gh run list --repo Web4everyone32/LorexisVault --workflow release-dry-run.yml
 gh run watch <run-id> --repo Web4everyone32/LorexisVault --exit-status
 ```
 
-Confirm that the run used the expected commit and that the Ubuntu and Windows jobs each verified a native archive. Record the run URL, tested commit, platform triples, test outcomes, and SHA-256 manifests from the job logs in [test evidence](progress/TEST_EVIDENCE.md).
+Confirm that the run used the expected commit and that the Ubuntu and Windows jobs each verified a native archive. Link the run in the release pull request.
 
 ## Desktop packages
 
@@ -126,6 +126,18 @@ An update signature does not replace Windows code signing.
 
 ## Release gates
 
+An experimental desktop prerelease (`v0.1.0-alpha.N`) must meet all of these for the tagged commit:
+
+1. It is on `main`, and every CI job passed on Windows and Linux.
+2. The end-to-end test passed on the built application on both systems, including native dialogs, the clipboard, backup and restore.
+3. The release workflow installed, started and removed every package on fresh machines.
+4. The changes were reviewed, and no critical or high problem is open.
+5. The dependency checks report no unaccepted advisory, and the packages carry the third-party license notices.
+6. The checksums, the SBOM and the build attestations are attached and were verified after download.
+7. The notes say that the release is experimental, unaudited and unsigned and does not update itself, and they list the known limits.
+
+A stable release also needs signed packages, a completed independent security assessment, and a tested upgrade path.
+
 Before publishing, set and protect the version tag, verify the committed lockfile and dependency checks, and repeat the dry run for every supported target. Validate clean installation, upgrades and synthetic vault restore once those features exist. Review the changelog, supported platforms, format compatibility and recovery instructions.
 
 Shipping through GitHub Releases requires a maintainer-approved publish step with signed archives and checksums, a software bill of materials, build provenance and verification of fresh downloads against the signing identity. Future GHCR images also require immutable digest verification. Enable registry publication for eligible crates only after reviewing package contents and metadata. See the [roadmap](../ROADMAP.md) for distribution targets.
@@ -134,6 +146,6 @@ If a release is faulty, withdraw the affected distribution where supported, publ
 
 ## Dependency checks
 
-CI runs `cargo audit` against the committed lockfile and `cargo deny check` against the repository policy. Track tool versions and advisory evidence in the dependency register.
+CI runs `cargo audit` against the committed lockfile and `cargo deny check` against the repository policy. The tool versions and accepted advisories are in [dependencies](DEPENDENCIES.md).
 
-[Dependabot](../.github/dependabot.yml) opens weekly Cargo and GitHub Actions update pull requests. Review each dependency update against the register before merging.
+[Dependabot](../.github/dependabot.yml) opens weekly update pull requests. Review each one against that register before merging.

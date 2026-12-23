@@ -6,3 +6,20 @@
 *.lvault-*
 *.pfx
 *.pem
+
+# Private notes and local tool settings
+/.local/
+/CLAUDE.md
+/CLAUDE.local.md
+/AGENTS.md
+.claude/
+.obsidian/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs and coverage
+*.log
+/coverage/

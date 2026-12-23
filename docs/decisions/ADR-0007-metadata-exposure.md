@@ -1,6 +1,6 @@
 # ADR 0007 — Metadata exposure in the vault file
 
-**Status** Accepted. Implementation is in progress: entry padding in `crates/vault-core/src/entry.rs`.
+**Status** Accepted. Implemented, with entry padding in `crates/vault-core/src/entry.rs`.
 
 ## Context
 

@@ -4,7 +4,7 @@
 
 ## Context
 
-Phase 10 ships the first desktop application for Windows, macOS, and Linux. [ROADMAP.md](../../ROADMAP.md) currently lists "Tauri 2, React, TypeScript, Tailwind CSS" as the proposed desktop stack, and Phase 10 begins with "Build a Tauri shell". That row was a proposal and was never reviewed against the dependency rules in [AGENTS.md](../../AGENTS.md). This ADR does that review and compares Tauri 2 with four Rust-native alternatives.
+Phase 10 ships the first desktop application for Windows, macOS, and Linux. [ROADMAP.md](../../ROADMAP.md) currently lists "Tauri 2, React, TypeScript, Tailwind CSS" as the proposed desktop stack, and Phase 10 begins with "Build a Tauri shell". That row was a proposal and was never reviewed against the dependency rules in [the contribution guide](../../CONTRIBUTING.md#dependencies). This ADR does that review and compares Tauri 2 with four Rust-native alternatives.
 
 Constraints:
 
@@ -150,11 +150,11 @@ Use **egui with eframe** for the v0.1.0 desktop MVP. Enable the `glow` renderer,
 - **Look and feel**: egui's immediate-mode widgets need custom theming to look like a consumer application.
 - **MSRV**: see question 1 below. At Rust 1.89 the app would pin eframe 0.33.3, which is a year old, five minor releases behind, and receives no patch releases.
 
-This ADR supersedes the "Desktop" row of the roadmap's proposed stack and the wording "Build a Tauri shell" in Phase 10, if accepted. The lead owns those edits.
+This ADR supersedes the "Desktop" row of the roadmap's proposed stack and the wording "Build a Tauri shell" in Phase 10, if accepted.
 
 ## Architecture sketch
 
-Two new members. The lead owns the workspace and lockfile changes.
+Two new members.
 
 1. **`crates/vault-app`** has no toolkit dependency. It holds the application session layer that the desktop app, and later the CLI, call into:
    - a session state machine: `Locked`, `Unlocked { store, snapshot, session: UnlockedVault }`, `Error`;
@@ -183,7 +183,7 @@ Rules for the interface:
 - No command touches the network.
 - Errors are typed and never contain secret material.
 
-## UI/UX work that can start now, independent of the toolkit
+## UI/UX requirements independent of the toolkit
 
 - Screen inventory and wireframes:
   - first-run onboarding (create vault, passphrase strength and confirmation, recovery package prompt, location choice);
@@ -225,13 +225,13 @@ Rules for the interface:
   - an MPL-2.0 allowlist decision;
   - review of the npm lockfile.
 
-## Open questions for the maintainer
+## Open questions at the time
 
 1. **MSRV.** Either raise the workspace to Rust 1.95 so the app tracks maintained eframe releases (0.38.x), or accept a pinned eframe 0.33.3 at 1.89. ADR 0006 rules out split MSRVs. Tauri would need 1.92 for its maintained line.
 2. **License allowlist and fonts.** Allow BSL-1.0 (`clipboard-win`, `error-code`, needed by any `arboard`-based clipboard). OFL-1.1 is **likely needed** for whichever font is bundled, unless the app loads only OS fonts at runtime. If egui's own bundled fonts are kept, the Ubuntu Font Licence is needed as well. If Tauri is chosen, MPL-2.0 and `Apache-2.0 WITH LLVM-exception`.
 3. **Slint.** Are the Royalty-free License's attribution and "exposes the APIs" terms, or GPL-3.0 for the desktop binary, acceptable for an Apache-2.0 project? If not, Slint stays excluded.
 4. **Roadmap.** Accept replacing the Tauri, React, TypeScript, and Tailwind stack row.
-5. **Signing.** Which Windows Authenticode certificate, Apple Developer ID and notarization account, and Linux signing key should release signing use? Each one costs money or creates an account, so each needs maintainer action.
+5. **Signing.** Which Windows Authenticode certificate, Apple Developer ID and notarization account, and Linux signing key should release signing use? Each one costs money or creates an account.
 
 ## Not verified
 
@@ -242,3 +242,21 @@ Rules for the interface:
 - Whether Slint's `SharedString` can be wiped.
 - The size of the Tauri and Dioxus npm and CLI toolchains.
 - Builds on macOS and Linux. Only Windows `cargo check` was run, and only for eframe.
+
+## Appendix: egui dependency probe
+
+Versions are what the MSRV-aware resolver picked with `rust-version = "1.89"` on 2026-12-22. None of these eframe packages was added to the workspace.
+
+| Direct dependency | Version and enabled features | Purpose | Declared MSRV |
+| --- | --- | --- | --- |
+| [eframe](https://docs.rs/crate/eframe/0.33.3) | 0.33.3 (2025-12-11), defaults disabled, `accesskit`, `glow`, `wayland`, `x11` | Native window, event loop, OpenGL renderer, and AccessKit bridge for `apps/desktop` | 1.88 |
+| [eframe](https://docs.rs/crate/eframe/0.38.1) *if MSRV 1.95* | 0.38.1 (2026-12-15), defaults disabled, `accesskit`, `glow`, `wayland`, `x11` | Same, on the maintained release line | 1.95 |
+| [arboard](https://docs.rs/crate/arboard/3.7.0) | 3.7.0, defaults to be decided at review | Clipboard writes with history, cloud, and monitoring exclusion, and timed clearing | 1.71.0 |
+
+Notes from the probe (`cargo tree`, `cargo audit` 0.23.0, and `cargo deny check licenses` with the repository `deny.toml`):
+
+- **Graph size**: eframe 0.33.3 with these features resolves to 125 packages for the Windows host and 321 for all targets (356 lockfile entries). Its direct dependencies are `ahash`, `document-features`, `egui`, `egui-winit`, `egui_glow`, `glow`, `glutin`, `glutin-winit`, `image`, `log`, `parking_lot`, `profiling`, `raw-window-handle`, `static_assertions`, `web-time`, `windows-sys`, and `winit` 0.30.13. AccessKit resolves to 0.21.1.
+- **Licenses**: `clipboard-win` 5.5.0 and `error-code` 3.4.0 (BSL-1.0, through `arboard`) are rejected by the current allowlist. `epaint_default_fonts` (OFL-1.1 and Ubuntu-font-1.0) is rejected too. With `default_fonts` disabled it is absent from the graph (checked with `cargo tree -i`). The app must then supply a font, which likely brings OFL-1.1 (ADR 0008, open question 2).
+- **RustSec**: no vulnerabilities. Unmaintained notices: [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192) `ttf-parser` 0.25.1 (through `ab_glyph` and `epaint`), and [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370), [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371), and [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372) for `zvariant`, `zbus_names`, and `zvariant_derive` (through `accesskit_unix`, which provides Linux AT-SPI).
+- **Build**: `cargo +1.89 check --locked` PASSED on Windows x86_64 for a `#![forbid(unsafe_code)]` probe. Build scripts were not read before that scratch compile. Reading them is still required.
+- **Development tool, not a dependency**: [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11.8 (Apache-2.0 OR MIT) for MSI, NSIS, DMG, .app, .deb, and AppImage. It needs its own tool review. Its signing support is unverified.

@@ -2,7 +2,7 @@
 
 > The workspace minimum has since moved to Rust 1.92; see [ADR 0011](ADR-0011-desktop-application.md).
 
-**Status** Accepted. Implementation is in progress in `crates/vault-storage`.
+**Status** Accepted. Implemented in `crates/vault-storage`.
 
 ## Context
 
@@ -16,4 +16,4 @@ The bundled build compiles SQLite with `SQLITE_ENABLE_LOAD_EXTENSION`. The stora
 
 ## Consequences
 
-Building the workspace requires a C compiler. Every workspace member requires Rust 1.89. The 11 SQLite-side packages are recorded in the [dependency register](../progress/DEPENDENCY_REGISTER.md#phase-4-dependency-review).
+Building the workspace requires a C compiler. Every workspace member requires Rust 1.89. The 11 SQLite-side packages are recorded in the [dependency register](../DEPENDENCIES.md#storage-and-recovery-review).

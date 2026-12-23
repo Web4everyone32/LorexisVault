@@ -1,6 +1,6 @@
 # Threat model
 
-Scope covers the planned offline CLI vault and its local backups. Future device pairing, sync, and sharing are included only where they constrain current design. The current scaffold handles no vault data.
+Scope covers the offline desktop application, the `lvault` command line tool, and their vaults, backups and recovery packages. Future device pairing, sync and sharing are included only where they constrain the current design. No external security audit has taken place.
 
 | Asset | Security objective |
 | --- | --- |

@@ -4,9 +4,9 @@ The [root manifest](../../Cargo.toml) defines the current workspace. Add planned
 
 | Location | Status | Responsibility |
 | --- | --- | --- |
-| `apps/cli` | Present | Parse arguments, manage terminal or script I/O, and map typed failures to exit codes. Invoke core operations when available. |
-| `crates/vault-app` | In progress | Own the interactive session, entry, backup, recovery and settings operations for the desktop application. No user interface types. Uses `vault-crypto` directly for hashing and randomness. |
-| `apps/desktop` | In progress | Show the interface and connect it to `vault-app` through declared commands. No vault logic. |
+| `apps/cli` | Present | Parse arguments, manage terminal or script I/O, and map typed failures to exit codes. Run the vault operations of the crates below. |
+| `crates/vault-app` | Present | Own the interactive session, entry, backup, recovery and settings operations for the desktop application. No user interface types. Uses `vault-crypto` directly for hashing and randomness. |
+| `apps/desktop` | Present | Show the interface and connect it to `vault-app` through declared commands. No vault logic. |
 | `crates/vault-core` | Present | Own domain types, vault state, and the operations exposed to clients. Connect decoded v1 objects to the cryptographic adapter, authenticate unlock, and stage passphrase change, rotation, and record changes as complete row sets. |
 | `crates/vault-crypto` | Present | Adapt established symmetric cryptography, KDFs, key wrapping, OS randomness, and owned secret buffers. The sealing interface generates a fresh content key and IV per invocation. Callers provide validated format context. |
 | `crates/vault-format` | Present | Preflight closed SQLite snapshots and binary recovery markers. Own the canonical SQL, structural fixtures, and the strict v1 COSE, context, and manifest codecs. Never receives keys or passphrases. |
@@ -17,6 +17,6 @@ The [root manifest](../../Cargo.toml) defines the current workspace. Add planned
 | `crates/vault-agent-auth` | Present | Decide agent requests from policy state in memory. No dependencies, I/O, clock, or MCP types. |
 | `crates/vault-agent-store` | Present | Seal, encode, and share agent policy state between processes, with separate administrator and agent interfaces. Receives the derived agent state key, never the vault key. |
 
-Dependency direction runs from the CLI to core and from core to the services it coordinates. Lower-level crates remain independent of user interfaces and core orchestration. Storage handles opaque ciphertext and approved structural metadata without receiving an unlock passphrase or raw vault key. Internal representations stay private until a caller needs an API. Avoid generic crypto-provider or persistence traits until a concrete substitution or testing need exists.
+Dependencies run from the clients (`apps/cli`, and `apps/desktop` through `vault-app`) to `vault-core`, `vault-storage` and `vault-recovery`, and from those to `vault-crypto` and `vault-format`. Lower-level crates remain independent of user interfaces and core orchestration. Storage handles opaque ciphertext and approved structural metadata without receiving an unlock passphrase or raw vault key. Internal representations stay private until a caller needs an API. Avoid generic crypto-provider or persistence traits until a concrete substitution or testing need exists.
 
-Future applications and services in the [roadmap](../../ROADMAP.md) should have their own boundaries. The first vault operations must remain usable with those crates absent.
+Future applications and services in the [roadmap](../../ROADMAP.md) should have their own boundaries. Local vault operations must stay usable without them.

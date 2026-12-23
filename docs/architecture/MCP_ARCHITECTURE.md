@@ -88,4 +88,4 @@ No claim is made before measured results are published. The benchmark compares s
 - tool calls per task and completed tasks
 - authorization, where no hidden tool may ever be disclosed
 
-The extra round trips of discovery count against it, and unfavorable results are published too. Tasks that need a real model also need the maintainer's own account and client. They are reported as not run until the maintainer runs them.
+The extra round trips of discovery count against it, and unfavorable results are published too. Tasks that need a real model are reported as not run until someone has run them.
