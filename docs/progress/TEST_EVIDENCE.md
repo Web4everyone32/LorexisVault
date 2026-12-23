@@ -188,3 +188,8 @@ Branch `feat/desktop-foundation`, 2026-12-23, Windows 11 and hosted runners.
 | Installing on Windows offline without WebView2 | NOT RUN | Hosted machines already have WebView2 |
 | Release workflow without publishing | PASSED | [Run 51232212028](https://github.com/Web4everyone32/LorexisVault/actions/runs/51232212028) at `28ee78a`: EXE and MSI on Windows Server 2025 (19 steps in the installed application), DMG on macOS 15 Intel and macOS 26 Apple silicon, DEB on Ubuntu 22.04 and 26.04, RPM on Fedora 44, and the withheld AppImage. Checksums verified after download |
 | All CI jobs on `main` | PASSED | [Run 51232142238](https://github.com/Web4everyone32/LorexisVault/actions/runs/51232142238) at `2012686`, after two attempts found no macOS machine |
+| Workspace tests after macOS was removed, `--locked --no-fail-fast` | PASSED | Windows, `99c4609`: 597 passed, 0 failed, 3 ignored. Interface: 218 passed |
+| All CI jobs on `main` for v0.1.0-alpha.1 | PASSED | [Run 51252368008](https://github.com/Web4everyone32/LorexisVault/actions/runs/51252368008) at `0fb1966`: 8 of 8 on Windows and Linux |
+| Release workflow for the tag v0.1.0-alpha.1 | PASSED | [Run 51254381782](https://github.com/Web4everyone32/LorexisVault/actions/runs/51254381782): EXE and MSI on Windows Server 2025, DEB on Ubuntu 22.04 and 26.04, RPM on Fedora 44, and the withheld AppImage |
+| Draft files before publishing | PASSED | All five match `SHA256SUMS` and have a valid attestation for the tag and commit. The SBOM lists 487 components |
+| Public downloads, without signing in | PASSED | All five files downloaded after publishing match `SHA256SUMS` |

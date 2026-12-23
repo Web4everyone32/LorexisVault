@@ -28,12 +28,18 @@ All of them show the real application with made-up data.
 
 ## Install
 
-Published versions are on [GitHub Releases](https://github.com/Web4everyone32/LorexisVault/releases). [Download and install](docs/DESKTOP_DOWNLOAD.md) explains which file to choose, how to check it, and the warnings your system shows for unsigned software.
+The current version is [v0.1.0-alpha.1](https://github.com/Web4everyone32/LorexisVault/releases/tag/v0.1.0-alpha.1), an experimental prerelease for 64-bit Intel and AMD computers.
 
-| System | Packages |
+| System | Download |
 | --- | --- |
-| Windows, 64-bit Intel or AMD | EXE, MSI |
-| Linux, 64-bit Intel or AMD | DEB, RPM |
+| Windows, for your account (recommended) | [EXE installer](https://github.com/Web4everyone32/LorexisVault/releases/download/v0.1.0-alpha.1/LorexisVault_0.1.0-alpha.1_x64-setup.exe), 303 MB |
+| Windows, for all users | [MSI installer](https://github.com/Web4everyone32/LorexisVault/releases/download/v0.1.0-alpha.1/LorexisVault_0.1.0-alpha.1_x64_en-US.msi), 301 MB |
+| Ubuntu 22.04 or later | [DEB package](https://github.com/Web4everyone32/LorexisVault/releases/download/v0.1.0-alpha.1/LorexisVault_0.1.0-alpha.1_amd64.deb), 6 MB |
+| Fedora | [RPM package](https://github.com/Web4everyone32/LorexisVault/releases/download/v0.1.0-alpha.1/LorexisVault-0.1.0-alpha.1-1.x86_64.rpm), 6 MB |
+
+The Windows files are large because they contain Microsoft's WebView2 installer. Windows warns about them, because they are not signed.
+
+Check a file before you install it. The release has [SHA-256 checksums](https://github.com/Web4everyone32/LorexisVault/releases/download/v0.1.0-alpha.1/SHA256SUMS), a [software bill of materials](https://github.com/Web4everyone32/LorexisVault/releases/download/v0.1.0-alpha.1/LorexisVault_0.1.0-alpha.1_sbom.cdx.json) and GitHub build attestations. [Download and install](docs/DESKTOP_DOWNLOAD.md) explains the check, the warnings and the installation. The [release notes](docs/releases/v0.1.0-alpha.1.md) list the known issues.
 
 An AppImage is built and tested but not offered yet, because the license notices of some system libraries in it are missing. The application does not update itself. Other systems are not supported; [macOS is deferred indefinitely](docs/archive/macos/README.md).
 
