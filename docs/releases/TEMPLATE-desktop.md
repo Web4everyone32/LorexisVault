@@ -3,7 +3,7 @@
 
 # LorexisVault {{version}} (experimental)
 
-This is an experimental prerelease of the LorexisVault desktop application, an offline password and secrets manager. **It has had no external security audit.** Do not make it the only place where you keep a password you cannot afford to lose.
+This is an experimental prerelease of the LorexisVault desktop application, an offline password and secrets manager. **It has had no external security audit.** Do not store real passwords, recovery codes, private keys or API tokens in it yet. Try it with made-up data.
 
 ## Before you install
 

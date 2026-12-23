@@ -1,6 +1,6 @@
 # Download and install LorexisVault for desktop
 
-LorexisVault is experimental. No external security audit has been done. Do not make it the only place where you keep a password you cannot afford to lose.
+LorexisVault is experimental. No external security audit has been done. Do not store real credentials in it yet. Try it with made-up data.
 
 Download only from [GitHub Releases](https://github.com/Web4everyone32/LorexisVault/releases). If no desktop release is listed there, none has been published. The application works offline and does not check for updates. Look at the releases page for new versions.
 

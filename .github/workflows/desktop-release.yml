@@ -596,4 +596,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag \
-            --title "LorexisVault $VERSION (experimental)" --notes-file notes/notes.md release/*
+            --title "LorexisVault Desktop v$VERSION — Experimental Preview" --notes-file notes/notes.md release/*

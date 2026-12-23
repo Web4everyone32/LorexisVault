@@ -1,119 +1,112 @@
 # LorexisVault
 
-**An open-source, offline-first password and secrets manager under development in Rust.**
+**An open-source, offline-first desktop password and secrets manager with a Rust core.**
 
-[Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Releases](https://github.com/Web4everyone32/LorexisVault/releases) · [Apache 2.0](LICENSE)
+[![CI](https://github.com/Web4everyone32/LorexisVault/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Web4everyone32/LorexisVault/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Web4everyone32/LorexisVault?include_prereleases&label=release)](https://github.com/Web4everyone32/LorexisVault/releases)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-LorexisVault aims to let you manage passwords and developer credentials on your own device, even without an internet connection. The first goal is a local vault you can create, lock, back up and restore from the command line. Later milestones add post-quantum key exchange for sharing, optional self-hosted sync and controlled access for applications and AI agents.
+[Download](docs/DESKTOP_DOWNLOAD.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+LorexisVault keeps passwords and notes in one encrypted file on your own computer. It needs no account, makes no network connections of its own, and works offline.
 
 > [!WARNING]
-> **Early development.** The current `lvault` CLI exposes help and version information. Use synthetic data only. Keep real passwords, recovery codes, private keys and API tokens out of development builds, test fixtures, issues and logs.
+> **Experimental software.** LorexisVault has had no external security audit, and its packages are not signed. Do not store real passwords, recovery codes, private keys or API tokens in it yet. Try it with made-up data.
 
-## Try the CLI
+![The LorexisVault workspace in the dark theme, with made-up entries](docs/assets/screenshots/vault-dark.png)
 
-Install [Git](https://git-scm.com/) and the [stable Rust toolchain](https://rustup.rs/) with Cargo. Run these commands from a terminal.
+<details>
+<summary>More screenshots</summary>
+
+All of them show the real application with made-up data.
+
+![The workspace in the light theme](docs/assets/screenshots/vault-light.png)
+![The password generator](docs/assets/screenshots/generator-dark.png)
+![The unlock screen](docs/assets/screenshots/unlock.png)
+
+</details>
+
+## Install
+
+Published versions are on [GitHub Releases](https://github.com/Web4everyone32/LorexisVault/releases). [Download and install](docs/DESKTOP_DOWNLOAD.md) explains which file to choose, how to check it, and the warnings your system shows for unsigned software.
+
+| System | Packages |
+| --- | --- |
+| Windows, 64-bit Intel or AMD | EXE, MSI |
+| macOS 13.3 or later, Apple silicon and Intel | DMG |
+| Linux, 64-bit Intel or AMD | DEB, RPM |
+
+An AppImage is built and tested but not offered yet, because the license notices of some system libraries in it are missing. The application does not update itself.
+
+## What works today
+
+- Create, open, unlock and lock a vault, with automatic locking.
+- Logins and secure notes with favorites, categories, tags, custom fields, password history, search and a trash.
+- A password generator, and clipboard clearing after a time limit and on locking.
+- Verified encrypted backups, and recovery packages that restore to a new vault.
+- Passphrase changes and vault key rotation.
+- Light and dark themes, and keyboard navigation.
+- `lvault`, a command line tool for the same vault files. It has no download yet; [build it from source](#build-from-source).
+
+## What is planned
+
+Importing from other tools, signed packages and updates, post-quantum key exchange for sharing, optional self-hosted sync, browser extensions, mobile applications, and controlled access for developer tools and AI agents. The engine that decides what an agent may do exists, but nothing uses it yet. None of the others is available. The [roadmap](ROADMAP.md) shows what is done and what is open.
+
+## Security
+
+| Area | Approach |
+| --- | --- |
+| Unlocking | Argon2id derives a key from the passphrase, which protects a randomly generated vault key. |
+| Storage | Records, including titles and other descriptive fields, are encrypted with AES-256-GCM in a SQLite file. |
+| Recovery packages | Encrypted with a separate passphrase in the age v1 format. |
+| Application | Keys and vault operations stay in Rust. The interface can call only a fixed list of commands and has no network access of its own. |
+
+Known limits:
+
+- Nobody can recover a forgotten passphrase.
+- The number of records, their padded sizes and the file's change times stay visible to someone who has the file.
+- An older copy of a vault still opens, and LorexisVault cannot tell that it is old.
+- Passphrases you type and values you reveal pass through the webview's memory, which cannot be wiped reliably.
+- A compromised computer can read an unlocked vault.
+
+See the [vault format](docs/security/VAULT_FORMAT.md), [recovery model](docs/security/RECOVERY_MODEL.md), [desktop design](docs/decisions/ADR-0011-desktop-application.md) and [known issues](docs/progress/KNOWN_ISSUES.md).
+
+## Build from source
+
+You need [Git](https://git-scm.com/), [Rust](https://rustup.rs/) 1.92 or later and a C compiler.
 
 ```sh
 git clone https://github.com/Web4everyone32/LorexisVault.git
 cd LorexisVault
-cargo build --workspace --locked
-cargo run --locked -p lvault -- --help
-cargo run --locked -p lvault -- --version
+cargo run --release --locked -p lvault -- --help
 ```
 
-The last two commands print usage information and the CLI version. Neither requires a vault or credentials.
+The desktop application also needs [Node.js](https://nodejs.org/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
 
-## What we’re building
-
-| For | Planned workflow |
-| --- | --- |
-| Individuals | Generate a unique password, save it locally and restore the vault from an encrypted backup. |
-| Developers | Keep API keys separate by project and grant a specific process access to the credential it needs. |
-| Teams | Share selected credentials with verified recipients and review who has access. |
-| AI tool builders | Let an agent request an approved operation through the Model Context Protocol (MCP) without returning the underlying token to the model. |
-
-## Planned architecture
-
-The Rust core will own vault operations, key handling and access decisions. Desktop, mobile and browser clients will share that core. The local vault must remain usable when the sync service is unavailable.
-
-```mermaid
-flowchart TD
-    CLI[CLI] --> Core[Rust vault core]
-    Apps[Desktop and mobile] --> Core
-    Browser[Browser extension] --> Core
-    Agent[MCP client] --> Policy[Permission and approval checks]
-    Policy -->|Approved operation| Core
-    Policy -->|Denied| Stop[Reject request]
-    Core --> Keys[Local key management]
-    Core --> Store[Encrypted local records]
-    Store --> Backup[Encrypted backup]
-    Store -->|Optional| Sync[Self-hosted sync]
+```sh
+cd apps/desktop
+npm ci
+npm run tauri -- build
 ```
-
-For example, a developer could allow an agent to read a build status from one repository. The proposed integration would check the repository, operation and approval expiry, use the credential locally, and return only the permitted status fields. A request to reveal the token or access another repository would be denied.
-
-## Where post-quantum cryptography fits
-
-The design separates local storage from exchanging keys between devices. When you save a password, the client needs to encrypt a record. When you share it with a second device, the clients also need a way to establish a shared secret and verify the recipient.
-
-| Design area | Proposed approach |
-| --- | --- |
-| Unlocking | Use Argon2id to derive a key from the master passphrase and protect a randomly generated vault key. |
-| Local storage | Encrypt records and sensitive metadata with AES-256-GCM. Define nonce management and version the storage format. |
-| Device pairing and sharing | Use published hybrid protocols: RFC 10024 groups for TLS and the age `mlkem768x25519` recipient for files ([ADR 0004](docs/decisions/ADR-0004-post-quantum-protocols.md)). Verify device identities before sharing keys. |
-| Authenticity | Evaluate ML-DSA-87 signatures for device authorization and signed exports. |
-| Synchronization | Encrypt changes on the client, keep decryption keys off the server and document which metadata remains visible. |
-
-These are design targets. The protocol, library choices, recovery process and implementation still need testing and independent review. Post-quantum key exchange cannot protect an unlocked vault on a compromised device or undo a recipient’s earlier copy of a secret.
-
-Design references include [NIST FIPS 203 for ML-KEM](https://csrc.nist.gov/pubs/fips/203/final), [NIST FIPS 204 for ML-DSA](https://csrc.nist.gov/pubs/fips/204/final) and [RFC 9106 for Argon2](https://www.rfc-editor.org/rfc/rfc9106.html).
-
-## Packages and releases
-
-The following versions are **planned milestones**. Check [GitHub Releases](https://github.com/Web4everyone32/LorexisVault/releases) for published downloads and release notes.
-
-| Target | Planned distribution |
-| --- | --- |
-| `v0.0.1` | Cryptographic foundation and verification tests |
-| `v0.0.2` | Standalone CLI archives for Linux, macOS and Windows |
-| `v0.1.0` | Desktop installers and browser extensions |
-| `v0.2.0` | Additional authentication and security controls |
-| `v0.3.0` | Mobile testing builds and a self-hosted sync image on GitHub Container Registry |
-| `v0.4.0` | Rust, Python, TypeScript and Go SDKs |
-| `v0.5.0` | MCP server container image |
-| `v0.6.0` | Organization and team access controls |
-| `v0.9.0` | Release candidate for final verification |
-| `v1.0.0` | Stable release after independent review and resolution of release blockers |
-
-The release plan calls for signed artifacts, a signed SHA-256 checksum manifest, build provenance, a software bill of materials and upgrade instructions. Each release should explain which vault formats it can read and how to recover if migration fails.
-
-See the [full roadmap](ROADMAP.md) for the development phases and release criteria.
 
 ## Repository guide
 
 | Path | Purpose |
 | --- | --- |
-| [apps/cli](apps/cli/) | Entry point for the `lvault` command |
-| [crates/vault-core](crates/vault-core/) | Shared Rust library under development |
-| [Cargo.toml](Cargo.toml) | Workspace configuration |
-| [Cargo.lock](Cargo.lock) | Pinned dependency resolution for locked builds |
-| [.github](.github/) | GitHub project configuration |
+| [apps/desktop](apps/desktop/) | The desktop application: Tauri shell and React interface |
+| [apps/cli](apps/cli/) | The `lvault` command line tool |
+| [crates/vault-app](crates/vault-app/) | Sessions, entries, backup and settings for the desktop application |
+| [crates/vault-core](crates/vault-core/) | Unlocking, entries and key changes |
+| [crates/vault-crypto](crates/vault-crypto/), [crates/vault-format](crates/vault-format/) | Cryptography and the vault format |
+| [crates/vault-storage](crates/vault-storage/), [crates/vault-recovery](crates/vault-recovery/) | The SQLite file, backups and recovery packages |
+| [crates/vault-agent-auth](crates/vault-agent-auth/), [crates/vault-agent-store](crates/vault-agent-store/) | Agent authorization, not used by any command yet |
+| [docs](docs/) | Design decisions, security model, release process and progress |
 
 ## Contributing
 
-Start with the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Useful first contributions include checking the build instructions on a new platform, adding CLI tests and documenting how a failed restore should behave.
+Start with the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Trying the application on your system and reporting what you see is especially useful, because macOS and many Linux desktops have had little testing. Use made-up credentials in examples, and remove sensitive information from logs and screenshots.
 
-Run the workspace tests from the repository root.
-
-```sh
-cargo test --workspace --locked
-```
-
-For a bug report, include your operating system, Rust version, reproduction steps and expected behavior. Use invented credentials in examples and remove sensitive information from logs and screenshots.
-
-## Reporting a security issue
-
-Follow the [security policy](SECURITY.md) to report a suspected vulnerability privately. Keep sensitive details out of public issues and pull requests.
+Report a suspected vulnerability privately, as the [security policy](SECURITY.md) describes.
 
 ## License
 
