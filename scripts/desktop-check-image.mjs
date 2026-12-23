@@ -31,9 +31,12 @@ const palette = {
   ground: [[0x0c, 0x0f, 0x14], [0x0e, 0x13, 0x1c], [0x11, 0x1a, 0x2b], [0x17, 0x23, 0x3a]],
   teal: [[0x2d, 0xd4, 0xbf]],
   text: [[0xe7, 0xee, 0xf5]],
+  // The text of the light theme, which nobody can read here.
+  unreadable: [[0x10, 0x20, 0x2e]],
 };
-const counts = { ground: 0, teal: 0, text: 0 };
-const near = (row, at, wanted) => wanted.every((value, channel) => Math.abs(row[at + channel * sample] - value) <= 14);
+const counts = { ground: 0, teal: 0, text: 0, unreadable: 0 };
+const near = (row, at, wanted, reach) =>
+  wanted.every((value, channel) => Math.abs(row[at + channel * sample] - value) <= reach);
 let previous = Buffer.alloc(stride);
 for (let y = 0; y < height; y++) {
   const filter = raw[y * (stride + 1)];
@@ -55,7 +58,9 @@ for (let y = 0; y < height; y++) {
   }
   for (let at = 0; at < stride; at += step) {
     for (const [name, colors] of Object.entries(palette)) {
-      if (colors.some((wanted) => near(row, at, wanted))) counts[name]++;
+      // Its color is close to the ground, so only an exact match counts.
+      const reach = name === "unreadable" ? 2 : 14;
+      if (colors.some((wanted) => near(row, at, wanted, reach))) counts[name]++;
     }
   }
   previous = row;
@@ -65,9 +70,13 @@ for (let y = 0; y < height; y++) {
 const minimum = { ground: 0.3, teal: 0.0005, text: 0.0005 };
 const share = (name) => counts[name] / (width * height);
 const report = Object.keys(counts).map((name) => `${name} ${(share(name) * 100).toFixed(3)}%`).join(", ");
-const missing = Object.keys(counts).filter((name) => share(name) < minimum[name]);
+const missing = Object.keys(minimum).filter((name) => share(name) < minimum[name]);
 if (missing.length > 0) {
   console.error(`error: the ${width}x${height} image does not show the interface: ${report}; too little ${missing.join(" and ")}`);
+  process.exit(1);
+}
+if (share("unreadable") > 0.0003) {
+  console.error(`error: the ${width}x${height} image has text of the light theme on the dark one: ${report}`);
   process.exit(1);
 }
 console.log(`The ${width}x${height} image shows the interface: ${report}`);
