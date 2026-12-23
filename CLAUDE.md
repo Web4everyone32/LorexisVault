@@ -23,7 +23,3 @@
 ## Subagents
 
 Give each subagent exclusive files and an isolated worktree. The lead owns root Cargo metadata, the lockfile, AGENTS.md, this file, the roadmap, and docs/progress, and integrates and re-validates every contribution. An implementing agent never reviews its own work.
-
-## Before handoff
-
-Update docs/progress with verified facts, commit hashes, CI results, and the next executable tasks.

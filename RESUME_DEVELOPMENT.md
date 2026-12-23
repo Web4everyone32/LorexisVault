@@ -22,9 +22,9 @@ git status
 git pull --ff-only
 ```
 
-If `git pull` refuses because the local `main` has a commit that GitHub does not have, look at it with `git log origin/main..main`. The handover documents were committed locally first.
+If `git pull` refuses because the local `main` has a commit that GitHub does not have, look at it with `git log origin/main..main`.
 
-Then read [HANDOVER.md](HANDOVER.md), [next tasks](docs/progress/NEXT_TASKS.md) and [AGENTS.md](AGENTS.md).
+Then read [current state](docs/progress/CURRENT_STATE.md), [next tasks](docs/progress/NEXT_TASKS.md) and [AGENTS.md](AGENTS.md).
 
 ## 3. Restore the dependencies
 

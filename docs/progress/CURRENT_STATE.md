@@ -30,7 +30,3 @@ Independent AI reviews of the Rust half, the interface and the packaging have no
 ## Not verified
 
 fish completion syntax, interactive prompts in a Windows console, real FAT or exFAT volumes, and any MCP performance claim. No external security audit has taken place.
-
-## Continuation handoff
-
-Read [next tasks](NEXT_TASKS.md), [known issues](KNOWN_ISSUES.md), [test evidence](TEST_EVIDENCE.md), [CLAUDE.md](../../CLAUDE.md), and [AGENTS.md](../../AGENTS.md). Compare them with `git status`, `git worktree list`, and `git log`.

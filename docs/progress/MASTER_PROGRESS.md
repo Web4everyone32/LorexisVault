@@ -18,7 +18,7 @@ Phase 5 is in progress: encrypted records, vault creation, open and lock, transa
 
 Phase 26 covers capability, scope, approval, revocation, and interruption decisions in the pure engine. `vault-agent-store` keeps that state sealed and shared between processes, and its decoder rejects unknown capabilities, fields, and constraints. Phase 25 still owns end-to-end enforcement: the administrator surface, transport, and filtering. See [agent authorization](../security/AGENT_AUTHORIZATION.md).
 
-Phase 34's three checked items are the existing [contributor guide](../../CONTRIBUTING.md), [issue templates](../../.github/ISSUE_TEMPLATE/), and [pull request template](../../.github/pull_request_template.md). See [known issues](KNOWN_ISSUES.md) for blockers, [next tasks](NEXT_TASKS.md) for the handoff, and the [dependency register](DEPENDENCY_REGISTER.md) for deferred tooling.
+Phase 34's three checked items are the existing [contributor guide](../../CONTRIBUTING.md), [issue templates](../../.github/ISSUE_TEMPLATE/), and [pull request template](../../.github/pull_request_template.md). See [known issues](KNOWN_ISSUES.md) for blockers, [next tasks](NEXT_TASKS.md) for open work, and the [dependency register](DEPENDENCY_REGISTER.md) for deferred tooling.
 
 Phases 7, 8 and 10 have started through the desktop application. The checked items are covered by component tests, Rust tests and the end-to-end test of the built application. Open in Phase 10 are the security dashboard and accessibility testing with a screen reader. The Phase 8 item about clearing buffers stays open, because JavaScript strings cannot be wiped.
 
