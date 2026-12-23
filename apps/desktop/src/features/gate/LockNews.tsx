@@ -25,7 +25,9 @@ export function LockNews() {
     ended && changedElsewhere && !ended.ok && job.action
       ? {
           ...ended,
-          text: ended.uncertain ? "Your own last operation may not have been completed." : jobs[job.action].failed,
+          text: ended.uncertain
+            ? "Your own last operation may not have been completed."
+            : jobs[job.action].failed,
         }
       : ended;
   return (
