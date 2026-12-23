@@ -1,0 +1,82 @@
+name: Labels
+
+# Labels issues and pull requests with the fixed rules in .github/scripts/rules.mjs.
+#
+# Titles, descriptions and changed files come from the public. The script reads them from
+# the GitHub API and only compares them with patterns. Every job that can write checks out
+# the default branch, never the code of a pull request, so pull requests from forks are safe.
+
+on:
+  issues:
+    types: [opened, edited]
+  # This event runs the workflow of the default branch, with a token that may label pull
+  # requests from forks. Do not check out or run anything from the pull request here.
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  push:
+    branches: [main]
+    paths: [.github/labels.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: labels-${{ github.event.issue.number || github.event.pull_request.number || 'sync' }}
+  cancel-in-progress: false
+
+jobs:
+  issue:
+    name: Label the issue
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - &checkout
+        name: Check out the trusted scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Apply the rules
+        run: node .github/scripts/labels.mjs issue "$NUMBER" $OPENED
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          OPENED: ${{ github.event.action == 'opened' && '--opened' || '' }}
+
+  pull:
+    name: Label the pull request
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Reads the history of labels.
+      issues: read
+      pull-requests: write
+    steps:
+      - *checkout
+      - name: Apply the rules
+        run: node .github/scripts/labels.mjs pull "$NUMBER"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+
+  sync:
+    name: Create and correct labels
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - *checkout
+      - name: Compare labels.yml with the repository
+        run: node .github/scripts/labels.mjs sync
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

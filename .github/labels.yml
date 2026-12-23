@@ -1,0 +1,117 @@
+# The labels of this repository. The "Labels" workflow creates missing labels and
+# corrects colors and descriptions after a change here reaches main. It never deletes
+# or renames a label, and it leaves labels that are not listed alone.
+#
+# Keep one label on each line, as JSON. Descriptions may have 100 characters.
+
+# Type: what kind of work it is
+- {"name": "type: bug", "color": "d73a4a", "description": "Something does not work as described"}
+- {"name": "type: feature", "color": "2da44e", "description": "A new capability"}
+- {"name": "type: enhancement", "color": "a2eeef", "description": "An improvement to something that exists"}
+- {"name": "type: documentation", "color": "0075ca", "description": "Changes only documentation"}
+- {"name": "type: refactor", "color": "6e7781", "description": "Restructures code without changing behavior"}
+- {"name": "type: maintenance", "color": "6e7781", "description": "Upkeep of the repository, tools or configuration"}
+- {"name": "type: question", "color": "d876e3", "description": "Asks how something works"}
+- {"name": "type: performance", "color": "fbca04", "description": "Speed, memory or size"}
+- {"name": "type: regression", "color": "d73a4a", "description": "Worked in an earlier version and no longer does"}
+- {"name": "type: usability", "color": "a2eeef", "description": "Hard to use, understand or reach"}
+- {"name": "type: testing", "color": "5319e7", "description": "Adds or fixes tests"}
+- {"name": "type: build", "color": "6e7781", "description": "Compiling and packaging"}
+
+# Priority: set by maintainers only
+- {"name": "priority: critical", "color": "b60205", "description": "Data loss, or nobody can use the application"}
+- {"name": "priority: high", "color": "d93f0b", "description": "Affects many people and has no good workaround"}
+- {"name": "priority: medium", "color": "fbca04", "description": "Should be done, but there is a workaround"}
+- {"name": "priority: low", "color": "0e8a16", "description": "Nice to have"}
+
+# Status: where the work stands
+- {"name": "status: triage", "color": "ffd33d", "description": "New, and not yet looked at by a maintainer"}
+- {"name": "status: confirmed", "color": "ffd33d", "description": "A maintainer reproduced it or agrees with it"}
+- {"name": "status: planned", "color": "ffd33d", "description": "Accepted and intended for a later version"}
+- {"name": "status: in-progress", "color": "ffd33d", "description": "Someone is working on it"}
+- {"name": "status: blocked", "color": "ffd33d", "description": "Waiting for something else to happen first"}
+- {"name": "status: needs-review", "color": "ffd33d", "description": "A pull request that is waiting for its review"}
+- {"name": "status: needs-testing", "color": "ffd33d", "description": "Needs to be tried on more systems"}
+- {"name": "status: needs-information", "color": "ffd33d", "description": "The report lacks details that are needed to continue"}
+- {"name": "status: deferred", "color": "ffd33d", "description": "Set aside on purpose, with no date"}
+- {"name": "status: ready", "color": "ffd33d", "description": "Clear enough that anyone can start on it"}
+- {"name": "status: awaiting-feedback", "color": "ffd33d", "description": "Waiting for the author to answer or try a fix"}
+
+# Area: the part of the project
+- {"name": "area: rust-core", "color": "7057ff", "description": "The Rust libraries under crates/"}
+- {"name": "area: frontend", "color": "7057ff", "description": "Interface code under apps/desktop/src"}
+- {"name": "area: desktop", "color": "7057ff", "description": "The desktop application"}
+- {"name": "area: cli", "color": "7057ff", "description": "The lvault command line tool"}
+- {"name": "area: vault", "color": "7057ff", "description": "Vaults, entries and sessions"}
+- {"name": "area: encryption", "color": "7057ff", "description": "Cryptography and the vault format"}
+- {"name": "area: authentication", "color": "7057ff", "description": "Passphrases, unlocking and locking"}
+- {"name": "area: password-generator", "color": "7057ff", "description": "Generating passwords"}
+- {"name": "area: password-history", "color": "7057ff", "description": "Previous passwords of an entry"}
+- {"name": "area: secure-notes", "color": "7057ff", "description": "Secure notes"}
+- {"name": "area: backup-recovery", "color": "7057ff", "description": "Backups, recovery packages and restoring"}
+- {"name": "area: clipboard", "color": "7057ff", "description": "Copying and clearing the clipboard"}
+- {"name": "area: settings", "color": "7057ff", "description": "Application settings"}
+- {"name": "area: accessibility", "color": "7057ff", "description": "Keyboard use, screen readers, contrast and other barriers"}
+- {"name": "area: installer", "color": "7057ff", "description": "Installing, updating and removing the application"}
+- {"name": "area: dependencies", "color": "7057ff", "description": "Third-party packages and their versions"}
+- {"name": "area: ci-cd", "color": "7057ff", "description": "GitHub Actions and repository automation"}
+- {"name": "area: testing", "color": "7057ff", "description": "Automated tests and fixtures"}
+- {"name": "area: documentation", "color": "7057ff", "description": "Guides, reference pages and the README"}
+- {"name": "area: database", "color": "7057ff", "description": "SQLite schema and queries"}
+- {"name": "area: storage", "color": "7057ff", "description": "Reading, writing and publishing vault files"}
+- {"name": "area: search", "color": "7057ff", "description": "Searching and filtering entries"}
+- {"name": "area: user-interface", "color": "7057ff", "description": "How the interface looks and behaves"}
+- {"name": "area: packaging", "color": "7057ff", "description": "Building the EXE, MSI, DEB and RPM files"}
+- {"name": "area: release", "color": "7057ff", "description": "Versions, release notes and publishing"}
+
+# Platform
+- {"name": "platform: windows", "color": "00b8d9", "description": "Happens on Windows"}
+- {"name": "platform: linux", "color": "00b8d9", "description": "Happens on Linux"}
+- {"name": "platform: ubuntu", "color": "00b8d9", "description": "Happens on Ubuntu"}
+- {"name": "platform: fedora", "color": "00b8d9", "description": "Happens on Fedora"}
+- {"name": "platform: cross-platform", "color": "00b8d9", "description": "Happens on both Windows and Linux"}
+
+# Security: report vulnerabilities privately, never in an issue
+- {"name": "security", "color": "8b0000", "description": "Public security work. Report vulnerabilities privately"}
+- {"name": "security: hardening", "color": "8b0000", "description": "Adds protection without a known weakness"}
+- {"name": "security: audit", "color": "8b0000", "description": "Findings and follow-up of a published review"}
+- {"name": "security: dependencies", "color": "8b0000", "description": "A published advisory about a dependency"}
+- {"name": "security: review-required", "color": "8b0000", "description": "Touches security-sensitive code and needs a careful review"}
+- {"name": "privacy", "color": "8b0000", "description": "What the application reveals or stores about people"}
+
+# Community
+- {"name": "good first issue", "color": "7ee787", "description": "Small and well described, for a first contribution here"}
+- {"name": "help wanted", "color": "7ee787", "description": "Maintainers are looking for someone to do this"}
+- {"name": "beginner-friendly", "color": "7ee787", "description": "Needs little knowledge of the project, but may take longer"}
+- {"name": "discussion", "color": "7ee787", "description": "Open conversation before any decision"}
+- {"name": "needs feedback", "color": "7ee787", "description": "Opinions from other users are welcome"}
+- {"name": "duplicate", "color": "cfd3d7", "description": "This issue or pull request already exists"}
+- {"name": "invalid", "color": "e4e669", "description": "Not a problem in this project, or not enough to act on"}
+- {"name": "wontfix", "color": "ffffff", "description": "This will not be worked on"}
+- {"name": "contribution welcome", "color": "7ee787", "description": "Not planned by maintainers, but a pull request would be considered"}
+
+# Future development: ideas on the roadmap, not available today
+- {"name": "roadmap", "color": "c5def5", "description": "Belongs to a phase in ROADMAP.md"}
+- {"name": "research", "color": "c5def5", "description": "Needs investigation before it can be designed"}
+- {"name": "future enhancement", "color": "c5def5", "description": "An idea for later that is not on the roadmap yet"}
+- {"name": "mcp", "color": "c5def5", "description": "The planned, deferred MCP server"}
+- {"name": "dynamic-tool-discovery", "color": "c5def5", "description": "Tool discovery in the planned MCP server"}
+- {"name": "browser-extension", "color": "c5def5", "description": "Planned browser extensions"}
+- {"name": "mobile", "color": "c5def5", "description": "Planned mobile applications"}
+- {"name": "synchronization", "color": "c5def5", "description": "Planned sync between devices"}
+- {"name": "import-export", "color": "c5def5", "description": "Moving data from and to other tools"}
+- {"name": "internationalization", "color": "c5def5", "description": "Translations and regional formats"}
+
+# Size of a pull request: set automatically
+- {"name": "size: XS", "color": "ddf4ff", "description": "Up to 10 changed lines"}
+- {"name": "size: S", "color": "b6e3ff", "description": "11 to 50 changed lines"}
+- {"name": "size: M", "color": "80ccff", "description": "51 to 200 changed lines"}
+- {"name": "size: L", "color": "54aeff", "description": "201 to 500 changed lines"}
+- {"name": "size: XL", "color": "0969da", "description": "More than 500 changed lines"}
+
+# Pull requests
+- {"name": "dependencies", "color": "0366d6", "description": "Updates third-party packages"}
+- {"name": "breaking-change", "color": "b60205", "description": "Changes behavior that people or scripts rely on"}
+- {"name": "automated", "color": "6e7781", "description": "Opened by a bot"}
+- {"name": "review-required", "color": "ffd33d", "description": "Needs approval from a maintainer who knows this part"}
+- {"name": "documentation-only", "color": "0075ca", "description": "Changes nothing but documentation"}
