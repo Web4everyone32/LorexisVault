@@ -1,6 +1,6 @@
 # ADR 0012: Optimized MCP with dynamic tool discovery
 
-**Status** Accepted on 2026-12-23 by maintainer decision, as a direction for a future, deferred roadmap phase. Nothing is implemented and no dependency is added. It replaces the Code Mode direction of [ADR 0009](ADR-0009-mcp-and-code-mode.md). The security rules of ADR 0009 stay in force.
+**Status** Accepted on 2026-12-23 as a direction for a future, deferred roadmap phase. Nothing is implemented and no dependency is added. It replaces the Code Mode direction of [ADR 0009](ADR-0009-mcp-and-code-mode.md). The security rules of ADR 0009 stay in force.
 
 ## Context
 
@@ -25,7 +25,6 @@ The planned architecture is an ordinary MCP server that keeps context small by i
 9. **Audit log.** Each call is recorded without parameters or secrets. No MCP tool can read or change the log.
 10. **Compatibility.** Claude Desktop and Claude Code are the first test targets. The server uses standard `tools/list` and `tools/call`, so it needs no client-specific feature.
 11. **Measured claims only.** Benchmarks compare it with standard MCP for token use, latency, search quality and authorization. No improvement is claimed before results are published.
-
 12. **No generated code.** LorexisVault never runs AI-generated code, and no tool accepts code to run.
 
 This replaces Code Mode completely. Nothing in the design depends on it, and no client gets extra access by using it.
@@ -35,5 +34,5 @@ This replaces Code Mode completely. Nothing in the design depends on it, and no 
 - [Phase 25](../../ROADMAP.md#phase-25--optimized-mcp-with-dynamic-tool-discovery) holds the work. It is not part of any current release and does not block one.
 - Discovery adds round trips. With few tools, sending every definition may be cheaper, so the benchmarks must include small registries.
 - Some clients read the tool list only once. Those need a mode that lists every permitted tool.
-- The server SDK stays a reviewed candidate in the [dependency register](../progress/DEPENDENCY_REGISTER.md#mcp-sdk-review). Review it again when the phase starts.
+- The server SDK stays a reviewed candidate in the [dependency register](../DEPENDENCIES.md#mcp-sdk-review). Review it again when the phase starts.
 - How an unlocked vault serves this process is still undecided, and must be settled before any vault tool is built.

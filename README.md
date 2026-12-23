@@ -74,7 +74,7 @@ Known limits:
 - Passphrases you type and values you reveal pass through the webview's memory, which cannot be wiped reliably.
 - A compromised computer can read an unlocked vault.
 
-See the [vault format](docs/security/VAULT_FORMAT.md), [recovery model](docs/security/RECOVERY_MODEL.md), [desktop design](docs/decisions/ADR-0011-desktop-application.md) and [known issues](docs/progress/KNOWN_ISSUES.md).
+See the [vault format](docs/security/VAULT_FORMAT.md), [recovery model](docs/security/RECOVERY_MODEL.md), [desktop design](docs/decisions/ADR-0011-desktop-application.md) and [known issues](docs/KNOWN_ISSUES.md).
 
 ## Build from source
 
@@ -94,6 +94,8 @@ npm ci
 npm run tauri -- build
 ```
 
+The [development guide](docs/DEVELOPMENT.md) covers the tests, other checks and common problems.
+
 ## Repository guide
 
 | Path | Purpose |
@@ -105,7 +107,7 @@ npm run tauri -- build
 | [crates/vault-crypto](crates/vault-crypto/), [crates/vault-format](crates/vault-format/) | Cryptography and the vault format |
 | [crates/vault-storage](crates/vault-storage/), [crates/vault-recovery](crates/vault-recovery/) | The SQLite file, backups and recovery packages |
 | [crates/vault-agent-auth](crates/vault-agent-auth/), [crates/vault-agent-store](crates/vault-agent-store/) | Agent authorization, not used by any command yet |
-| [docs](docs/) | Design decisions, security model, release process and progress |
+| [docs](docs/) | Architecture, design decisions, security model, development and release guides |
 
 ## Contributing
 

@@ -1,6 +1,6 @@
 # ADR 0003 — SQLite as the encrypted vault container
 
-**Status** Accepted design direction. Implementation belongs to Phase 5.
+**Status** Accepted and implemented in `crates/vault-storage`.
 
 ## Context
 

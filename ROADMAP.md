@@ -1,12 +1,12 @@
-# LorexisVault — Master development roadmap
+# LorexisVault roadmap
 
 An open-source, offline-first desktop password and secrets manager built on a Rust core for individuals, developers, organizations and AI agents.
 
-**Desktop first.** The primary deliverable is an installable application for Windows and Linux. macOS is unsupported and deferred indefinitely ([archive](docs/archive/macos/README.md)). The `lvault` CLI is the developer interface. MCP and MCP Harbor are optional integrations, deferred to a later phase. Desktop work runs in parallel with remaining backend work ([ADR 0011](docs/decisions/ADR-0011-desktop-application.md)).
+**Desktop first.** The primary deliverable is an installable application for Windows and Linux. macOS is unsupported and deferred indefinitely ([archive](docs/archive/macos/README.md)). The `lvault` CLI is the developer interface. MCP and MCP Harbor are optional integrations, deferred to a later phase. See [ADR 0011](docs/decisions/ADR-0011-desktop-application.md) for the desktop decision.
 
-**Repository** `lorexis-vault` · **CLI** `lvault` · **Proposed license** Apache 2.0
+**Repository** `lorexis-vault` · **CLI** `lvault` · **License** Apache 2.0
 
-Check a task only when its implementation and verification evidence are available. See [master progress](docs/progress/MASTER_PROGRESS.md) for acceptance criteria, tests and unresolved risks.
+A checked task is implemented and tested. Phases are not strictly sequential, and the versions are goals without dates. See the [known issues](docs/KNOWN_ISSUES.md) for current limits and the [changelog](CHANGELOG.md) for what has been released.
 
 ## Release milestones
 
@@ -50,11 +50,13 @@ Each milestone can ship independently once its checks pass. Mark experimental bu
 
 Distribution references · [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) · [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
-## Proposed technology stack
+## Technology stack
+
+This covers existing and planned parts. The sections below show which are done.
 
 | Area | Choice |
 |---|---|
-| Core and CLI | Rust, Clap |
+| Core and CLI | Rust |
 | Desktop | Tauri 2, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide, Zustand |
 | Storage | SQLite with encrypted records |
 | Mobile | Kotlin and Swift with shared Rust core |
@@ -62,10 +64,10 @@ Distribution references · [GitHub Releases](https://docs.github.com/en/reposito
 | Local encryption | AES-256-GCM, Argon2id, HKDF |
 | Key establishment | Hybrid ML-KEM through published protocols: age `mlkem768x25519` (X-Wing) for recipient files and RFC 10024 groups for TLS ([ADR 0004](docs/decisions/ADR-0004-post-quantum-protocols.md)) |
 | Signatures | ML-DSA-87 |
-| Memory handling | Zeroize, Secrecy |
+| Memory handling | Zeroize |
 | Authentication | FIDO2, WebAuthn |
 | AI integration | MCP Harbor |
-| Verification | Cargo test, Proptest, cargo-fuzz, GitHub Actions |
+| Verification | Cargo test, Vitest, end-to-end tests, GitHub Actions. Planned: property-based tests and fuzzing |
 
 ## System architecture
 
@@ -227,19 +229,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [ ] Generate shell completions
 - [x] Support scripting without placing secrets in command arguments
 
-Proposed commands
-
-```sh
-lvault init
-lvault unlock
-lvault add
-lvault list
-lvault get
-lvault generate
-lvault backup
-lvault restore
-lvault lock
-```
+Run `lvault --help` for the commands that exist today.
 
 ## Stage III — User applications
 
@@ -595,57 +585,16 @@ flowchart TD
 - [ ] Document disaster recovery
 - [ ] Confirm independent review and resolution of release blockers
 
-## Proposed repository structure
+## Planned components
 
-```text
-lorexis-vault/
-├── Cargo.toml
-├── crates/
-│   ├── vault-core/
-│   ├── vault-crypto/
-│   ├── vault-pqc/
-│   ├── vault-keys/
-│   ├── vault-storage/
-│   ├── vault-auth/
-│   ├── vault-generator/
-│   ├── vault-policy/
-│   ├── vault-sync/
-│   ├── vault-sharing/
-│   ├── vault-audit/
-│   └── vault-recovery/
-├── apps/
-│   ├── desktop/
-│   ├── cli/
-│   ├── android/
-│   ├── ios/
-│   └── browser-extension/
-├── services/
-│   ├── sync-server/
-│   ├── mcp-server/
-│   └── policy-server/
-├── sdk/
-│   ├── rust/
-│   ├── python/
-│   ├── typescript/
-│   └── go/
-├── integrations/
-├── security/
-├── benchmarks/
-├── fuzz/
-├── tests/
-├── docs/
-├── examples/
-├── deployment/
-├── .github/
-├── ARCHITECTURE.md
-├── THREAT_MODEL.md
-├── CRYPTOGRAPHY.md
-├── SECURITY.md
-├── CONTRIBUTING.md
-├── ROADMAP.md
-├── LICENSE
-└── README.md
-```
+The [repository guide](README.md#repository-guide) lists what exists. Later phases may add these, each with its own boundary:
+
+| Area | Components |
+|---|---|
+| Crates | Post-quantum cryptography, key management, synchronization, sharing, audit |
+| Applications | Android, iOS, browser extension |
+| Services | Sync server, optional MCP server, policy server |
+| SDKs | Rust, Python, TypeScript, Go |
 
 ## Engineering principles
 
@@ -655,7 +604,7 @@ lorexis-vault/
 - Restrict AI agents to authorized operations.
 - Reject silent cryptographic downgrades and unverified updates.
 - Begin security testing with the first implementation phase.
-- Record acceptance criteria and verification evidence for every phase.
+- Mark work complete only when it is implemented and tested.
 - Treat the project as experimental pending independent security review.
 
 ## Development priorities

@@ -1,6 +1,6 @@
 # Threat model
 
-Scope covers the planned offline CLI vault and its local backups. Future device pairing, sync, and sharing are included only where they constrain current design. The current scaffold handles no vault data.
+Scope covers the offline desktop application, the `lvault` command line tool, and their vaults, backups and recovery packages. Future device pairing, sync and sharing are included only where they constrain the current design. No external security audit has taken place.
 
 | Asset | Security objective |
 | --- | --- |
@@ -14,7 +14,7 @@ Scope covers the planned offline CLI vault and its local backups. Future device 
 | Theft of an encrypted vault or backup | Protect independent vault keys with a passphrase-derived key or authorized recovery path. Verify with standard vectors and export and restore tests. Offline guessing remains possible, so document the importance of passphrase strength. |
 | Modified, truncated, or substituted storage | Authenticate ciphertext and bind it to vault, object, version, and intended purpose. Test cross-record and cross-vault substitution, altered headers, and truncated inputs. |
 | Untrusted or hostile file inputs | Reject unsupported versions and invalid lengths before allocation or derivation. Test oversized headers, resource requests, and malformed units. |
-| Crashes or concurrent writers | Use atomic storage transactions and a nonce design that accounts for failed writes and concurrent updates. Test crash recovery and concurrent writers before storage ships. |
+| Crashes or concurrent writers | Use atomic storage transactions and a nonce design that accounts for failed writes and concurrent updates. Tests cover crash recovery and concurrent writers. |
 | Accidental disclosure through diagnostics or OS facilities | Keep secrets out of arguments and logs, redact errors and debug output, shorten plaintext lifetimes, and test entry points using synthetic data. |
 | An AI agent, its generated code, or injected instructions through the optional MCP server | The server returns no secrets to the agent, authorizes every call independently of the client and its permission mode, requires out-of-band human approval bound to the exact operation, limits concurrency, rate, time, and result size, and never runs generated code. See [agent authorization](AGENT_AUTHORIZATION.md). Not implemented yet. |
 | Script injection into the desktop interface | Bundled content only, a strict content security policy, no plugin permissions, declared commands, and no command that returns more than one secret or accepts a path. An injected script in an unlocked session could still request fields one by one. |

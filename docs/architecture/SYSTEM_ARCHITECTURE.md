@@ -1,32 +1,53 @@
-# System architecture and product requirements
+# System architecture
 
-## Scope
-
-LorexisVault is an offline-first password and secrets manager. The first user is an individual or developer working on one trusted device. The CLI is the first client. Teams, remote synchronization, mobile and desktop clients, browser extensions, and agent-mediated access belong to later [roadmap milestones](../../ROADMAP.md).
-
-The existing CLI provides help and version output. The following requirements describe the planned foundation and offline vault.
-
-| Milestone | Requirement | Acceptance evidence |
-| --- | --- | --- |
-| v0.0.1 | Implement cryptographic operations through maintained libraries and scope key material to the operation that needs it. Version persisted formats and reject unsupported suites explicitly. | Known-answer tests for the supported library operations, malformed input and tamper rejection, and functional interoperability evidence for any claimed protocol. |
-| v0.0.1 | Document the format, attacker assumptions, supported key lifecycle, and recovery limits before a build handles user data. | Reviewed specifications with evidence linked to each accepted roadmap item. |
-| v0.0.2 | Create, unlock, manage, and lock a local vault without a network connection or account. | Create and reopen a synthetic vault, exercise credential operations, and test wrong-passphrase and locked-state behavior on supported systems. |
-| v0.0.2 | Keep credentials and sensitive metadata out of persistent plaintext, command-line arguments, diagnostics, and test artifacts. | Inspect database, sidecars, and command outputs using synthetic plaintext markers. Test error paths as well as successful operations. |
-| v0.0.2 | Back up and restore encrypted data without depending on a hosted service. Preserve the current vault if validation or restore fails. | Restore a synthetic backup into a separate destination, reject corrupted input, and verify that an interrupted operation preserves the last committed state. |
+LorexisVault is an offline-first password and secrets manager. Its first user is an individual or developer working on one trusted device. The desktop application is the main product ([ADR 0011](../decisions/ADR-0011-desktop-application.md)), and `lvault` offers the same vaults on the command line.
 
 ## Components
 
-The CLI handles argument parsing, protected input when implemented, and user-facing output. The core library owns vault operations and state transitions. Dedicated libraries will implement cryptographic adapters, key lifecycle, and persistence when those responsibilities land. The storage boundary accepts ciphertext and approved public metadata. Recovery and sync will use explicit operations on encrypted artifacts. See [crate boundaries](CRATE_BOUNDARIES.md) and [data flow](DATA_FLOW.md). AI agents reach the vault only through the optional, separate and deferred MCP server described in the [MCP architecture](MCP_ARCHITECTURE.md); the vault core has no MCP, LLM, or cloud dependency.
+```mermaid
+flowchart TD
+    UI[React interface] -->|Declared commands| Shell[Tauri shell in Rust]
+    Shell --> App[vault-app]
+    CLI[lvault] --> Core[vault-core]
+    CLI --> Storage[vault-storage]
+    CLI --> Recovery[vault-recovery]
+    App --> Core
+    App --> Storage
+    App --> Recovery
+    Core --> Crypto[vault-crypto]
+    Core --> Format[vault-format]
+    Storage --> File[(Encrypted vault file)]
+    Recovery --> Package[(Recovery package)]
+```
 
-## Existing password managers
+- The interface shows data and sends commands. It holds no vault logic, and Rust owns locking, dialogs, the clipboard and timers.
+- `vault-core` owns unlocking, records and key changes. It has no dependency on a user interface, SQLite, MCP, an LLM or a cloud service.
+- `vault-storage` receives ciphertext and a few approved public fields, and never a key.
+- `vault-agent-auth` and `vault-agent-store` decide what an AI agent may do. Nothing uses them yet. Agents will reach a vault only through the optional, deferred server in the [MCP architecture](MCP_ARCHITECTURE.md).
+
+[Crate boundaries](CRATE_BOUNDARIES.md) gives the responsibility of each crate, [data flow](DATA_FLOW.md) follows a vault from unlocking to backup, and [security boundaries](../security/SECURITY_BOUNDARIES.md) says what may cross between them.
+
+## Requirements
+
+| Requirement | How it is checked |
+| --- | --- |
+| Use maintained cryptographic libraries. Version every stored format and reject unknown versions and algorithms. | Known-answer tests, malformed and altered input, and an independent Python implementation in both directions |
+| Create, unlock, change and lock a vault without a network connection or an account. | Integration tests of the command line tool, and an end-to-end test of the built application |
+| Keep credentials and sensitive metadata out of plaintext files, arguments, diagnostics and test output. | Searches for synthetic markers in files, output and the page after locking |
+| Back up and restore without a hosted service, and keep the current vault if either fails. | Restores to a new file, damaged packages, and processes stopped in the middle of a write |
+
+## Lessons from other password managers
 
 | Product | Local storage and sync | Format and recovery lesson |
 | --- | --- | --- |
 | KeePass | A local encrypted database covers credentials and metadata. Copies of the database can be kept separately for backup. | Publish compatibility rules for each file version. Test restoring a copied encrypted vault with its original credentials. [KeePass security](https://keepass.info/help/base/security.html) · [KeePass FAQ](https://keepass.info/help/kb/faq.html) · [KDBX format](https://keepass.info/help/kb/kdbx.html) |
 | Bitwarden | Clients encrypt vault data around server-mediated sync. Exports can use the account encryption key or a separate password. | Separate sync availability from recovery. Document which key or passphrase is required to restore each export. [Bitwarden security whitepaper](https://bitwarden.com/help/bitwarden-security-white-paper/) · [Bitwarden export documentation](https://bitwarden.com/help/export-your-data/) |
 
-LorexisVault adopts a local vault as the first product target. Future sync follows a separate client-side encryption boundary. The file format and backup documentation must identify which metadata is encrypted, which versions can open each artifact, and which credentials a restore requires.
+LorexisVault therefore starts with a local vault. Any later sync will have its own client-side encryption boundary.
 
-## Open design decisions
+## Open design questions
 
-The supported key lifecycle and recovery mechanism, precise envelope encoding, algorithm suite selection, and test vectors belong in the security specifications. Persistent storage begins after the foundation. Treat downstream support and compatibility as unverified until representative implementations and fixtures exist.
+- How a vault moves to a later schema version.
+- Where to keep trusted state that can reveal an older copy of a vault.
+- How an unlocked vault is shared with a separate MCP server process.
+- Which container and signing context to use for [post-quantum signatures](../security/POST_QUANTUM.md).
