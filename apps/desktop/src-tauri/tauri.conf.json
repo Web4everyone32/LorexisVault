@@ -1,0 +1,97 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "LorexisVault",
+  "identifier": "io.github.web4everyone32.lorexisvault",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "LorexisVault",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 720,
+        "minHeight": 520,
+        "incognito": true,
+        "generalAutofillEnabled": false,
+        "zoomHotkeysEnabled": true,
+        "dragDropEnabled": false,
+        "backgroundColor": "#0d1117"
+      }
+    ],
+    "security": {
+      "capabilities": ["main"],
+      "freezePrototype": true,
+      "csp": {
+        "default-src": "'none'",
+        "script-src": "'self'",
+        "style-src": "'self'",
+        "font-src": "'self'",
+        "img-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'",
+        "object-src": "'none'"
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'unsafe-inline'",
+        "style-src": "'self' 'unsafe-inline'",
+        "connect-src": "ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "dmg", "app", "appimage", "deb", "rpm"],
+    "publisher": "LorexisVault contributors",
+    "license": "Apache-2.0",
+    "licenseFile": "../../../LICENSE",
+    "category": "Utility",
+    "homepage": "https://github.com/Web4everyone32/LorexisVault",
+    "copyright": "LorexisVault contributors, Apache License 2.0",
+    "shortDescription": "Offline password and secrets manager (experimental)",
+    "longDescription": "LorexisVault keeps passwords and secure notes in an encrypted vault file on this computer. It works offline and has no account or telemetry. This is experimental software without an external security audit.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "offlineInstaller" },
+      "wix": { "version": "0.1.0.1" },
+      "nsis": { "installMode": "currentUser" }
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.3",
+      "signingIdentity": "-",
+      "hardenedRuntime": true,
+      "files": { "Resources/third-party-notices.txt": "../src/generated/third-party-notices.txt" }
+    },
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "depends": ["libwebkit2gtk-4.1-0 (>= 2.40)"],
+        "files": { "/usr/share/doc/lorexis-vault/copyright": "../src/generated/third-party-notices.txt" }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/licenses/lorexis-vault/LICENSE": "../../../LICENSE",
+          "/usr/share/licenses/lorexis-vault/third-party-notices.txt": "../src/generated/third-party-notices.txt"
+        }
+      },
+      "appimage": {
+        "files": { "/usr/share/doc/lorexis-vault/copyright": "../src/generated/third-party-notices.txt" }
+      }
+    }
+  }
+}

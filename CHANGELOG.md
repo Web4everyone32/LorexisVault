@@ -1,9 +1,11 @@
 # Changelog
 
-LorexisVault uses [Semantic Versioning](https://semver.org/). The workspace version is `0.0.0` during development. Record user-visible changes under Unreleased and move them into a versioned section when a release is approved.
+LorexisVault uses [Semantic Versioning](https://semver.org/). The desktop application's prerelease and the workspace share one version. Record user-visible changes under Unreleased and move them into a versioned section when a release is approved.
 
 ## Unreleased
 
+- Added the LorexisVault desktop application for Windows, macOS and Linux: create, open, unlock and lock vaults; logins and secure notes with favorites, categories, tags, custom fields, search and trash; a password generator; verified backups and recovery packages; passphrase and key changes; automatic locking and clipboard clearing; light and dark themes; and keyboard navigation. It works offline and reads the same vault files as `lvault`.
+- Fixed a case on Linux and macOS where reading a vault's header could drop another operation's file lock in the same process, and made commits flush to the disk more strictly.
 - Added a pure Rust agent authorization engine with capability grants, operation-bound approvals, rate and concurrency accounting, revocation, and a kill switch.
 - Added sealed agent authorization state that several processes share, with call leases and a way to disable agents without unlocking the vault. No command uses it yet.
 

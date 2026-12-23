@@ -201,6 +201,51 @@ impl UnlockedVault {
         let manifest = v1::decode_object(&snapshot.header.sealed_manifest)?;
         let generation = KeyGeneration::try_from(snapshot.header.active_generation.get())?;
         let key = unwrap_slot(&snapshot.slot, passphrase)?;
+        Self::authenticate(snapshot, manifest, generation, key)
+    }
+
+    /// Authenticate a changed snapshot of the same vault with the key this
+    /// state already holds, without the passphrase.
+    ///
+    /// This is for a client whose vault file was changed by another program.
+    /// Success proves that a holder of the vault key wrote exactly these
+    /// rows. It does not prove that they are the newest rows: an older
+    /// snapshot of the same key generation and passphrase slot is accepted,
+    /// as it is by [`Self::unlock`].
+    ///
+    /// The manifest is bound to the passphrase slot, so an altered slot never
+    /// authenticates. A slot that was replaced by a real passphrase change
+    /// would, because the vault key stays the same. It is refused anyway: a
+    /// session does not outlive the passphrase it was opened with.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::Conflict`] for another vault, key generation, or
+    /// passphrase slot. Otherwise returns the errors of [`Self::unlock`] for
+    /// the same faults: [`VaultError::Format`] for malformed rows,
+    /// [`VaultError::UnlockFailed`] for a manifest that does not
+    /// authenticate, and [`VaultError::IntegrityFailure`] when the manifest
+    /// disagrees with the record rows.
+    pub fn reopen(&self, snapshot: &VaultSnapshot) -> Result<Self, VaultError> {
+        snapshot.validate_structure()?;
+        if snapshot.header.vault_id != self.vault_id
+            || snapshot.header.active_generation.get() != self.generation.get()
+            || snapshot.slot != self.slot
+        {
+            return Err(VaultError::Conflict);
+        }
+        let manifest = v1::decode_object(&snapshot.header.sealed_manifest)?;
+        Self::authenticate(snapshot, manifest, self.generation, self.key.duplicate())
+    }
+
+    /// Authenticate the manifest of a structurally valid snapshot under `key`
+    /// and require the visible rows to match it.
+    fn authenticate(
+        snapshot: &VaultSnapshot,
+        manifest: EncryptedObject,
+        generation: KeyGeneration,
+        key: SecretKey,
+    ) -> Result<Self, VaultError> {
         let context = v1::manifest_context(
             &snapshot.header.vault_id,
             snapshot.header.active_generation,
@@ -283,6 +328,27 @@ impl UnlockedVault {
             .find(|row| &row.record_id == record_id)
             .ok_or(VaultError::RecordNotFound)?;
         self.open_record(row)
+    }
+
+    /// Authenticate and decrypt every record, in snapshot order.
+    ///
+    /// The snapshot is checked once, so this is much faster than calling
+    /// [`Self::read_record`] for each identifier, which checks all rows every
+    /// time.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first failure of [`Self::read_record`], and no contents.
+    pub fn read_all(
+        &self,
+        snapshot: &VaultSnapshot,
+    ) -> Result<Vec<(RecordId, RecordContents)>, VaultError> {
+        self.ensure_current(snapshot)?;
+        snapshot
+            .records
+            .iter()
+            .map(|row| Ok((row.record_id, self.open_record(row)?)))
+            .collect()
     }
 
     /// Authenticate every record in the snapshot.

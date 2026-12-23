@@ -1,6 +1,6 @@
 # Master progress
 
-The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight release workflow steps. Seventy-seven are complete and 276 remain. The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. Eleven of them cover the Phase 26 engine and its stored state.
+The [roadmap](../../ROADMAP.md) has 353 checklist items, including the eight release workflow steps. Ninety-three are complete and 260 remain. The foundation milestone (Phases 0–4) has 34 complete and 16 remaining. Eleven of them cover the Phase 26 engine and its stored state.
 
 ## Foundation gates
 
@@ -20,6 +20,8 @@ Phase 26 covers capability, scope, approval, revocation, and interruption decisi
 
 Phase 34's three checked items are the existing [contributor guide](../../CONTRIBUTING.md), [issue templates](../../.github/ISSUE_TEMPLATE/), and [pull request template](../../.github/pull_request_template.md). See [known issues](KNOWN_ISSUES.md) for blockers, [next tasks](NEXT_TASKS.md) for the handoff, and the [dependency register](DEPENDENCY_REGISTER.md) for deferred tooling.
 
+Phases 7, 8 and 10 have started through the desktop application on `feat/desktop-foundation`. The checked items are covered by component tests, Rust tests and the end-to-end test of the built application. Open in Phase 10 are the security dashboard, accessibility testing with a screen reader, and packages verified on all three systems. The Phase 8 item about clearing buffers stays open, because JavaScript strings cannot be wiped.
+
 ## Phase counts
 
 | Phase | Completed | Remaining |
@@ -31,10 +33,10 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 | 4 | 4 | 6 |
 | 5 | 9 | 1 |
 | 6 | 11 | 1 |
-| 7 | 0 | 10 |
-| 8 | 0 | 9 |
+| 7 | 1 | 9 |
+| 8 | 5 | 4 |
 | 9 | 7 | 2 |
-| 10 | 0 | 13 |
+| 10 | 10 | 3 |
 | 11 | 2 | 6 |
 | 12 | 0 | 9 |
 | 13 | 0 | 10 |
@@ -61,4 +63,4 @@ Phase 34's three checked items are the existing [contributor guide](../../CONTRI
 | 34 | 3 | 7 |
 | 35 | 0 | 10 |
 | Release workflow | 0 | 8 |
-| **Total** | **77** | **276** |
+| **Total** | **93** | **260** |

@@ -42,6 +42,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::backup::{Backup, StepResult};
@@ -90,6 +91,16 @@ const COMPARE_CHUNK: usize = 64 * 1024;
 const SQLITE_HEADER_BYTES: usize = 100;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(test)]
+type RetryHook = Box<dyn FnMut()>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs on this thread before each repeated header check.
+    static BEFORE_RETRY: std::cell::RefCell<Option<RetryHook>> =
+        const { std::cell::RefCell::new(None) };
+}
 
 thread_local! {
     /// Whether publishing on this thread treats hard links as unsupported.
@@ -346,7 +357,7 @@ impl VaultStore {
                 }
                 Err(_) => {
                     attempt += 1;
-                    std::thread::sleep(PREFLIGHT_PAUSE);
+                    pause_before_retry();
                 }
             }
         }
@@ -399,6 +410,7 @@ impl VaultStore {
     /// Returns a format error for missing, duplicate, or out-of-bounds rows,
     /// and [`StorageError::Busy`] if a writer holds the lock too long.
     pub fn load(&self) -> Result<VaultSnapshot, StorageError> {
+        let _gate = transaction_gate();
         let tx = self.conn.unchecked_transaction()?;
         let snapshot = read_snapshot(&tx)?;
         tx.commit()?;
@@ -425,6 +437,7 @@ impl VaultStore {
         if next.header.vault_id != base.header.vault_id {
             return Err(StorageError::Conflict);
         }
+        let _gate = transaction_gate();
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -478,7 +491,10 @@ impl VaultStore {
         let temp = TempFile::new(destination)?;
         {
             let mut target = open_connection(temp.path(), false)?;
-            copy_all(&self.conn, &mut target)?;
+            {
+                let _gate = transaction_gate();
+                copy_all(&self.conn, &mut target)?;
+            }
             let mode: String =
                 target.pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))?;
             if !mode.eq_ignore_ascii_case("delete") {
@@ -566,6 +582,11 @@ fn open_connection(path: &Path, read_only: bool) -> Result<Connection, StorageEr
 
 /// Apply the hardening settings that every connection uses. Extension
 /// loading is never enabled.
+///
+/// `EXTRA` and `fullfsync` make a commit survive power loss before it is
+/// reported. With a rollback journal the commit point is the journal's
+/// removal, and only `EXTRA` flushes the directory after it. `fullfsync`
+/// matters on macOS only. SQLite cannot flush directories on Windows.
 fn configure(conn: &Connection) -> Result<(), StorageError> {
     for (option, enabled) in [
         (DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true),
@@ -599,7 +620,8 @@ fn configure(conn: &Connection) -> Result<(), StorageError> {
     conn.busy_timeout(BUSY_TIMEOUT)?;
     conn.execute_batch(
         "PRAGMA trusted_schema = OFF;
-         PRAGMA synchronous = FULL;
+         PRAGMA synchronous = EXTRA;
+         PRAGMA fullfsync = ON;
          PRAGMA secure_delete = ON;
          PRAGMA cell_size_check = ON;
          PRAGMA max_page_count = 262144;",
@@ -607,16 +629,48 @@ fn configure(conn: &Connection) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// Check the header, pragmas, and exact schema under one read lock, after
-/// SQLite has recovered any hot journal.
+/// Check the pragmas and exact schema under a read lock, after SQLite has
+/// recovered any hot journal, and the recovered file's raw header after that
+/// lock is released.
+///
+/// The header is read through a separate handle, which must not happen while
+/// this connection holds a lock; see [`HEADER_GATE`]. Another process can
+/// therefore commit between the two checks and be caught halfway, so a failed
+/// header check is repeated, each time after waiting for the writer.
 fn verify(conn: &Connection, path: &Path) -> Result<(), StorageError> {
+    let mut attempt = 1;
+    loop {
+        verify_schema(conn)?;
+        let (header, len) = read_header(path)?;
+        let checked = check_rollback_header(&header)
+            .and_then(|()| preflight_snapshot(&header, len).map_err(preflight_error));
+        match checked {
+            Err(_) if attempt < PREFLIGHT_ATTEMPTS => {
+                attempt += 1;
+                pause_before_retry();
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Give another process time to finish a commit before a repeated check.
+fn pause_before_retry() {
+    #[cfg(test)]
+    BEFORE_RETRY.with_borrow_mut(|hook| {
+        if let Some(hook) = hook {
+            hook();
+        }
+    });
+    std::thread::sleep(PREFLIGHT_PAUSE);
+}
+
+/// Check the pragmas and exact schema in one read transaction. Its first read
+/// takes the shared lock and performs hot-journal recovery.
+fn verify_schema(conn: &Connection) -> Result<(), StorageError> {
+    let _gate = transaction_gate();
     let tx = conn.unchecked_transaction()?;
-    // The first read takes the shared lock and performs hot-journal recovery.
-    // While the lock is held, the main file holds the committed state.
     let entries: i64 = tx.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
-    let (header, len) = read_header(path)?;
-    check_rollback_header(&header)?;
-    preflight_snapshot(&header, len).map_err(preflight_error)?;
 
     let pragma = |name: &str| -> Result<i64, StorageError> {
         Ok(tx.pragma_query_value(None, name, |row| row.get(0))?)
@@ -866,9 +920,25 @@ fn refuse_wal_sidecars(path: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// Keeps this process's own file handles away from its SQLite locks.
+///
+/// On Unix, closing any handle to a file drops every POSIX lock the process
+/// holds on that file, including the locks of SQLite connections in other
+/// threads. Transactions hold this gate shared, and [`read_header`] holds it
+/// exclusively, so a header is never read while a transaction is open.
+static HEADER_GATE: RwLock<()> = RwLock::new(());
+
+/// Held for as long as a transaction may own a SQLite lock. Never take it
+/// twice in one thread, and never call [`read_header`] while holding it.
+fn transaction_gate() -> RwLockReadGuard<'static, ()> {
+    HEADER_GATE.read().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Read the first 100 bytes and the length from one handle. A short file
 /// yields a shorter header, which the preflight reports as truncated.
+/// The caller must not hold a transaction; see [`HEADER_GATE`].
 fn read_header(path: &Path) -> Result<(Vec<u8>, u64), StorageError> {
+    let _gate = HEADER_GATE.write().unwrap_or_else(PoisonError::into_inner);
     let file = File::open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
@@ -1283,6 +1353,171 @@ mod tests {
                 assert!(sql.is_none());
             }
         }
+    }
+
+    #[test]
+    fn commits_are_flushed_with_their_directory() {
+        let conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        for (name, expected) in [("synchronous", 3), ("fullfsync", 1)] {
+            let value: i64 = conn
+                .pragma_query_value(None, name, |row| row.get(0))
+                .unwrap();
+            assert_eq!(value, expected, "{name}");
+        }
+    }
+
+    /// On Unix, reading a header while a transaction is open in the same
+    /// process would silently drop the transaction's locks.
+    #[test]
+    fn a_header_is_not_read_while_a_transaction_is_open() {
+        let dir = scratch("header-gate");
+        let path = dir.join("synthetic.sqlite");
+        fs::write(&path, b"synthetic header").unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let gate = transaction_gate();
+        let reader = std::thread::spawn(move || {
+            sender
+                .send(read_header(&path).map(|(bytes, _)| bytes))
+                .unwrap();
+        });
+        assert!(receiver.recv_timeout(Duration::from_millis(200)).is_err());
+        drop(gate);
+        let bytes = receiver.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(bytes.unwrap(), b"synthetic header");
+        reader.join().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Run `operation` on another thread while a header read is in progress,
+    /// call `during`, and return the result, which must come only afterwards.
+    fn waits_for_header_read<R: Send + 'static>(
+        operation: impl FnOnce() -> R + Send + 'static,
+        during: impl FnOnce(),
+    ) -> R {
+        let (started, running) = std::sync::mpsc::channel();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let gate = HEADER_GATE.write().unwrap_or_else(PoisonError::into_inner);
+        let worker = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            sender.send(operation()).unwrap();
+        });
+        running.recv().unwrap();
+        let early = receiver.recv_timeout(Duration::from_millis(500)).is_ok();
+        if !early {
+            during();
+        }
+        drop(gate);
+        assert!(!early, "the operation did not wait");
+        let result = receiver.recv_timeout(Duration::from_secs(30)).unwrap();
+        worker.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn no_transaction_starts_while_a_header_is_read() {
+        let dir = scratch("transaction-gate");
+        let path = dir.join("vault.lvault");
+        let snapshot = synthetic_snapshot();
+        let store = VaultStore::create(&path, &snapshot).unwrap();
+
+        let (store, loaded) = waits_for_header_read(
+            move || {
+                let loaded = store.load();
+                (store, loaded)
+            },
+            || {},
+        );
+        let base = loaded.unwrap();
+
+        let mut next = base.clone();
+        next.records.clear();
+        let mut store = store;
+        let (store, committed) = waits_for_header_read(
+            move || {
+                let committed = store.commit(&base, &next);
+                (store, committed)
+            },
+            || {},
+        );
+        committed.unwrap();
+
+        let conn = open_connection(&path, false).unwrap();
+        waits_for_header_read(move || verify_schema(&conn), || {}).unwrap();
+
+        // A backup also reads the header of its copy, so waiting alone would
+        // not show that the copy itself waits: its file must still be empty.
+        let copy = dir.join("copy.lvault");
+        let destination = copy.clone();
+        waits_for_header_read(
+            move || store.backup_to(&destination),
+            || {
+                let temporary: Vec<u64> = fs::read_dir(&dir)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+                    .filter(|entry| entry.extension().is_some_and(|name| name == "tmp"))
+                    .map(|entry| fs::metadata(entry).unwrap().len())
+                    .collect();
+                assert_eq!(temporary, [0]);
+            },
+        )
+        .unwrap();
+        assert!(copy.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Count the repeated header checks of `check`, and write `repair` over
+    /// `path` before the last one permitted.
+    fn retries(path: &Path, repair: Option<Vec<u8>>, check: impl FnOnce()) -> u32 {
+        let count = std::rc::Rc::new(Cell::new(0));
+        let seen = std::rc::Rc::clone(&count);
+        let path = path.to_path_buf();
+        let hook: RetryHook = Box::new(move || {
+            seen.set(seen.get() + 1);
+            if let Some(bytes) = &repair
+                && seen.get() + 1 == PREFLIGHT_ATTEMPTS
+            {
+                fs::write(&path, bytes).unwrap();
+            }
+        });
+        BEFORE_RETRY.set(Some(hook));
+        check();
+        BEFORE_RETRY.set(None);
+        count.get()
+    }
+
+    /// Another process may be caught halfway through a commit.
+    #[test]
+    fn a_header_that_does_not_match_yet_is_read_again() {
+        let dir = scratch("header-retry");
+        let path = dir.join("vault.lvault");
+        drop(VaultStore::create(&path, &synthetic_snapshot()).unwrap());
+        let whole = fs::read(&path).unwrap();
+        let half = &whole[..whole.len() - 4096];
+        let invalid = StorageError::Format(FormatError::InvalidSnapshot);
+
+        // `verify` reads the header through its own path, so the connection
+        // can stay on the good file.
+        let conn = open_connection(&path, false).unwrap();
+        let other = dir.join("other.lvault");
+        for repaired in [true, false] {
+            let expected = if repaired { Ok(()) } else { Err(invalid) };
+            let repair = repaired.then(|| whole.clone());
+            fs::write(&other, half).unwrap();
+            let count = retries(&other, repair.clone(), || {
+                assert_eq!(verify(&conn, &other), expected);
+            });
+            assert_eq!(count, PREFLIGHT_ATTEMPTS - 1);
+
+            // The check before SQLite opens the file repeats as well.
+            fs::write(&other, half).unwrap();
+            let count = retries(&other, repair, || {
+                assert_eq!(VaultStore::open(&other).map(drop), expected);
+            });
+            assert_eq!(count, PREFLIGHT_ATTEMPTS - 1);
+        }
+        drop(conn);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     fn scratch(name: &str) -> PathBuf {

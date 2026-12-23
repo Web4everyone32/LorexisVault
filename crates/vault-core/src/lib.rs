@@ -9,6 +9,7 @@
 mod entry;
 mod key_generation;
 mod passphrase;
+mod password;
 mod vault;
 
 pub use entry::{
@@ -23,6 +24,10 @@ pub use key_generation::{KeyGeneration, KeyGenerationError};
 pub use passphrase::{
     MAX_PASSPHRASE_WORDS, MIN_PASSPHRASE_WORDS, MIN_WORDLIST_LEN, PassphraseError,
     generate_passphrase, generate_passphrase_with, passphrase_entropy_bits,
+};
+pub use password::{
+    DEFAULT_GENERATED_LENGTH, MAX_GENERATED_LENGTH, MIN_GENERATED_LENGTH, PasswordClasses,
+    PasswordError, generate_password,
 };
 pub use vault::{KdfProfile, RecordContents, Staged, UnlockedVault, VaultError};
 #[doc(hidden)]

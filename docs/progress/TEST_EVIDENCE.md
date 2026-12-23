@@ -169,3 +169,21 @@ Branch `feat/agent-state-store`, 2026-12-22, Windows 11, stable Rust 1.100.1 and
 | Independent development review (AI subagent, not an external audit) | PASSED after fixes | No uncommitted allow and no lost disable request found. Fixed: a full state could not be emptied, commits were not flushed with their directory, a flood test depended on disk speed, and records in another order were accepted. The fixes were not reviewed again |
 | Power loss after a commit | NOT RUN | The flush settings are tested, not their effect |
 | Linux and macOS | NOT RUN locally | See the pull request's hosted checks |
+
+## Desktop application
+
+Branch `feat/desktop-foundation`, 2026-12-23, Windows 11 and hosted runners.
+
+| Check | Outcome | Evidence |
+| --- | --- | --- |
+| Workspace formatting and strict Clippy | PASSED | Windows, `503b91e` |
+| Workspace tests, `--locked --no-fail-fast` | PASSED | Windows, `503b91e`: 593 passed, 0 failed, 3 ignored |
+| Interface: Biome, type check, 214 component tests, production build | PASSED | Windows, `46b6f65` |
+| End-to-end test of the built application on Linux | PASSED | Ubuntu 22.04, 20 steps with native dialogs, the clipboard, backup and restore: [run 51192028336](https://github.com/Web4everyone32/LorexisVault/actions/runs/51192028336). It drives a separate build with the private page context off, because the packaged application refuses automation |
+| End-to-end test of the built application on Windows | PARTLY | The same run passed 15 steps, then the test failed to type into an open dialog. Without native dialogs and the clipboard, 13 steps passed locally |
+| Secrets in the page after locking, and in files the application writes | PASSED | Steps of the end-to-end test, with synthetic values |
+| Accessibility rules (axe-core) in both themes | PASSED | Welcome, create and workspace pages. No screen reader was used |
+| Independent development review (AI subagents, not an external audit) | Rust half PASSED after fixes; interface and packaging recheck running | No critical finding. One release blocker, missing license notices, was fixed |
+| Third-party notices match the lockfiles | PASSED | `node scripts/desktop-notices.mjs --check`: 317 crates, 83 npm packages |
+| Installers on fresh machines, the release workflow, and an offline WebView2 installation | NOT RUN | |
+| End-to-end test on macOS | NOT RUN | The system webview has no WebDriver |

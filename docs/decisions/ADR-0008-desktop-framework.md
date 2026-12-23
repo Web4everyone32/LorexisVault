@@ -1,6 +1,6 @@
 # ADR 0008 — Desktop GUI toolkit for the v0.1.0 MVP
 
-**Status** Proposed on 2026-12-22. Not accepted. The open questions below need maintainer decisions before any dependency enters the workspace. This record changes no code and adds no dependency.
+**Status** Superseded on 2026-12-22 by [ADR 0011](ADR-0011-desktop-application.md): the maintainer chose Tauri 2. The comparison and measurements below are kept as background.
 
 ## Context
 

@@ -1,0 +1,22 @@
+[package]
+name = "vault-app"
+description = "Interactive session and vault operations for the LorexisVault desktop application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+vault-core = { path = "../vault-core" }
+vault-crypto = { path = "../vault-crypto" }
+vault-format = { path = "../vault-format" }
+vault-recovery = { path = "../vault-recovery" }
+vault-storage = { path = "../vault-storage" }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

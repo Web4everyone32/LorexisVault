@@ -90,7 +90,6 @@ impl AgentStateFile {
         let temp = TempFile::new(&self.path)?;
         {
             let mut conn = open_connection(temp.path(), false)?;
-            make_durable(&conn)?;
             conn.execute_batch(&script())?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute(
@@ -204,19 +203,8 @@ impl AgentStateFile {
         if patient {
             conn.busy_timeout(PATIENT_TIMEOUT)?;
         }
-        make_durable(&conn)?;
         Ok(conn)
     }
-}
-
-/// Makes a commit survive power loss before it is reported. With a rollback
-/// journal the commit point is the journal's removal, and only `EXTRA` flushes
-/// the directory after it; otherwise a spent use could come back.
-/// `fullfsync` matters on macOS only. SQLite cannot flush directories on
-/// Windows.
-fn make_durable(conn: &Connection) -> Result<(), StorageError> {
-    conn.execute_batch("PRAGMA synchronous = EXTRA; PRAGMA fullfsync = ON;")?;
-    Ok(())
 }
 
 fn check_len(sealed: &[u8]) -> Result<(), StorageError> {
@@ -292,22 +280,4 @@ fn read_row(conn: &Connection) -> Result<AgentStateRow, StorageError> {
         disable_requested: disable != 0,
         sealed_state,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn commits_are_flushed_with_their_directory() {
-        let conn = Connection::open_in_memory().unwrap();
-        crate::configure(&conn).unwrap();
-        make_durable(&conn).unwrap();
-        for (name, expected) in [("synchronous", 3), ("fullfsync", 1)] {
-            let value: i64 = conn
-                .pragma_query_value(None, name, |row| row.get(0))
-                .unwrap();
-            assert_eq!(value, expected, "{name}");
-        }
-    }
 }

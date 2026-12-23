@@ -1,6 +1,8 @@
 # LorexisVault — Master development roadmap
 
-An open-source, offline-first password and secrets manager built in Rust for individuals, developers, organizations and AI agents.
+An open-source, offline-first desktop password and secrets manager built on a Rust core for individuals, developers, organizations and AI agents.
+
+**Desktop first.** The primary deliverable is an installable application for Windows, macOS and Linux. The `lvault` CLI is the developer interface. MCP, Code Mode and MCP Harbor are optional integrations. Desktop work runs in parallel with remaining backend work ([ADR 0011](docs/decisions/ADR-0011-desktop-application.md)).
 
 **Repository** `lorexis-vault` · **CLI** `lvault` · **Proposed license** Apache 2.0
 
@@ -28,7 +30,7 @@ Each milestone can ship independently once its checks pass. Mark experimental bu
 | First target | Distribution channel | Planned downloads or packages |
 |---|---|---|
 | v0.0.2 | GitHub Releases | Standalone `lvault` CLI archives for Windows, macOS and Linux |
-| v0.1.0 | GitHub Releases | Windows MSI, macOS DMG, Linux AppImage and DEB |
+| v0.1.0 | GitHub Releases | Windows EXE and MSI, macOS DMG, Linux AppImage, DEB and RPM. Experimental pre-releases may ship earlier |
 | v0.1.0 | Browser stores | Browser extension builds with links from the release notes |
 | v0.3.0 | GitHub Packages via GHCR | Self-hosted sync server image with version tag and immutable digest |
 | v0.3.0 | Mobile distribution | Android and iOS builds through their respective testing channels |
@@ -53,7 +55,7 @@ Distribution references · [GitHub Releases](https://docs.github.com/en/reposito
 | Area | Choice |
 |---|---|
 | Core and CLI | Rust, Clap |
-| Desktop | Tauri 2, React, TypeScript, Tailwind CSS |
+| Desktop | Tauri 2, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide, Zustand |
 | Storage | SQLite with encrypted records |
 | Mobile | Kotlin and Swift with shared Rust core |
 | Backend | Axum, Tokio |
@@ -190,7 +192,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 7 — Secure information storage
 
-- [ ] Secure notes
+- [x] Secure notes
 - [ ] Payment cards
 - [ ] Identity documents
 - [ ] API keys
@@ -203,11 +205,11 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 8 — Authentication and session security
 
-- [ ] Authenticate master passphrases
-- [ ] Lock automatically
-- [ ] Expire sessions
-- [ ] Clear copied secrets from the clipboard
-- [ ] Mask sensitive fields
+- [x] Authenticate master passphrases
+- [x] Lock automatically
+- [x] Expire sessions
+- [x] Clear copied secrets from the clipboard
+- [x] Mask sensitive fields
 - [ ] Throttle local unlock attempts
 - [ ] Detect operating system locks
 - [ ] Clear sensitive buffers on lock
@@ -243,17 +245,17 @@ lvault lock
 
 ### Phase 10 — Desktop application
 
-- [ ] Build a Tauri shell
-- [ ] Guide onboarding
-- [ ] Create unlock screen
-- [ ] Build dashboard
-- [ ] Manage credentials
-- [ ] Add password generator
-- [ ] Edit secure notes
+- [x] Build a Tauri shell
+- [x] Guide onboarding
+- [x] Create unlock screen
+- [x] Build dashboard
+- [x] Manage credentials
+- [x] Add password generator
+- [x] Edit secure notes
 - [ ] Display security dashboard
-- [ ] Configure settings
-- [ ] Offer light and dark themes
-- [ ] Support keyboard shortcuts
+- [x] Configure settings
+- [x] Offer light and dark themes
+- [x] Support keyboard shortcuts
 - [ ] Test accessibility
 - [ ] Build for Windows, Linux and macOS
 

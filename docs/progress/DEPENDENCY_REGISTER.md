@@ -2,7 +2,7 @@
 
 ## Workspace dependencies
 
-The workspace has eight local members. `vault-agent-auth` has no dependencies, and `vault-agent-store` adds no registry package: it uses the locked `coset` for its CBOR encoding. The locked graph has 171 registry packages: 30 reviewed for `vault-crypto`, 16 added with `coset` for `vault-format`, and 125 added with `rusqlite` for `vault-storage` and `age` for `vault-recovery`. `vault-core` depends on the local format and crypto libraries and on the existing exact `zeroize` release, and has no `age` or SQLite dependency. The CLI remains dependency-free.
+The workspace has ten local members. The counts in this paragraph cover the members before the desktop application, which is reviewed [below](#desktop-stack-review). `vault-agent-auth` has no dependencies, and `vault-agent-store` adds no registry package: it uses the locked `coset` for its CBOR encoding. The locked graph has 171 registry packages: 30 reviewed for `vault-crypto`, 16 added with `coset` for `vault-format`, and 125 added with `rusqlite` for `vault-storage` and `age` for `vault-recovery`. `vault-core` depends on the local format and crypto libraries and on the existing exact `zeroize` release, and has no `age` or SQLite dependency. The CLI remains dependency-free.
 
 | Direct dependency | Version and enabled features | Purpose | Declared MSRV |
 | --- | --- | --- | --- |
@@ -16,6 +16,36 @@ The workspace has eight local members. `vault-agent-auth` has no dependencies, a
 | [coset](https://docs.rs/crate/coset/0.4.2) | 0.4.2, defaults disabled, used by `vault-format` and `vault-agent-store` | Standard COSE_Encrypt structures and RFC 9052 Enc_structure through the bounded `ciborium` decoder | 1.81 |
 
 Default features are disabled on all direct dependencies. RustCrypto publishes the algorithm and zeroization crates. The Rust Random Project publishes getrandom. Every locked registry artifact offered an MIT or Apache-2.0 license selection consistent with [the policy](../../deny.toml). See [ADR 0002](../decisions/ADR-0002-cryptographic-libraries.md).
+
+## Desktop stack review
+
+Reviewed on 2026-12-22 for [ADR 0011](../decisions/ADR-0011-desktop-application.md).
+
+| Direct dependency | Version and features | Purpose | Declared MSRV |
+| --- | --- | --- | --- |
+| [tauri](https://docs.rs/crate/tauri/2.13.1) | 2.13.1, defaults disabled, `wry`, `compression`, `common-controls-v6`, `x11` | Window, webview and command permissions | 1.92 |
+| [tauri-build](https://docs.rs/crate/tauri-build/2.8.1) | 2.8.1, defaults disabled | Build-time configuration and command manifest | 1.92 |
+| [serde](https://docs.rs/crate/serde/1.0.230) | 1.0.230, `derive` | Command arguments and results | 1.71 |
+| [rfd](https://docs.rs/crate/rfd/0.18.0) | 0.18.0, defaults disabled, `gtk3` | Native file dialogs | 1.92 |
+| [arboard](https://docs.rs/crate/arboard/3.7.0) | 3.7.0, defaults disabled, `wayland-data-control` | System clipboard, with the markers that ask history and sync to skip a value | 1.71 |
+| [serde_json](https://docs.rs/crate/serde_json/1.0.157) | 1.0.157 | Settings file in `vault-app` | 1.71 |
+
+- **Dialogs and clipboard**: these two bring 26 registry packages, mostly Wayland and X11 clients for Linux. `clipboard-win` and `error-code` are under BSL-1.0 and allowed by name in `deny.toml`. `rfd` uses GTK on Linux, without the portal's D-Bus packages.
+- **Advisories**: `cargo audit --deny warnings` reported none beyond the accepted RUSTSEC-2026-0374. Both 2026 Tauri IPC advisories are fixed in this line.
+- **Licenses**: five MPL-2.0 crates (`cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext`, `selectors`) and `target-lexicon` (Apache-2.0 WITH LLVM-exception) are allowed by name in `deny.toml`. Their sources are used unmodified.
+- **Build scripts**: 66 of the probe graph's new packages have one. A search of the larger scripts found commands that run only `rustc` or `git`, no network use, and writes only of generated build output. The small generated `-sys` scripts were sampled, not all read. `webview2-com-sys` links Microsoft's prebuilt WebView2 loader, which has no source in the package.
+- **Network**: `reqwest` appears in the lockfile for mobile targets only. No HTTP client is in the Windows, Linux or macOS dependency tree.
+- **Rejected**: `tauri-plugin-dialog` (needs Rust 1.94 and brings a file-system plugin) and `tauri-plugin-single-instance` (brings the unmaintained `zbus_names`, `zvariant` and `zvariant_derive`).
+
+### Interface packages
+
+`apps/desktop/package-lock.json` pins 282 packages with integrity hashes. `npm audit` reported no vulnerability. Every license is permissive, except build and test tools under MPL-2.0 (`lightningcss`, `axe-core`), and Inter under OFL-1.1. Install scripts are disabled; only `fsevents`, a macOS development helper, declares one. The bundled runtime packages are React, Radix UI, Zustand, Lucide, `clsx`, `tailwind-merge`, `class-variance-authority`, Inter and `@tauri-apps/api`. The shadcn components are copied into the repository. Its generator also added a package named `cn`, which was removed in favor of a local helper.
+
+The Tauri bundler downloads NSIS, WiX and the WebView2 installer on the build machine. It checks hashes of the first two. The WebView2 installer comes from a Microsoft address without a pinned hash.
+
+### Test and release tools
+
+`tauri-driver` 2.2.0 is installed from crates.io in CI only, for the Linux end-to-end test. The workflows use three GitHub actions, pinned by commit: `upload-artifact` v7.0.2, `download-artifact` v8.0.2 and `attest-build-provenance` v4.2.2. The RPM is checked in a Fedora 44 container pinned by digest. None of these is part of the application.
 
 ## COSE codec review
 

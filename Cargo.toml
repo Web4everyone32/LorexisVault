@@ -1,8 +1,23 @@
 [workspace]
 members = [
     "apps/cli",
+    "apps/desktop/src-tauri",
     "crates/vault-agent-auth",
     "crates/vault-agent-store",
+    "crates/vault-app",
+    "crates/vault-core",
+    "crates/vault-crypto",
+    "crates/vault-format",
+    "crates/vault-recovery",
+    "crates/vault-storage",
+]
+# Plain `cargo build` and `cargo test` skip the desktop application, which needs
+# the platform webview libraries. Use `--workspace` to include it.
+default-members = [
+    "apps/cli",
+    "crates/vault-agent-auth",
+    "crates/vault-agent-store",
+    "crates/vault-app",
     "crates/vault-core",
     "crates/vault-crypto",
     "crates/vault-format",
@@ -12,9 +27,9 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.92"
 license = "Apache-2.0"
 repository = "https://github.com/Web4everyone32/LorexisVault"
 publish = false

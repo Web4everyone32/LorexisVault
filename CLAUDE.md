@@ -10,7 +10,9 @@
 
 ## Build notes
 
-- The workspace MSRV is Rust 1.89 ([ADR 0006](docs/decisions/ADR-0006-sqlite-binding.md)).
+- LorexisVault is desktop first ([ADR 0011](docs/decisions/ADR-0011-desktop-application.md)). Its rules on secrets, IPC and paths apply to every desktop change.
+- The workspace MSRV is Rust 1.92, required by Tauri.
+- The desktop interface lives in `apps/desktop`: `npm ci`, then `npm run check`, `npm test`, `npm run build`, and `npm run tauri -- build`. Install scripts are disabled in `.npmrc`. Plain `cargo test` skips the desktop crate; `--workspace` includes it and needs WebKitGTK on Linux.
 - Bundled SQLite needs a C compiler. scrypt work factor 18 makes recovery tests slow in debug builds; do not lower production parameters to speed them up.
 - Python interoperability checks need `cryptography==49.0.0`: `cose_fixture.py`, `cose_fixture.py --verify-rust target/tmp/rust-v1-vault.json`, `age_fixture.py`, and `age_fixture.py --verify-rust target/tmp/rust-recovery.age`.
 

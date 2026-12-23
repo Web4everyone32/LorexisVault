@@ -46,6 +46,12 @@ jobs:
       - name: Set up stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 
+      - name: Install the webview libraries for the desktop application
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+
       - name: Check formatting
         run: cargo +stable fmt --all -- --check
 
@@ -130,8 +136,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # rusqlite 0.44.0 (bundled SQLite 3.54+) requires Rust 1.89; see ADR 0006.
-          - rust: 1.89.0
+          # Tauri 2.13 requires Rust 1.92; see ADR 0011.
+          - rust: 1.92.0
             packages: --workspace
     defaults:
       run:
@@ -153,6 +159,12 @@ jobs:
         run: rustup toolchain install "$MSRV" --profile minimal
         env:
           MSRV: ${{ matrix.rust }}
+
+      - name: Install the webview libraries for the desktop application
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
 
       - name: Build with the minimum supported Rust
         run: cargo "+$MSRV" build $PACKAGES --locked
@@ -199,3 +211,140 @@ jobs:
 
       - name: Check licenses, sources, and bans
         run: cargo +stable deny --locked check
+
+  desktop:
+    name: Desktop interface and bundle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            bundles: deb,rpm,appimage
+          - os: windows-latest
+            bundles: nsis,msi
+          - os: macos-latest
+            bundles: app,dmg
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the workflow commit
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up stable Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install the webview libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev rpm
+
+      - name: Install the locked interface dependencies
+        working-directory: apps/desktop
+        run: |
+          node --version
+          npm ci
+          npm audit --audit-level=low
+
+      - name: Check the third-party notices
+        if: runner.os == 'Linux'
+        run: |
+          cargo +stable fetch --locked
+          RUSTUP_TOOLCHAIN=stable node scripts/desktop-notices.mjs --check
+
+      - name: Check, test and build the interface
+        working-directory: apps/desktop
+        run: |
+          npm run check
+          npm test
+          npm run build
+
+      - name: Build the application packages
+        working-directory: apps/desktop
+        run: npm run tauri -- build --bundles ${{ matrix.bundles }} -- --locked
+
+      - name: List the packages
+        run: find target/release/bundle -maxdepth 2 -type f -exec ls -l {} +
+
+  # Drives the built application with its real vault service, native file
+  # dialogs and system clipboard. macOS has no WebDriver for its webview.
+  end-to-end:
+    name: Desktop end to end (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the workflow commit
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          git init
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up stable Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install the webview libraries and the desktop tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            webkit2gtk-driver xvfb xauth openbox xdotool xclip
+          cargo +stable install tauri-driver --version 2.2.0 --locked
+
+      - name: Build the application and the command line tool
+        run: |
+          cd apps/desktop
+          npm ci
+          # Linux needs a build that allows automation; the packages do not.
+          config='{}'
+          if [ "$RUNNER_OS" = Linux ]; then config=$(node e2e/automation-config.mjs); fi
+          npm run tauri -- build --no-bundle --config "$config" -- --locked
+          cd ../..
+          cargo +stable build --release --locked -p lvault
+
+      - name: Test the application
+        working-directory: apps/desktop
+        run: |
+          target=../../target/release
+          if [ "$RUNNER_OS" = Linux ]; then
+            # The file dialogs need a window manager to take the keyboard focus.
+            xvfb-run --auto-servernum --server-args='-screen 0 1400x900x24' bash -euc '
+              openbox &
+              sleep 1
+              node e2e/run.mjs "$1/lorexis-vault" "$1/lvault"' e2e "$target"
+          else
+            node e2e/run.mjs "$target/lorexis-vault.exe" "$target/lvault.exe"
+          fi
+
+      - name: Keep the screenshot of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-failure-${{ matrix.os }}
+          path: ${{ runner.temp }}/lorexis-e2e-failure.png
+          if-no-files-found: ignore
+          retention-days: 7
