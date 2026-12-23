@@ -4,7 +4,7 @@
 
 ## Decision
 
-LorexisVault is a desktop-first product. The primary deliverable is an installable password and secrets manager for Windows, macOS and Linux. `lvault` stays supported as the developer interface. MCP, Code Mode and MCP Harbor stay optional and separate.
+LorexisVault is a desktop-first product. The primary deliverable is an installable password and secrets manager for Windows and Linux. macOS was part of this decision until 2026-12-23, when the maintainer [deferred it indefinitely](../archive/macos/README.md); its source code stays. `lvault` stays supported as the developer interface. MCP, Code Mode and MCP Harbor stay optional and separate.
 
 The desktop application uses Tauri 2, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide and Zustand over the existing Rust crates.
 
@@ -43,4 +43,4 @@ The entry encoding has no kind field, and this decision does not change it. An e
 - **Licenses**: five MPL-2.0 crates and one Apache-2.0 WITH LLVM-exception crate are allowed by name in `deny.toml`. The two BSL-1.0 crates behind `arboard` are added by name with that dependency.
 - **WebView2** is embedded in the Windows installers as the offline installer, so that installation needs no network. That case has not been tested.
 - **Updates** are not checked. Signed updates need a private key held by the maintainer and network access, so the updater stays out of the build until both are decided. Experimental releases carry checksums, an SBOM and GitHub build attestations.
-- **Code signing** needs paid accounts. Until they exist, Windows and macOS builds are unsigned and the release notes must say so.
+- **Code signing** needs paid accounts. Until they exist, Windows builds are unsigned and the release notes must say so.

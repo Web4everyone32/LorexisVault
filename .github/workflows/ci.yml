@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         shell: bash
@@ -111,10 +111,6 @@ jobs:
       - name: Decrypt the Rust-written package with the reference age binary
         if: runner.os != 'Windows'
         run: |
-          # The macOS runner image has no Go.
-          if ! command -v go >/dev/null; then
-            brew install --quiet go
-          fi
           go version
           go install filippo.io/age/cmd/age@v1.2.1
           "$INTEROP_PYTHON" crates/vault-format/tests/age_binary_interop.py --age "$(go env GOPATH)/bin/age" target/tmp/rust-recovery.age
@@ -224,8 +220,6 @@ jobs:
             bundles: deb,rpm,appimage
           - os: windows-latest
             bundles: nsis,msi
-          - os: macos-latest
-            bundles: app,dmg
     defaults:
       run:
         shell: bash
@@ -279,7 +273,7 @@ jobs:
         run: find target/release/bundle -maxdepth 2 -type f -exec ls -l {} +
 
   # Drives the built application with its real vault service, native file
-  # dialogs and system clipboard. macOS has no WebDriver for its webview.
+  # dialogs and system clipboard.
   end-to-end:
     name: Desktop end to end (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

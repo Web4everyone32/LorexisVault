@@ -207,6 +207,18 @@ describe("clipboard", () => {
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  test("a failure answered after a lock is shown on the unlock screen", async () => {
+    const { vault, user } = await copied();
+    let refuse = (_: unknown) => {};
+    vault.overrides.set("clipboard_clear", () => new Promise((_, reject) => (refuse = reject)));
+    await user.click(button("Clear now"));
+    vault.phase = "locked";
+    act(() => vault.emit("session-locked", "idle"));
+    await screen.findByLabelText("Welcome and unlock");
+    await act(async () => refuse({ code: "clipboard" }));
+    expect(screen.getByText(/copied value may still be there/)).toHaveRole("alert");
+  });
 });
 
 describe("focus in the editor", () => {

@@ -1,6 +1,8 @@
 # Security policy
 
-LorexisVault is in early development and has no supported production release.
+LorexisVault is experimental. It has had no external security audit, and no version is supported for production use. Do not store real credentials in it yet.
+
+Prereleases of the desktop application (`v0.1.0-alpha.N`) are published for testing. Only the newest one receives fixes, as a new version. There are no automatic updates, so watch the [releases page](https://github.com/Web4everyone32/LorexisVault/releases). The packages are not signed; [download and install](docs/DESKTOP_DOWNLOAD.md#check-the-file) explains how to check them.
 
 ## Report a vulnerability
 

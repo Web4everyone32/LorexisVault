@@ -1,6 +1,6 @@
 # Current state
 
-Updated 2026-12-23. `main` is at `9c42957`, the merge of [pull request 5](https://github.com/Web4everyone32/LorexisVault/pull/5). LorexisVault is desktop first ([ADR 0011](../decisions/ADR-0011-desktop-application.md)); the workspace MSRV is Rust 1.92 on the desktop branch. Nothing has been released; see [release status](RELEASE_STATUS.md).
+Updated 2026-12-23. LorexisVault is desktop first ([ADR 0011](../decisions/ADR-0011-desktop-application.md)); the workspace MSRV is Rust 1.92. [Pull request 6](https://github.com/Web4everyone32/LorexisVault/pull/6), the desktop application, is merged. The first prerelease, `v0.1.0-alpha.1`, is being prepared; see [release status](RELEASE_STATUS.md).
 
 ## Implemented on main
 
@@ -11,9 +11,9 @@ Updated 2026-12-23. `main` is at `9c42957`, the merge of [pull request 5](https:
 - `lvault`: the vault commands, protected prompts, configuration, and shell completions. `lvault --help` lists them.
 - `vault-agent-auth` and `vault-agent-store`: the agent authorization engine, and its sealed state shared between processes ([ADR 0010](../decisions/ADR-0010-agent-state-store.md)). No command uses them yet.
 
-## In progress
+## Desktop application
 
-[Pull request 6](https://github.com/Web4everyone32/LorexisVault/pull/6), branch `feat/desktop-foundation`, version `0.1.0-alpha.1`:
+Version `0.1.0-alpha.1`:
 
 - `vault-app`: the interactive service for sessions, entries, backup, recovery and settings.
 - `apps/desktop/src-tauri`: the window, 33 narrowly granted commands, native dialogs, clipboard and timers.
@@ -21,7 +21,7 @@ Updated 2026-12-23. `main` is at `9c42957`, the merge of [pull request 5](https:
 - `apps/desktop/e2e`: a test that drives the built application.
 - `scripts/desktop-*` and `desktop-release.yml`: packages, install checks, SBOM and a draft release.
 
-An independent AI review of the interface and packaging found one release blocker (missing third-party license notices) and several medium problems; the fixes are in progress. The review of the Rust half is still running.
+Independent AI reviews of the Rust half, the interface and the packaging have no critical or high finding open. They are not an external audit. The AppImage is built and tested but not released, because the notices of some system libraries in it are missing.
 
 ## Not implemented
 

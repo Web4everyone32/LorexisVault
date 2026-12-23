@@ -203,6 +203,11 @@ test("another program's change leaves no claim about which passphrase applies", 
   for (const outcome of [
     { ok: true, text: "Passphrase changed." },
     { ok: false, text: "Not changed. The latest version is loaded." },
+    {
+      ok: false,
+      uncertain: true,
+      text: "Unlock with the old passphrase, and if that fails, with the new one.",
+    },
   ]) {
     act(() => {
       const vault = vaultKey(useSession.getState().session?.vault);
@@ -211,6 +216,9 @@ test("another program's change leaves no claim about which passphrase applies", 
     lock("changed");
     expect(lockStatus()).toHaveTextContent(/another program changed/);
     expect(lockStatus()).not.toHaveTextContent(/Unlock with the|latest version/);
+    if (outcome.uncertain) {
+      expect(lockStatus()).toHaveTextContent(/Your own last operation may not have been completed/);
+    }
     lock("idle");
     expect(lockStatus()).toHaveTextContent(outcome.ok ? /Unlock with the new/ : /Unlock with the old/);
     act(() => useSession.getState().setSession(unlocked));

@@ -18,12 +18,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const desktop = join(root, "apps/desktop");
 const output = join(desktop, "src/generated/third-party-notices.txt");
 const manifest = join(desktop, "src-tauri/Cargo.toml");
-const TARGETS = [
-  "x86_64-pc-windows-msvc",
-  "x86_64-unknown-linux-gnu",
-  "aarch64-apple-darwin",
-  "x86_64-apple-darwin",
-];
+const TARGETS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"];
 const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index";
 // Development packages whose own code or CSS is copied into the bundle.
 const BUNDLED_TOOLS = ["tailwindcss", "vite", "rolldown"];
@@ -242,8 +237,8 @@ The lists cover every supported system. Some packages are used on one only.
 
 This file does not cover:
 - Programs that only build the application.
-- System libraries inside the AppImage, such as GTK and WebKitGTK. They come from
-  Ubuntu 22.04. The build tool copies the notices it finds for them into
+- System libraries inside the AppImage, which is built for testing and not released,
+  such as GTK and WebKitGTK. They come from Ubuntu 22.04. The build tool copies the notices it finds for them into
   usr/share/doc of the AppImage, and some are missing. The license texts they
   refer to are in usr/share/common-licenses. Run the AppImage with
   --appimage-extract to read them.

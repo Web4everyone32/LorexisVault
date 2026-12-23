@@ -13,12 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const APP = "lorexis-desktop";
-const TARGETS = [
-  "x86_64-pc-windows-msvc",
-  "x86_64-unknown-linux-gnu",
-  "aarch64-apple-darwin",
-  "x86_64-apple-darwin",
-];
+const TARGETS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"];
 const CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index";
 
 const options = {};
@@ -273,11 +268,11 @@ const document = {
       ),
       property(
         "gap",
-        "The AppImage also carries GTK, WebKitGTK and other system libraries copied from the Ubuntu 22.04 build machine. They are not listed.",
+        "The AppImage, which is not part of the release, also carries GTK, WebKitGTK and other system libraries copied from the Ubuntu 22.04 build machine. They are not listed.",
       ),
       property(
         "gap",
-        "The AppImage runtime at the start of the AppImage, and the NSIS stub and plugins and the WiX custom actions in the Windows installers, are not listed. The Tauri CLI downloads them.",
+        "The runtime at the start of the AppImage, and the NSIS stub and plugins and the WiX custom actions in the Windows installers, are not listed. The Tauri CLI downloads them.",
       ),
       property("gap", "The Rust standard library and the Microsoft C runtime linked into the application are not listed."),
     ],

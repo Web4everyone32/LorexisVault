@@ -3,11 +3,11 @@
 
 # LorexisVault {{version}} (experimental)
 
-This is an experimental prerelease of the LorexisVault desktop application, an offline password and secrets manager. **It has had no external security audit.** Do not make it the only place where you keep a password you cannot afford to lose.
+This is an experimental prerelease of the LorexisVault desktop application, an offline password and secrets manager. **It has had no external security audit.** Do not store real passwords, recovery codes, private keys or API tokens in it yet. Try it with made-up data.
 
 ## Before you install
 
-- The Windows and macOS files are **not signed** by a certificate authority or notarized by Apple. Your system will warn you. The Linux packages are not signed either.
+- The Windows files are **not signed** by a certificate authority, and Windows will warn you. The Linux packages are not signed either.
 - [Download and install](https://github.com/Web4everyone32/LorexisVault/blob/{{tag}}/docs/DESKTOP_DOWNLOAD.md) explains which file to choose, what the warnings mean, and how to check a file.
 - The application does not check for updates.
 - {{Offline installation: "Installing on Windows without WebView2 and without a network was tested on ..." or "... has not been tested."}}
@@ -17,7 +17,6 @@ This is an experimental prerelease of the LorexisVault desktop application, an o
 | System | Files | Checked on |
 | --- | --- | --- |
 | Windows x64 | EXE, MSI | {{Windows versions from the workflow run and manual tests}} |
-| macOS 13.3 or later, Apple silicon and Intel | DMG | {{macOS versions}} |
 | Linux x86-64 | DEB, RPM | {{distributions and versions}} |
 
 ## Changes

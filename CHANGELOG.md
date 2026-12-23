@@ -4,18 +4,23 @@ LorexisVault uses [Semantic Versioning](https://semver.org/). The desktop applic
 
 ## Unreleased
 
-- Added the LorexisVault desktop application for Windows, macOS and Linux: create, open, unlock and lock vaults; logins and secure notes with favorites, categories, tags, custom fields, search and trash; a password generator; verified backups and recovery packages; passphrase and key changes; automatic locking and clipboard clearing; light and dark themes; and keyboard navigation. It works offline and reads the same vault files as `lvault`.
-- Fixed a case on Linux and macOS where reading a vault's header could drop another operation's file lock in the same process, and made commits flush to the disk more strictly.
+Nothing yet.
+
+## 0.1.0-alpha.1 - 2026-12-23
+
+The first published version: an experimental prerelease of the desktop application. This section lists everything developed so far. The packages contain only the desktop application; `lvault` is built from source.
+
+- Added the LorexisVault desktop application for Windows and Linux: create, open, unlock and lock vaults; logins and secure notes with favorites, categories, tags, custom fields, search and trash; a password generator; verified backups and recovery packages; passphrase and key changes; automatic locking and clipboard clearing; light and dark themes; and keyboard navigation. It works offline and reads the same vault files as `lvault`.
+- Fixed a case on Linux where reading a vault's header could drop another operation's file lock in the same process, and made commits flush to the disk more strictly.
 - Added a pure Rust agent authorization engine with capability grants, operation-bound approvals, rate and concurrency accounting, revocation, and a kill switch.
 - Added sealed agent authorization state that several processes share, with call leases and a way to disable agents without unlocking the vault. No command uses it yet.
-
 - Established the Rust workspace, `lvault` help and version commands, and contributor documentation.
 - Documented architecture and foundation requirements for the first vault format and key lifecycle.
 - Added cross-platform validation and a local CLI packaging rehearsal.
 - Specified the v1 vault and recovery formats and added synthetic compatibility fixtures and framing checks.
 - Added a local cryptographic adapter for Argon2id, AES-256-GCM, HKDF-SHA-256, AES-256-KW/KWP, and operating-system randomness. The sealing interface generates a fresh content key and IV for each invocation.
 - Added the strict v1 COSE object, authenticated context, and manifest codecs using `coset`, verified in both directions against an independent Python implementation.
-- Added authenticated in-memory unlock, lock, record changes, passphrase change, and vault key rotation over complete v1 row sets. Durable storage is not yet implemented.
+- Added authenticated in-memory unlock, lock, record changes, passphrase change, and vault key rotation over complete v1 row sets.
 - Added a strict recovery header preflight and an independently generated synthetic age v1 recovery package.
 - Added SQLite vault storage with atomic compare-and-swap commits, recovery from interrupted writes, exact schema and version checks, and standalone backups.
 - Added age v1 recovery package encryption and decryption, verified in both directions against an independent implementation.

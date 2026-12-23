@@ -154,9 +154,15 @@ impl Shell {
 
     fn drop_copies(&self) {
         self.epoch.fetch_add(1, Ordering::SeqCst);
-        let cleared = hold(&self.clipboard).clear();
+        let (cleared, resolved) = {
+            let mut clipboard = hold(&self.clipboard);
+            let cleared = clipboard.clear();
+            let resolved =
+                cleared != Cleared::Failed && self.clear_failed.swap(false, Ordering::SeqCst);
+            (cleared, resolved)
+        };
         // The interface still shows that an earlier attempt failed.
-        if cleared != Cleared::Failed && self.clear_failed.swap(false, Ordering::SeqCst) {
+        if resolved {
             (self.notify)(Notice::Clipboard(cleared));
         }
     }
@@ -164,17 +170,20 @@ impl Shell {
     /// Clear the clipboard when due or after an idle lock. This may wait for
     /// another program, so it has a thread of its own.
     pub fn tend_clipboard(&self) {
-        let cleared = {
+        // `clear_failed` changes only while the clipboard is held, so a new copy
+        // cannot come between the result and its record.
+        let (cleared, failed, failed_before) = {
             let mut clipboard = hold(&self.clipboard);
-            if self.clear_wanted.swap(false, Ordering::SeqCst) {
+            let cleared = if self.clear_wanted.swap(false, Ordering::SeqCst) {
                 clipboard.clear()
             } else {
                 clipboard.tick()
-            }
+            };
+            let failed = cleared == Cleared::Failed;
+            let failed_before = self.clear_failed.swap(failed, Ordering::SeqCst);
+            (cleared, failed, failed_before)
         };
-        let failed = cleared == Cleared::Failed;
-        let failed_before = self.clear_failed.swap(failed, Ordering::SeqCst);
-        if cleared != Cleared::Nothing && !(failed && failed_before) {
+        if (cleared != Cleared::Nothing || failed_before) && !(failed && failed_before) {
             (self.notify)(Notice::Clipboard(cleared));
         }
     }
@@ -341,15 +350,25 @@ impl Shell {
         clipboard
             .copy(value.expose(), Duration::from_secs(seconds.into()))
             .map_err(|_| AppError::new(ErrorCode::Clipboard))?;
+        // The new value took the place of one that could not be cleared.
+        self.clear_failed.store(false, Ordering::SeqCst);
         Ok(Copied {
             clears_in_seconds: seconds,
         })
     }
 
     pub fn clear_clipboard(&self) -> Result<Cleared, AppError> {
-        match hold(&self.clipboard).clear() {
-            Cleared::Failed => Err(AppError::new(ErrorCode::Clipboard)),
-            cleared => Ok(cleared),
+        let mut clipboard = hold(&self.clipboard);
+        match clipboard.clear() {
+            Cleared::Failed => {
+                // The answer shows it, so what follows has to resolve it.
+                self.clear_failed.store(true, Ordering::SeqCst);
+                Err(AppError::new(ErrorCode::Clipboard))
+            }
+            cleared => {
+                self.clear_failed.store(false, Ordering::SeqCst);
+                Ok(cleared)
+            }
         }
     }
 
@@ -475,6 +494,33 @@ pub(crate) mod tests {
                 Notice::Clipboard(Cleared::Removed),
             ]
         );
+    }
+
+    #[test]
+    fn a_failure_that_was_answered_is_resolved_by_an_event() {
+        let (shell, fake, notices) = shell("answered");
+        shell.copy_value(secret("synthetic")).unwrap();
+        fake.with(|state| state.refuse = true);
+        assert!(shell.clear_clipboard().is_err());
+        fake.with(|state| state.refuse = false);
+        shell.drop_copies();
+        shell.tend_clipboard();
+        assert_eq!(
+            *notices.lock().unwrap(),
+            [Notice::Clipboard(Cleared::Removed)]
+        );
+    }
+
+    #[test]
+    fn a_new_copy_resolves_a_failure_without_an_event() {
+        let (shell, fake, notices) = shell("superseded");
+        shell.copy_value(secret("synthetic")).unwrap();
+        fake.with(|state| state.refuse = true);
+        assert!(shell.clear_clipboard().is_err());
+        fake.with(|state| state.refuse = false);
+        shell.copy_value(secret("another")).unwrap();
+        shell.tend_clipboard();
+        assert!(notices.lock().unwrap().is_empty());
     }
 
     #[test]

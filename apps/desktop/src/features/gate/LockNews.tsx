@@ -22,8 +22,13 @@ export function LockNews() {
   // operation cannot say which one applies or that the latest version is open.
   const changedElsewhere = reason === "changed";
   const outcome =
-    ended && changedElsewhere && !ended.ok && !ended.uncertain && job.action
-      ? { ...ended, text: jobs[job.action].failed }
+    ended && changedElsewhere && !ended.ok && job.action
+      ? {
+          ...ended,
+          text: ended.uncertain
+            ? "Your own last operation may not have been completed."
+            : jobs[job.action].failed,
+        }
       : ended;
   return (
     <div role="status" aria-label="Lock status" className="mb-4 grid gap-2 leading-snug empty:mb-0">

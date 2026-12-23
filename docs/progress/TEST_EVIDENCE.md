@@ -179,11 +179,12 @@ Branch `feat/desktop-foundation`, 2026-12-23, Windows 11 and hosted runners.
 | Workspace formatting and strict Clippy | PASSED | Windows, `503b91e` |
 | Workspace tests, `--locked --no-fail-fast` | PASSED | Windows, `503b91e`: 593 passed, 0 failed, 3 ignored |
 | Interface: Biome, type check, 214 component tests, production build | PASSED | Windows, `46b6f65` |
-| End-to-end test of the built application on Linux | PASSED | Ubuntu 22.04, 20 steps with native dialogs, the clipboard, backup and restore: [run 51192028336](https://github.com/Web4everyone32/LorexisVault/actions/runs/51192028336). It drives a separate build with the private page context off, because the packaged application refuses automation |
-| End-to-end test of the built application on Windows | PARTLY | The same run passed 15 steps, then the test failed to type into an open dialog. Without native dialogs and the clipboard, 13 steps passed locally |
+| End-to-end test of the built application on Linux | PASSED | Ubuntu 22.04, 20 steps with native dialogs, the clipboard, backup and restore, three times in a row: [run 51196010122](https://github.com/Web4everyone32/LorexisVault/actions/runs/51196010122). It drives a separate build with the private page context off, because the packaged application refuses automation |
+| End-to-end test of the built application on Windows | PASSED | The same 20 steps on three fresh hosted machines: [run 51201883303](https://github.com/Web4everyone32/LorexisVault/actions/runs/51201883303). Earlier runs failed because the test answered file dialogs unreliably; it now waits until the path has stayed in the name box |
 | Secrets in the page after locking, and in files the application writes | PASSED | Steps of the end-to-end test, with synthetic values |
 | Accessibility rules (axe-core) in both themes | PASSED | Welcome, create and workspace pages. No screen reader was used |
-| Independent development review (AI subagents, not an external audit) | Rust half PASSED after fixes; interface and packaging recheck running | No critical finding. One release blocker, missing license notices, was fixed |
-| Third-party notices match the lockfiles | PASSED | `node scripts/desktop-notices.mjs --check`: 317 crates, 83 npm packages |
-| Installers on fresh machines, the release workflow, and an offline WebView2 installation | NOT RUN | |
-| End-to-end test on macOS | NOT RUN | The system webview has no WebDriver |
+| Independent development review (AI subagents, not an external audit) | PASSED after fixes | No critical or high finding is open. One release blocker, missing license notices, was fixed; the AppImage is withheld because its notices are incomplete. The recheck at `b6e2f80` left five low items; their fixes were reviewed at `c41dbe5`, and the low items from that review were fixed and tested but not reviewed again |
+| Third-party notices match the lockfiles | PASSED | `node scripts/desktop-notices.mjs --check`: 290 crates, 83 npm packages for Windows and Linux at `a26dd92` |
+| Installing on Windows offline without WebView2 | NOT RUN | Hosted machines already have WebView2 |
+| Release workflow without publishing | PASSED | [Run 51232212028](https://github.com/Web4everyone32/LorexisVault/actions/runs/51232212028) at `28ee78a`: EXE and MSI on Windows Server 2025 (19 steps in the installed application), DMG on macOS 15 Intel and macOS 26 Apple silicon, DEB on Ubuntu 22.04 and 26.04, RPM on Fedora 44, and the withheld AppImage. Checksums verified after download |
+| All CI jobs on `main` | PASSED | [Run 51232142238](https://github.com/Web4everyone32/LorexisVault/actions/runs/51232142238) at `2012686`, after two attempts found no macOS machine |
