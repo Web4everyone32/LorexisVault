@@ -8,7 +8,7 @@ This guide takes a fresh clone to a tested build. Run the commands from the repo
 | --- | --- | --- |
 | [Rust](https://rustup.rs/) | 1.92 or later | Everything. The repository selects the stable toolchain with rustfmt and Clippy |
 | C compiler | MSVC C++ Build Tools on Windows, GCC or Clang on Linux | The bundled SQLite |
-| [Node.js](https://nodejs.org/) | 22.13 or later in the 22 series, or 24 | The desktop interface |
+| [Node.js](https://nodejs.org/) | 22.22.2 or later in the 22 series, or 24.15 or later | The desktop interface |
 | Python | 3, with `cryptography==49.0.0` | The independent format checks only |
 
 On Linux the desktop application also needs the WebKitGTK libraries. On Debian and Ubuntu:
