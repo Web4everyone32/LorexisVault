@@ -21,7 +21,7 @@ Updated 2026-12-23. `main` is at `9c42957`, the merge of [pull request 5](https:
 - `apps/desktop/e2e`: a test that drives the built application.
 - `scripts/desktop-*` and `desktop-release.yml`: packages, install checks, SBOM and a draft release.
 
-An independent AI review of the interface and packaging found one release blocker (missing third-party license notices) and several medium problems; the fixes are in progress. The review of the Rust half is still running.
+Independent AI reviews of the Rust half, the interface and the packaging have no critical or high finding open. They are not an external audit. The AppImage is built and tested but not released, because the notices of some system libraries in it are missing.
 
 ## Not implemented
 
