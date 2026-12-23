@@ -11,7 +11,7 @@ LorexisVault is experimental and has had no external security audit. This page l
 | Clipboard | Checking and clearing are separate system calls, so text that another program copies between them is lost. A program that hangs while it owns a Wayland clipboard can delay an unlock. |
 | Copy buffers during recovery | Streaming buffers are freed but not wiped. The records in them are still encrypted. |
 | Fields given as arguments | Titles, `--username`, `--url` and `--tag` appear in the shell history and process lists. `lvault` never takes a secret this way. |
-| File permissions on Windows | Vaults, backups and working files inherit the permissions of their folder. LorexisVault cannot set them. It warns when broad groups can read the file, but does not refuse. |
+| File permissions on Windows | Vaults, backups and working files inherit the permissions of their folder. LorexisVault cannot set them. The storage library can detect when broad groups can read a file, but the application and `lvault` do not show this yet, so keep vaults in a private folder. |
 | Visible metadata | The number of records, padded sizes and random identifiers can be read without the passphrase ([ADR 0007](decisions/ADR-0007-metadata-exposure.md)). |
 
 ## Files and storage
