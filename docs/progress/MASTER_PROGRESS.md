@@ -20,7 +20,7 @@ Phase 26 covers capability, scope, approval, revocation, and interruption decisi
 
 Phase 34's three checked items are the existing [contributor guide](../../CONTRIBUTING.md), [issue templates](../../.github/ISSUE_TEMPLATE/), and [pull request template](../../.github/pull_request_template.md). See [known issues](KNOWN_ISSUES.md) for blockers, [next tasks](NEXT_TASKS.md) for the handoff, and the [dependency register](DEPENDENCY_REGISTER.md) for deferred tooling.
 
-Phases 7, 8 and 10 have started through the desktop application. The checked items are covered by component tests, Rust tests and the end-to-end test of the built application. Open in Phase 10 are the security dashboard, accessibility testing with a screen reader, and packages verified on all three systems. The Phase 8 item about clearing buffers stays open, because JavaScript strings cannot be wiped.
+Phases 7, 8 and 10 have started through the desktop application. The checked items are covered by component tests, Rust tests and the end-to-end test of the built application. Open in Phase 10 are the security dashboard, accessibility testing with a screen reader, and packages verified on Windows and Linux. The Phase 8 item about clearing buffers stays open, because JavaScript strings cannot be wiped.
 
 ## Phase counts
 
