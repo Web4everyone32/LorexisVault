@@ -1,6 +1,6 @@
 # Current state
 
-Updated 2026-12-23. LorexisVault is desktop first ([ADR 0011](../decisions/ADR-0011-desktop-application.md)); the workspace MSRV is Rust 1.92. [Pull request 6](https://github.com/Web4everyone32/LorexisVault/pull/6), the desktop application, is merged. The first prerelease, `v0.1.0-alpha.1`, is being prepared; see [release status](RELEASE_STATUS.md).
+Updated 2026-12-23. LorexisVault is desktop first ([ADR 0011](../decisions/ADR-0011-desktop-application.md)); the workspace MSRV is Rust 1.92. [Pull request 6](https://github.com/Web4everyone32/LorexisVault/pull/6), the desktop application, is merged. The first prerelease, [v0.1.0-alpha.1](https://github.com/Web4everyone32/LorexisVault/releases/tag/v0.1.0-alpha.1), is published for Windows and Linux; see [release status](RELEASE_STATUS.md).
 
 ## Implemented on main
 

@@ -43,7 +43,7 @@ Each milestone can ship independently once its checks pass. Mark experimental bu
 - [ ] Run tests and dependency checks, then build from the tagged commit on each supported platform.
 - [ ] Test clean installation, upgrade, sample vault unlock and restore with synthetic credentials.
 - [ ] Sign the final artifacts. Attach a signed SHA-256 checksum manifest, software bill of materials and build provenance.
-- [ ] Draft release notes with supported architectures, changes, known issues, vault format compatibility and recovery instructions.
+- [x] Draft release notes with supported architectures, changes, known issues, vault format compatibility and recovery instructions.
 - [ ] Require maintainer approval before publishing packages and the matching GitHub Release.
 - [ ] Verify a fresh download against the trusted signing identity and signed checksum manifest. Confirm container digests and package links.
 - [ ] Document how to withdraw a faulty release and issue a corrected version without overwriting published artifacts.
@@ -257,7 +257,7 @@ lvault lock
 - [x] Offer light and dark themes
 - [x] Support keyboard shortcuts
 - [ ] Test accessibility
-- [ ] Build for Windows and Linux
+- [x] Build for Windows and Linux
 
 ### Phase 11 — Backup and recovery
 

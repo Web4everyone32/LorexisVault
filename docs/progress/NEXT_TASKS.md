@@ -1,6 +1,6 @@
 # Next tasks
 
-1. Finish pull request 6: review fixes, green hosted checks including the end-to-end test, and the [release criteria](RELEASE_STATUS.md). Then dry-run the desktop release workflow from `main` and publish the experimental prerelease.
+1. Collect reports about the published prerelease and fix what they show.
 2. Add the `lvault agent` administrator commands over [`AdminStore`](../../crates/vault-agent-store/src/lib.rs): identities and their tokens, grants, approvals, `disable`, and clock reset. Reseal the state in every command that rotates the vault key, and remove expired records.
 3. Report stale temporary files and work directories in `lvault doctor` and add a cleanup command.
 4. Add `lvault import`, the one required command that is missing.
