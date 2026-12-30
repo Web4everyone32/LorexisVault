@@ -1,6 +1,7 @@
 """Published vectors and misuse tests for the cryptographic adapter."""
 
 import copy
+import gc
 import pickle
 
 import pytest
@@ -12,6 +13,7 @@ from lorexisvault.crypto import (
     CryptoErrorKind,
     KeyWrapAlgorithm,
     Plaintext,
+    SecretBuffer,
     SecretKey,
     derive_passphrase_key,
     derive_scrypt_key,
@@ -175,7 +177,7 @@ def test_unwrap_kwp_rejects_valid_shorter_plaintext_with_same_wrapped_length() -
 
 def test_secrets_are_redacted_and_not_copied_or_serialized() -> None:
     secret = key(3)
-    opened = Plaintext(bytearray(b"synthetic secret"))
+    opened = Plaintext(SecretBuffer(b"synthetic secret"))
     assert repr(secret) == str(secret) == "SecretKey([redacted])"
     assert repr(opened) == "Plaintext([redacted])"
     for action in (copy.copy, copy.deepcopy, pickle.dumps):
@@ -187,16 +189,34 @@ def test_secrets_are_redacted_and_not_copied_or_serialized() -> None:
 
 
 def test_owned_buffers_are_overwritten() -> None:
-    buffer = bytearray(b"synthetic secret")
+    buffer = SecretBuffer(b"synthetic secret")
     with Plaintext(buffer) as opened:
         assert opened.expose_secret() == b"synthetic secret"
         with pytest.raises(TypeError):
             opened.expose_secret()[0] = 0
     assert buffer == bytes(16)
-    collected = bytearray(b"synthetic secret")
-    dropped = Plaintext(collected)
-    del dropped
-    assert collected == bytes(16)
+    with pytest.raises(ValueError, match="wiped"):
+        opened.expose_secret()
+
+
+def test_a_view_of_a_temporary_secret_stays_valid() -> None:
+    view = SecretKey(b"\x07" * 32).expose_secret()
+    gc.collect()
+    assert view == b"\x07" * 32
+
+
+def test_collected_buffers_are_overwritten(monkeypatch: pytest.MonkeyPatch) -> None:
+    wiped = []
+
+    def record(buffer: bytearray) -> None:
+        wiped.append(bytes(buffer))
+        buffer[:] = bytes(len(buffer))
+
+    monkeypatch.setattr(crypto, "wipe", record)
+    secret = SecretKey(b"\x07" * 32)
+    del secret
+    gc.collect()
+    assert b"\x07" * 32 in wiped
 
 
 def test_randomness_generates_distinct_keys() -> None:

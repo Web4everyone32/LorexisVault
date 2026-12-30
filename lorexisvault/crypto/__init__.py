@@ -4,9 +4,9 @@ This is the only package that imports ``cryptography``. Callers own format
 context, key separation, and write coordination.
 
 Python cannot guarantee that a secret leaves memory. Buffers owned by
-:class:`SecretKey` and :class:`Plaintext` are ``bytearray`` objects that are
-overwritten when they are wiped or collected, but the interpreter, the
-cryptographic library, and callers can hold copies that are not.
+:class:`SecretKey` and :class:`Plaintext` are overwritten when they are wiped
+or collected, but the interpreter, the cryptographic library, and callers can
+hold copies that are not.
 """
 
 import contextlib
@@ -55,21 +55,42 @@ def wipe(buffer: bytearray) -> None:
     buffer[:] = bytes(len(buffer))
 
 
+class SecretBuffer(bytearray):
+    """A buffer that is overwritten when it is collected.
+
+    A borrowed view keeps the buffer alive, so a view of a temporary secret
+    never turns into zeros while it is in use.
+    """
+
+    __slots__ = ()
+
+    def __del__(self) -> None:
+        wipe(self)
+
+
 class _Secret:
     """An owned buffer that is redacted, not copied or pickled, and wiped."""
 
     __slots__ = ("_buffer",)
 
-    def __init__(self, buffer: bytearray) -> None:
-        self._buffer = buffer
+    def __init__(self, buffer: SecretBuffer) -> None:
+        self._buffer: SecretBuffer | None = buffer
 
     def expose_secret(self) -> memoryview:
-        """Borrow the bytes, read-only, for an authorized operation."""
+        """Borrow the bytes, read-only, for an authorized operation.
+
+        Raises ``ValueError`` after :meth:`wipe`, so an overwritten key is
+        never used as a key of zeros.
+        """
+        if self._buffer is None:
+            raise ValueError("the secret was wiped")
         return memoryview(self._buffer).toreadonly()
 
     def wipe(self) -> None:
-        """Overwrite the owned buffer. The object must not be used afterwards."""
-        wipe(self._buffer)
+        """Overwrite and release the owned buffer."""
+        buffer, self._buffer = self._buffer, None
+        if buffer is not None:
+            wipe(buffer)
 
     def __enter__(self) -> Self:
         return self
@@ -81,11 +102,6 @@ class _Secret:
         trace: TracebackType | None,
     ) -> None:
         self.wipe()
-
-    def __del__(self) -> None:
-        buffer = getattr(self, "_buffer", None)
-        if buffer is not None:
-            wipe(buffer)
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}([redacted])"
@@ -108,7 +124,7 @@ class SecretKey(_Secret):
     def __init__(self, data: Buffer) -> None:
         if len(data) != KEY_BYTES:
             raise ValueError("a secret key has 32 bytes")
-        super().__init__(bytearray(data))
+        super().__init__(SecretBuffer(data))
 
     @classmethod
     def generate(cls) -> Self:
@@ -117,7 +133,7 @@ class SecretKey(_Secret):
 
     def duplicate(self) -> "SecretKey":
         """Copy the key into a new owned buffer."""
-        return SecretKey(self._buffer)
+        return SecretKey(self.expose_secret())
 
 
 class Plaintext(_Secret):
@@ -126,7 +142,7 @@ class Plaintext(_Secret):
     __slots__ = ()
 
     def __len__(self) -> int:
-        return len(self._buffer)
+        return len(self.expose_secret())
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,7 +194,7 @@ def _argon2id(
 
 
 def _derived(derive: Callable[[bytearray], object]) -> SecretKey:
-    output = bytearray(KEY_BYTES)
+    output = SecretBuffer(KEY_BYTES)
     failed = None
     try:
         derive(output)
@@ -187,11 +203,8 @@ def _derived(derive: Callable[[bytearray], object]) -> SecretKey:
     except Exception:
         failed = CryptoErrorKind.DERIVATION_FAILED
     if failed is not None:
-        wipe(output)
         raise CryptoError(failed)
-    key = SecretKey(output)
-    wipe(output)
-    return key
+    return SecretKey(output)
 
 
 def derive_subkey(key: SecretKey | Buffer, salt: bytes | None, context: bytes) -> SecretKey:
@@ -325,16 +338,15 @@ def _open(key: SecretKey, iv: bytes, aad: bytes, sealed: Buffer) -> Plaintext:
         len(iv) == IV_BYTES and len(sealed) >= TAG_BYTES, CryptoErrorKind.AUTHENTICATION_FAILED
     )
     failed = None
-    output = bytearray()
+    output = SecretBuffer()
     try:
-        output = bytearray(len(sealed) - TAG_BYTES)
+        output = SecretBuffer(len(sealed) - TAG_BYTES)
         AESGCM(key.expose_secret()).decrypt_into(iv, sealed, aad, output)
     except MemoryError:
         failed = CryptoErrorKind.ALLOCATION_FAILED
     except InvalidTag:
         failed = CryptoErrorKind.AUTHENTICATION_FAILED
     if failed is not None:
-        wipe(output)
         raise CryptoError(failed)
     return Plaintext(output)
 

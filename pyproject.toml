@@ -59,6 +59,7 @@ select = ["A", "ARG", "B", "C4", "E", "F", "I", "N", "PIE", "PT", "PTH", "RET", 
 ignore = [
     "RUF001", "RUF002", "RUF003", # Typographic characters in text are deliberate.
     "S101", # Assertions are used in tests and for internal invariants.
+    "S105", # Names such as INVALID_PASSPHRASE are not passwords.
     "TRY003", "TRY300", "TRY301",
 ]
 

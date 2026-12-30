@@ -42,6 +42,7 @@ class IoKind(enum.Enum):
     ALREADY_EXISTS = "entity already exists"
     INVALID_INPUT = "invalid input parameter"
     INVALID_DATA = "invalid data"
+    INVALID_FILENAME = "invalid filename"
     NOT_A_DIRECTORY = "not a directory"
     IS_A_DIRECTORY = "is a directory"
     DIRECTORY_NOT_EMPTY = "directory not empty"
@@ -60,6 +61,7 @@ _ERRNO = {
     errno.EPERM: IoKind.PERMISSION_DENIED,
     errno.EEXIST: IoKind.ALREADY_EXISTS,
     errno.EINVAL: IoKind.INVALID_INPUT,
+    errno.ENAMETOOLONG: IoKind.INVALID_FILENAME,
     errno.ENOTDIR: IoKind.NOT_A_DIRECTORY,
     errno.EISDIR: IoKind.IS_A_DIRECTORY,
     errno.ENOTEMPTY: IoKind.DIRECTORY_NOT_EMPTY,
@@ -67,13 +69,20 @@ _ERRNO = {
     errno.ENOSPC: IoKind.STORAGE_FULL,
     errno.EFBIG: IoKind.FILE_TOO_LARGE,
     errno.EBUSY: IoKind.RESOURCE_BUSY,
+    errno.ENOSYS: IoKind.UNSUPPORTED,
     errno.EOPNOTSUPP: IoKind.UNSUPPORTED,
     errno.ENOTSUP: IoKind.UNSUPPORTED,
 }
 
 
+_INVALID_NAME_WINERRORS = (123, 206)
+"""``ERROR_INVALID_NAME`` and ``ERROR_FILENAME_EXCED_RANGE``."""
+
+
 def io_kind(error: OSError) -> IoKind:
     """Classify an operating system error."""
+    if getattr(error, "winerror", None) in _INVALID_NAME_WINERRORS:
+        return IoKind.INVALID_FILENAME
     return _ERRNO.get(error.errno or 0, IoKind.OTHER)
 
 
