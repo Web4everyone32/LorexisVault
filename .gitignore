@@ -23,3 +23,14 @@ Thumbs.db
 # Logs and coverage
 *.log
 /coverage/
+
+# Python
+/.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+/build/
+/dist/

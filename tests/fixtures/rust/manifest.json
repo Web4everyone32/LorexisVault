@@ -1,0 +1,7 @@
+{
+  "vault_id": "504635cdac489ccf180bc765b2b08d14",
+  "agent_state_key": "b398ef76d6694be57408c41242c4ed4e3645f9963a9dfd28405c8b64a8eabf5f",
+  "vault_passphrase": "public synthetic rust vault passphrase",
+  "changed_passphrase": "public synthetic changed passphrase",
+  "recovery_passphrase": "public synthetic rust recovery passphrase"
+}
