@@ -297,6 +297,7 @@ def wix_source(tree: Path, version: str) -> str:
 <Component Id="StartMenuEntry" Guid="{uuid.uuid5(UPGRADE_CODE, "start menu entry")}">
 <Shortcut Id="StartMenuShortcut" {shortcut}/>
 <RemoveFolder Id="ProgramsFolder" On="uninstall"/>
+<RemoveFolder Id="InstallFolder" Directory="INSTALLDIR" On="uninstall"/>
 {value}"StartMenuEntry"/>
 </Component>
 </Directory>
@@ -419,14 +420,17 @@ def build_rpm() -> Path:
     set_modes(tree)
     top = fresh(WORK / "rpm-work")
     bundled = "|".join(
-        sorted({re.escape(Path(file).name) for file in files_in(tree) if ".so" in file})
+        # A backslash would need a different number of backslashes in front of it
+        # for each part of rpm that reads this, so dots stand for special letters.
+        sorted(
+            {re.sub(r"[^\w-]", ".", Path(file).name) for file in files_in(tree) if ".so" in file}
+        )
     )
     # In a file, because the list is longer than a command may be.
     macros = top / "macros.spec"
     macros.write_text(
         f"%global app_version {linux_version(version)}\n%global tree {tree}\n"
-        # Two levels of the macro language read each backslash.
-        f"%global bundled {bundled.replace(chr(92), chr(92) * 4)}\n"
+        f"%global bundled {bundled}\n"
         + (ROOT / "packaging" / "linux" / f"{PACKAGE}.spec").read_text("utf-8"),
         encoding="utf-8",
     )

@@ -280,6 +280,10 @@ try {
     Invoke-Uninstall
     $gone = Wait-Until { -not (Test-Path -LiteralPath $installDir) -and @(Get-Registration).Count -eq 0 } 60
     $installed = -not $gone
+    if (-not $gone) {
+        Write-Output "Registrations left: $(@(Get-Registration).Count). Files left:"
+        Get-ChildItem -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+    }
     Assert-True $gone 'the installation folder and the uninstall registration are gone'
     $leftShortcuts = @($shortcuts | Where-Object { Test-Path -LiteralPath $_ })
     Assert-True ($leftShortcuts.Count -eq 0) "no shortcut remains $($leftShortcuts -join '; ')"
