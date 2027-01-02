@@ -30,7 +30,6 @@ jobs:
       # Terminal and shell checks must run on Linux: a skip fails the job there
       # instead of passing. fish is not installed on the runners.
       LVAULT_REQUIRE_INTERACTIVE_CHECKS: ${{ matrix.os != 'windows-latest' && '1' || '' }}
-      LVAULT_ALLOW_MISSING_FISH: '1'
       LOREXIS_REQUIRE_DESKTOP_CHECKS: '1'
     steps:
       - name: Check out the change
@@ -40,7 +39,7 @@ jobs:
 
       - name: Install the libraries of the browser engine and the test tools
         if: runner.os == 'Linux'
-        run: scripts/ci-linux-libraries.sh xvfb xauth xclip zsh
+        run: scripts/ci-linux-libraries.sh xvfb xauth xclip zsh fish
 
       - name: Set up Python
         run: scripts/ci-setup.sh dev

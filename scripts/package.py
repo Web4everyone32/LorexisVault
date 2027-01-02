@@ -376,13 +376,17 @@ def build_deb() -> Path:
     # dpkg-shlibdeps wants to run in a source package.
     source = fresh(WORK / "deb-source")
     (source / "debian").mkdir()
-    (source / "debian" / "control").write_text(f"Source: {PACKAGE}\n\nPackage: {PACKAGE}\n")
+    (source / "debian" / "control").write_text(
+        f"Source: {PACKAGE}\n\nPackage: {PACKAGE}\nArchitecture: amd64\n"
+    )
     # The theme plugins use GTK where it is present, and are skipped elsewhere.
     code = [path for path in machine_code(tree) if path.parent.name != "platformthemes"]
     folders = sorted({path.parent for path in code})
     result = run(
         "dpkg-shlibdeps",
         "-O",
+        # The libraries inside the package have no such information.
+        "--ignore-missing-info",
         *(f"-l{folder}" for folder in folders),
         *(f"-e{path}" for path in code),
         cwd=source,
