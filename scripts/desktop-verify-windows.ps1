@@ -275,6 +275,10 @@ try {
     Assert-True ($app.ExitCode -eq 0) "the exit code is 0 (found '$($app.ExitCode)')"
     $app = $null
 
+    # It is also the default installation folder of the EXE.
+    $kept = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $product
+    Assert-True (-not (Test-Path -LiteralPath $kept)) 'the application leaves no cache folder'
+
     Write-Output 'Uninstalling'
     Invoke-Uninstall
     $gone = Wait-Until { -not (Test-Path -LiteralPath $installDir) -and @(Get-Registration).Count -eq 0 } 60
