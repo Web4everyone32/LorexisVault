@@ -43,7 +43,7 @@ LorexisVault is experimental and has had no external security audit. This page l
 | Area | Limit |
 | --- | --- |
 | `LVAULT_VAULT` | Accepts relative paths and invisible characters, unlike the `vault` setting. |
-| fish completions and Windows consoles | The completion syntax for fish and the interactive prompts in a Windows console have no automated test. |
+| Windows consoles | The interactive prompts in a Windows console have no automated test. |
 | Passphrase generator | Not available, because no word list is included yet. |
 | Import | There is no `import` command yet. |
 
@@ -55,4 +55,4 @@ No command or server uses this engine yet. These limits must be settled before o
 | --- | --- |
 | Older state files | A valid older file is accepted. It revives spent uses, approvals and revoked grants until they expire. |
 | Growth | The state is limited to 1 MiB. Revoked identities stay in it, and many agents with full approval queues could fill the space kept free, which denies them until approvals expire. |
-| Key rotation | After a vault key is rotated, the state cannot be opened until `AdminStore::reseal` runs. No command calls it yet. |
+| Key rotation | After a vault key is rotated, the state cannot be opened until `AdminStore.reseal` runs. No command calls it yet. |
