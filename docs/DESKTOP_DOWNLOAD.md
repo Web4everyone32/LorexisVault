@@ -17,7 +17,7 @@ Download only from [GitHub Releases](https://github.com/Web4everyone32/LorexisVa
 
 The files are large because they contain the browser engine that draws the interface. They install nothing else and need no network, except that the Linux packages use some common system libraries.
 
-This guide describes the version in this repository. The published 0.1.0-alpha.1 differs: it uses WebView2 on Windows, which its installer contains, and WebKitGTK 4.1 on Linux. Its [release notes](releases/v0.1.0-alpha.1.md) have the details.
+This guide describes 0.2.0-alpha.1 and later. Version 0.1.0-alpha.1 differs: it uses WebView2 on Windows, which its installer contains, and WebKitGTK 4.1 on Linux. Its [release notes](releases/v0.1.0-alpha.1.md) have the details.
 
 There is no version for macOS. It is unsupported and [deferred indefinitely](archive/macos/README.md).
 

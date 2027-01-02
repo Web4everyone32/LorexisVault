@@ -111,6 +111,9 @@ INNER
     fail "the application does not show its interface; see $image"
   fi
   ok "the application shows its interface and stays open"
+  cache=${XDG_CACHE_HOME:-$HOME/.cache}/LorexisVault
+  [ ! -e "$cache" ] || fail "the application leaves a cache folder: $cache"
+  ok "the application leaves no cache folder"
 }
 
 installed_version() {

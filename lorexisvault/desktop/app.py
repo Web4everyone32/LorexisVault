@@ -160,6 +160,9 @@ def _prepare_engine() -> None:
         '--host-resolver-rules="MAP * ~NOTFOUND" '
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
     )
+    # Otherwise Qt makes a folder for compiled graphics programs. On Windows it is
+    # inside the default installation folder, which could then not be removed.
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DisableShaderDiskCache)
     register_scheme()
 
 

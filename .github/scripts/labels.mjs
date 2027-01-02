@@ -2,6 +2,7 @@
 //
 //   node labels.mjs issue <number> [--opened] [--dry-run]
 //   node labels.mjs pull <number> [--dry-run]
+//   node labels.mjs pulls [--dry-run]    every open pull request
 //   node labels.mjs sync [--dry-run]
 //
 // Needs GITHUB_TOKEN and GITHUB_REPOSITORY. It prints label names and counts, and never
@@ -93,9 +94,16 @@ export async function run(api, [command, ...rest]) {
     return;
   }
 
+  if (command === "pulls") {
+    for (const { number } of await api.list("/pulls?state=open")) {
+      await run(api, ["pull", String(number), ...rest]);
+    }
+    return;
+  }
+
   const number = Number(rest[0]);
   if (!["issue", "pull"].includes(command) || !Number.isSafeInteger(number) || number < 1) {
-    throw new Error("usage: labels.mjs issue|pull <number>, or labels.mjs sync");
+    throw new Error("usage: labels.mjs issue|pull <number>, or labels.mjs pulls|sync");
   }
   let wanted;
   if (command === "issue") {
