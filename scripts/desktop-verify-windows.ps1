@@ -179,6 +179,12 @@ function Invoke-Uninstall {
 try {
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($vault)) | Out-Null
     [IO.File]::WriteAllText($vault, $vaultText)
+    [IO.Directory]::CreateDirectory($settingsDir) | Out-Null
+    [IO.File]::WriteAllText($marker, $vaultText)
+    # The dark theme has fixed colors, which the image check knows. Without the
+    # protection, a screen capture can show the window.
+    $settingsText = '{ "theme": "dark", "hideFromCapture": false }'
+    [IO.File]::WriteAllText($settingsFile, $settingsText)
 
     $signature = Get-AuthenticodeSignature -LiteralPath $installerPath
     Write-Output "Installer signature: $($signature.Status)"
@@ -234,13 +240,6 @@ try {
         Assert-True ($target -eq $executable) 'the start menu entry opens the installed application'
     }
 
-    [IO.Directory]::CreateDirectory($settingsDir) | Out-Null
-    [IO.File]::WriteAllText($marker, $vaultText)
-    # The dark theme has fixed colors, which the image check knows. Without the
-    # protection, a screen capture can show the window.
-    $settingsText = '{ "theme": "dark", "hideFromCapture": false }'
-    [IO.File]::WriteAllText($settingsFile, $settingsText)
-
     # Not from the installation folder: a process that ends late would hold it.
     $app = Start-Process -FilePath $executable -WorkingDirectory $env:SystemRoot -PassThru
     $null = $app.Handle # without this, Windows PowerShell loses the exit code
@@ -289,7 +288,7 @@ try {
     Assert-True ($leftShortcuts.Count -eq 0) "no shortcut remains $($leftShortcuts -join '; ')"
     Assert-True ([IO.File]::ReadAllText($vault) -ceq $vaultText) 'the file in Documents is unchanged'
     Assert-True ([IO.File]::ReadAllText($marker) -ceq $vaultText) 'the file in the settings folder is unchanged'
-    Assert-True (Test-Path -LiteralPath $settingsFile) 'the settings are still there'
+    Assert-True ([IO.File]::ReadAllText($settingsFile) -ceq $settingsText) 'the settings are unchanged'
 
     foreach ($path in @("HKCU:\Software\$publisher", "HKLM:\Software\$publisher", $settingsDir, $cacheDir)) {
         if (Test-Path -LiteralPath $path) { Write-Output "note: left after uninstalling: $path" }

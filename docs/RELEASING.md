@@ -54,7 +54,7 @@ After an update of Qt, run `python scripts/qt_notices.py` first. It collects the
 ## What the evidence covers
 
 - On every pull request, `ci.yml` drives the packaged programs on Windows and Ubuntu 22.04 with a real vault, native dialogs and the clipboard. That build has one more program, which opens a test port. The released packages do not contain it.
-- The release workflow installs the packages, captures the window and looks for the colors of the interface. It keeps the images as artifacts. It also installs the Windows packages over 0.1.0-alpha.1.
+- The release workflow installs the packages, captures the window and looks for the colors of the interface. It keeps the images as artifacts. It also installs the packages over 0.1.0-alpha.1, and checks that files standing for a vault and for the settings stay as they are.
 - Linux is checked on Ubuntu 22.04, the newest hosted Ubuntu, and Fedora 44. Debian is not checked.
 - The SBOM is CycloneDX 1.5 and comes from the locks and the installed packages. It lists the Python and npm packages, the Python runtime, the Rust crates and OpenSSL inside `cryptography`, and the browser engine. It does not list every library inside Chromium or the code that NSIS and WiX add to the installers. The document names these gaps.
 - The packages have no trusted signature. That needs a code signing certificate.

@@ -93,7 +93,7 @@ LorexisVault does not update itself. To install a newer version:
 3. Lock the vault and close the application.
 4. Install the new package over the old one, with the same kind of file as before.
 
-The release workflow installs the new Windows packages over 0.1.0-alpha.1. Vaults and settings stay as they are.
+The release workflow installs the new packages over 0.1.0-alpha.1. Vaults and settings stay as they are.
 
 ## Common problems
 

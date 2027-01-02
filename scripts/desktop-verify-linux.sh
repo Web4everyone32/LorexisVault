@@ -2,18 +2,22 @@
 # Installs one Linux package, starts the application in a virtual display,
 # removes it and checks what remains. For disposable machines such as CI runners.
 #
-#   scripts/desktop-verify-linux.sh <file.deb|file.rpm> <version>
+#   scripts/desktop-verify-linux.sh <file.deb|file.rpm> <version> [<older package>]
+#
+# With an older package it installs that one first and checks that the new one
+# replaces it.
 #
 # The packaged application refuses test drivers by design, so this captures the
 # window and checks the image for the colors of the interface. LOREXIS_IMAGES names
 # a folder that keeps the image.
 #
-# Needs xvfb-run, xwininfo and desktop-file-validate. Run it as root or with sudo
-# available. It stops before changing anything if LorexisVault is present.
+# Needs xvfb-run, xwininfo and desktop-file-validate. Run it with sudo available and
+# not as root, because the browser engine refuses to start as root. It stops before changing anything if LorexisVault is present.
 set -euo pipefail
 
 file=$(realpath -- "${1:?usage: desktop-verify-linux.sh <package> <version>}")
 version=${2:?usage: desktop-verify-linux.sh <package> <version>}
+earlier=${3:+$(realpath -- "$3")}
 package=lorexis-vault
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 notices=$root/apps/desktop/src/generated/third-party-notices.txt
@@ -109,6 +113,25 @@ INNER
   ok "the application shows its interface and stays open"
 }
 
+installed_version() {
+  case $file in
+    *.deb) dpkg-query --show --showformat '${Version}' "$package" ;;
+    *.rpm) rpm --query --queryformat '%{VERSION}\n' "$package" ;;
+  esac
+}
+
+# Installs the older package, if there is one, then the new one over it.
+install_packages() { # <install command...>
+  if [ -n "$earlier" ]; then
+    as_root "$@" "$earlier"
+    [ "$(installed_version)" != "$expected" ] || fail "the older package has the same version"
+    ok "the older version $(installed_version) is installed"
+  fi
+  as_root "$@" "$file"
+  [ "$(installed_version)" = "$expected" ] || fail "the installed version is not $expected"
+  ok "version $expected is installed"
+}
+
 # These bring many libraries, so they come only after the checks that would show a
 # missing dependency.
 install_image_tools() {
@@ -167,7 +190,7 @@ case $file in
     dpkg-deb --field "$file" Depends | grep -q 'libnss3' || fail "the dependencies of the browser engine are missing"
     as_root apt-get update
     installed=deb
-    as_root apt-get install -y --no-install-recommends "$file"
+    install_packages apt-get install -y --no-install-recommends
     check_notices /usr/share/doc/$package/copyright
     if [ -e /etc/apparmor.d/abi/4.0 ]; then
       [ -e /etc/apparmor.d/$package ] || fail "the AppArmor profile is missing"
@@ -187,7 +210,7 @@ case $file in
     if rpm --query --package --requires "$file" | grep -i 'libqt6'; then fail "the package wants a library that it contains"; fi
     installed=rpm
     # The package is not signed; dnf checks it only against its own digest.
-    as_root dnf install -y --setopt=install_weak_deps=False --nogpgcheck "$file"
+    install_packages dnf install -y --setopt=install_weak_deps=False --nogpgcheck
     cmp -- /usr/share/licenses/$package/LICENSE "$root/LICENSE" || fail "the license is missing"
     check_notices /usr/share/licenses/$package/third-party-notices.txt
     check_installed

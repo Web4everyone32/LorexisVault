@@ -258,7 +258,7 @@ jobs:
           retention-days: 7
 
   verify-linux:
-    name: Install, start and remove the ${{ matrix.kind }} (${{ matrix.os }})
+    name: Install, start and remove the ${{ matrix.kind }} (${{ matrix.os }}, ${{ matrix.start }})
     needs: [versions, build]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -266,12 +266,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: deb, os: ubuntu-22.04 }
-          - { kind: deb, os: ubuntu-latest }
-          - { kind: rpm, os: ubuntu-latest }
+          - { kind: deb, os: ubuntu-22.04, start: new }
+          - { kind: deb, os: ubuntu-latest, start: new }
+          - { kind: deb, os: ubuntu-latest, start: upgrade }
+          - { kind: rpm, os: ubuntu-latest, start: new }
+          - { kind: rpm, os: ubuntu-latest, start: upgrade }
     env:
       VERSION: ${{ needs.versions.outputs.version }}
       KIND: ${{ matrix.kind }}
+      START: ${{ matrix.start }}
+      EARLIER: v0.1.0-alpha.1
       LOREXIS_IMAGES: images
       # Fedora 44, pinned by digest.
       FEDORA_IMAGE: registry.fedoraproject.org/fedora@sha256:b41ade077b5e1c683a42508e6a5735a85a07f22fd9840fa5738df83a2e77acba
@@ -287,8 +291,20 @@ jobs:
           name: desktop-package-linux
           path: packages
 
+      - name: Download the earlier version
+        if: matrix.start == 'upgrade'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir earlier
+          gh release download "$EARLIER" --repo "$GITHUB_REPOSITORY" --dir earlier \
+            --pattern "*.$KIND" --pattern SHA256SUMS
+          cd earlier
+          sha256sum --check --ignore-missing SHA256SUMS
+
+      # The user in the container writes there as well.
       - name: Make the folder for the image
-        run: mkdir images
+        run: mkdir --mode=0777 images
 
       - name: Install the virtual display and the checkers
         if: matrix.kind != 'rpm'
@@ -298,25 +314,38 @@ jobs:
 
       - name: Verify the DEB
         if: matrix.kind == 'deb'
-        run: scripts/desktop-verify-linux.sh "packages/LorexisVault_${VERSION}_amd64.deb" "$VERSION"
+        run: |
+          earlier=
+          if [ "$START" = upgrade ]; then earlier=$(ls earlier/*.deb); fi
+          scripts/desktop-verify-linux.sh "packages/LorexisVault_${VERSION}_amd64.deb" "$VERSION" $earlier
 
+      # Fedora lets every program build the sandbox of the browser engine. Docker and
+      # Ubuntu do not, so this container gets the same freedom as a Fedora computer.
+      # The engine refuses to start as root, hence the user.
       - name: Verify the RPM in a Fedora container
         if: matrix.kind == 'rpm'
         run: |
-          docker run --rm --shm-size=1g --env CI=true --env VERSION --volume "$PWD:/work:ro" \
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker run --rm --shm-size=1g --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --env CI=true --env VERSION --env START --volume "$PWD:/work:ro" \
             --volume "$PWD/images:/images" --env LOREXIS_IMAGES=/images \
             --volume "$(command -v node):/usr/local/bin/node:ro" \
             "$FEDORA_IMAGE" bash -euc '
-              dnf install -y --setopt=install_weak_deps=False \
+              dnf install -y --setopt=install_weak_deps=False sudo \
                 /usr/bin/xvfb-run /usr/bin/xwininfo /usr/bin/desktop-file-validate /usr/bin/cmp
-              /work/scripts/desktop-verify-linux.sh "/work/packages/LorexisVault-$VERSION-1.x86_64.rpm" "$VERSION"
+              useradd --create-home tester
+              echo "tester ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/tester
+              earlier=
+              if [ "$START" = upgrade ]; then earlier=$(ls /work/earlier/*.rpm); fi
+              HOME=/home/tester runuser --user tester -- /work/scripts/desktop-verify-linux.sh \
+                "/work/packages/LorexisVault-$VERSION-1.x86_64.rpm" "$VERSION" $earlier
             '
 
       - name: Keep the image of the window
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-window-${{ matrix.kind }}-${{ matrix.os }}
+          name: desktop-window-${{ matrix.kind }}-${{ matrix.os }}-${{ matrix.start }}
           path: images/*.png
           if-no-files-found: ignore
           retention-days: 7
