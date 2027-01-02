@@ -12,6 +12,7 @@ hold copies that are not.
 import contextlib
 import enum
 import hashlib
+import hmac
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -221,6 +222,16 @@ def derive_scrypt_key(passphrase: Buffer, salt: bytes, log_n: int) -> SecretKey:
     """Derive a key with scrypt (r=8, p=1), as age v1 recipients do."""
     engine = Scrypt(salt=salt, length=KEY_BYTES, n=1 << log_n, r=8, p=1)
     return _derived(lambda output: engine.derive_into(passphrase, output))
+
+
+def hmac_sha256(key: SecretKey, data: Buffer) -> bytes:
+    """An HMAC-SHA-256 tag. Compare tags with :func:`same_bytes`."""
+    return hmac.digest(key.expose_secret(), data, "sha256")
+
+
+def same_bytes(first: Buffer, second: Buffer) -> bool:
+    """Compare two byte strings without revealing where they differ."""
+    return hmac.compare_digest(first, second)
 
 
 def sha256(data: Buffer) -> bytes:

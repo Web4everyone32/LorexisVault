@@ -89,10 +89,6 @@ class VaultErrorKind(enum.Enum):
 class VaultError(KindError[VaultErrorKind]):
     """A vault operation failed."""
 
-    def __str__(self) -> str:
-        text = super().__str__()
-        return text if self.detail is None else f"{text}: {self.detail}"
-
 
 @contextmanager
 def _translated() -> Iterator[None]:

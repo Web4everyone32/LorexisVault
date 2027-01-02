@@ -20,7 +20,16 @@ class KindError[K: enum.Enum](Exception):
         self.detail = detail
 
     def __str__(self) -> str:
-        return str(self.kind.value)
+        text = str(self.kind.value)
+        match self.detail:
+            case IoKind() as kind:
+                return f"{text}: {kind.value}"
+            case int() as code:
+                return f"{text} {code}"
+            case KindError() as cause:
+                return f"{text}: {cause}"
+            case _:
+                return text
 
     def __eq__(self, other: object) -> bool:
         return (

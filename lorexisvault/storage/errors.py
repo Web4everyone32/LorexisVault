@@ -37,18 +37,6 @@ class StorageErrorKind(enum.Enum):
 class StorageError(KindError[StorageErrorKind]):
     """A storage operation failed."""
 
-    def __str__(self) -> str:
-        text = super().__str__()
-        match self.detail:
-            case None:
-                return text
-            case IoKind() as kind:
-                return f"{text}: {kind.value}"
-            case int() as code:
-                return f"{text} {code}"
-            case other:
-                return f"{text}: {other}"
-
 
 def format_failure(kind: FormatErrorKind) -> StorageError:
     return StorageError(StorageErrorKind.FORMAT, FormatError(kind))

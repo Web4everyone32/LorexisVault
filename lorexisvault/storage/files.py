@@ -7,7 +7,7 @@ import shutil
 import stat
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import BinaryIO
@@ -160,10 +160,40 @@ class TempFile:
         publish_new(self.path, target)
 
 
-def publish_new(temp: Path, destination: Path) -> None:
+def links_unsupported(error: OSError, destination: Path) -> bool:
+    """Whether a failed hard link means that the file system cannot link.
+
+    An existing destination or any other failure does not.
+    """
+    if isinstance(error, FileExistsError):
+        return False
+    if sys.platform == "win32" and error.winerror is not None:
+        # ERROR_INVALID_FUNCTION, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED.
+        # FAT volumes and some redirectors report ERROR_ACCESS_DENIED instead,
+        # which is only taken as such while the destination is still absent.
+        if error.winerror == 5:
+            with suppress(OSError):
+                return not exists(destination)
+        return error.winerror in (1, 17, 50)
+    return error.errno in {
+        errno.EPERM,
+        errno.EXDEV,
+        errno.EMLINK,
+        errno.ENOSYS,
+        errno.EOPNOTSUPP,
+        errno.ENOTSUP,
+    }
+
+
+def publish_new(
+    temp: Path,
+    destination: Path,
+    may_copy: Callable[[OSError, Path], bool] = links_unsupported,
+) -> None:
     """Link or copy ``temp`` to a new ``destination`` and flush its directory.
 
-    A hard link is tried first. If the file system does not support links, the
+    A hard link is tried first. If ``may_copy`` accepts its failure, by default
+    only when the file system does not support links, the
     bytes are copied into a newly created destination, flushed, and read back
     for comparison. If flushing the directory fails, the destination is
     removed again, provided it is still the file this call published. Nobody
@@ -173,7 +203,7 @@ def publish_new(temp: Path, destination: Path) -> None:
     try:
         os.link(temp, destination)
     except OSError as error:
-        if not links_unsupported(error, destination):
+        if not may_copy(error, destination):
             raise
         identity = copy_new(temp, destination)
     try:
@@ -205,31 +235,6 @@ def _is_published(temp: Path, destination: Path, identity: tuple[int, int]) -> b
             return _identity(status) == identity
     except OSError:
         return False
-
-
-def links_unsupported(error: OSError, destination: Path) -> bool:
-    """Whether a failed hard link means that the file system cannot link.
-
-    An existing destination or any other failure does not.
-    """
-    if isinstance(error, FileExistsError):
-        return False
-    if sys.platform == "win32" and error.winerror is not None:
-        # ERROR_INVALID_FUNCTION, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED.
-        # FAT volumes and some redirectors report ERROR_ACCESS_DENIED instead,
-        # which is only taken as such while the destination is still absent.
-        if error.winerror == 5:
-            with suppress(OSError):
-                return not exists(destination)
-        return error.winerror in (1, 17, 50)
-    return error.errno in {
-        errno.EPERM,
-        errno.EXDEV,
-        errno.EMLINK,
-        errno.ENOSYS,
-        errno.EOPNOTSUPP,
-        errno.ENOTSUP,
-    }
 
 
 def copy_new(temp: Path, destination: Path) -> tuple[int, int]:
