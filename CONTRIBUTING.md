@@ -6,7 +6,7 @@ Thank you for helping. Every kind of contribution counts, and a first one is as 
 | --- | --- |
 | New to open source | Fix something unclear in a guide, or pick a [good first issue](https://github.com/Web4everyone32/LorexisVault/labels/good%20first%20issue) |
 | A user | Try the application on your system and report what you see, especially on Linux desktops |
-| A Rust developer | Work on the libraries in `crates/` or the `lvault` command line tool |
+| A Python developer | Work on the core in `lorexisvault/` or the `lvault` command line tool |
 | A frontend developer | Improve the React interface in `apps/desktop/src`, and its accessibility |
 | A writer | Make the guides shorter and clearer |
 | A security researcher | Review the [threat model](docs/security/THREAT_MODEL.md) and the [vault format](docs/security/VAULT_FORMAT.md), and report weaknesses [privately](SECURITY.md) |
@@ -33,18 +33,19 @@ A list can be empty. You can then propose something in an issue. Leave a comment
 
 ## Set up
 
-The [development guide](docs/DEVELOPMENT.md) covers the tools, dependencies, build, tests and common problems. To find your way around the code, read the [architecture](docs/architecture/SYSTEM_ARCHITECTURE.md), the [crate boundaries](docs/architecture/CRATE_BOUNDARIES.md) and the [design decisions](docs/decisions/README.md).
+The [development guide](docs/DEVELOPMENT.md) covers the tools, dependencies, build, tests and common problems. To find your way around the code, read the [architecture](docs/architecture/SYSTEM_ARCHITECTURE.md), the [module boundaries](docs/architecture/MODULE_BOUNDARIES.md) and the [design decisions](docs/decisions/README.md).
 
 ## Rules for changes
 
 ### Code
 
-- Use Rust 2024 and keep the workspace building on the minimum Rust version, 1.92.
-- Inherit the workspace metadata and lints. `unsafe` code is forbidden in this project's crates.
+- Support Python 3.12 and later. Annotate every function; mypy runs in strict mode.
+- Let Ruff format the code, and fix what it reports instead of silencing it.
+- Import Qt only in `lorexisvault/desktop`. The core and `lvault` must work without it.
 - Keep domain types independent of storage, user interface, network and cryptographic libraries. Keep the command line tool and the desktop shell thin.
 - Return typed errors and handle partial failures, retries and concurrent writers where they occur.
 - Do not break documented `lvault` output or exit codes without saying so in the changelog.
-- Create a crate only when it has a clear responsibility and a caller.
+- Create a module only when it has a clear responsibility and a caller.
 - Add a regression test when you change behavior or fix a bug.
 
 ### Security
@@ -58,7 +59,7 @@ The [development guide](docs/DEVELOPMENT.md) covers the tools, dependencies, bui
 
 ### Dependencies
 
-Add a dependency only when it is clearly worth its cost. Review the exact version, source, license, advisories, features, transitive packages, build scripts, target support and maintenance, and record the result in [dependencies](docs/DEPENDENCIES.md). Then run the [dependency checks](docs/DEVELOPMENT.md#dependency-checks).
+Add a dependency only when it is clearly worth its cost. Review the exact version, source, license, advisories, transitive packages, compiled code, wheels and maintenance, and record the result in [dependencies](docs/DEPENDENCIES.md). Then run the [dependency checks](docs/DEVELOPMENT.md#dependency-checks).
 
 ### Documentation
 
@@ -73,7 +74,7 @@ The MCP server on the roadmap is a [deferred phase](docs/decisions/ADR-0012-opti
 3. Write commit messages in the imperative with a prefix: `feat:`, `fix:`, `test:`, `docs:`, `ci:`, `build:`, `chore:` or `security:`.
 4. Open the pull request with the template. Say what changed and why, link the issue, and list the checks you ran and any you could not run.
 
-CI runs formatting, Clippy, tests on Windows and Linux, the minimum Rust version, the dependency checks, the package builds and the end-to-end test. A maintainer reviews and merges the pull request after the checks pass.
+CI runs formatting, linting, type checks, tests on Windows and Linux, the minimum Python version, the dependency checks, the package builds and the end-to-end test. A maintainer reviews and merges the pull request after the checks pass.
 
 ## Labels
 

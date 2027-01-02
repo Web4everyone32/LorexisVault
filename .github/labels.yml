@@ -38,7 +38,7 @@
 - {"name": "status: awaiting-feedback", "color": "ffd33d", "description": "Waiting for the author to answer or try a fix"}
 
 # Area: the part of the project
-- {"name": "area: rust-core", "color": "7057ff", "description": "The Rust libraries under crates/"}
+- {"name": "area: python-core", "color": "7057ff", "description": "The Python package under lorexisvault/, without the command line tool"}
 - {"name": "area: frontend", "color": "7057ff", "description": "Interface code under apps/desktop/src"}
 - {"name": "area: desktop", "color": "7057ff", "description": "The desktop application"}
 - {"name": "area: cli", "color": "7057ff", "description": "The lvault command line tool"}

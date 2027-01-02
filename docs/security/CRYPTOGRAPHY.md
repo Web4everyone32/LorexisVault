@@ -9,11 +9,11 @@ This design specifies responsibilities and verification gates. Algorithm impleme
 | Purpose-specific keys | Derive subkeys from appropriate key material using HKDF with distinct versioned contexts. Verify RFC 5869 vectors and tests for differing contexts. |
 | Local encryption | Use AES-256-GCM with a full 128-bit tag and 96-bit nonces. Specify nonce allocation, invocation bounds, and restart, concurrency and recovery behavior before storage integration. Bind object identity, role, and version in authenticated data. |
 | Key wrapping | The adapter implements RFC 3394 AES-KW for COSE content keys and RFC 5649 AES-KWP for the passphrase slot. Known-answer tests verify each operation. The format layer validates algorithm identifiers and authenticates context. |
-| Sensitive memory | Use owned, redacted secret values with zeroization on drop where available. Verify which library buffers and expanded keys are covered. OS copies, paging, and crash dumps remain separate concerns. |
+| Sensitive memory | Keep owned keys and plaintext in redacted buffers that are overwritten after use. This is best effort: Python and the libraries make immutable copies that cannot be wiped ([ADR 0013](../decisions/ADR-0013-python-and-qt.md#consequences)). OS copies, paging, and crash dumps remain separate concerns. |
 
 [ADR 0004](../decisions/ADR-0004-post-quantum-protocols.md) selects a published protocol for each post-quantum use and replaces the roadmap's X25519 and ML-KEM-1024 pair, which no reviewed protocol defines:
 
-- Recipient-encrypted files and recovery: evaluate the age `mlkem768x25519` recipient, which is X-Wing (ML-KEM-768 with X25519) through HPKE, via the `age` crate. It is not a supported vault format. [age specification](https://c2sp.org/age)
+- Recipient-encrypted files and recovery: evaluate the age `mlkem768x25519` recipient, which is X-Wing (ML-KEM-768 with X25519) through HPKE. It is not a supported vault format. [age specification](https://c2sp.org/age)
 - TLS synchronization: evaluate the RFC 10024 groups `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024` through a maintained TLS library, without classical-only fallback unless an explicit policy allows it. [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html)
 - Signatures: ML-DSA-87 remains planned. The container, signing context, and library remain open. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
 
@@ -23,4 +23,4 @@ Local design references include [RFC 9106](https://www.rfc-editor.org/rfc/rfc910
 
 See the [post-quantum protocol review](POST_QUANTUM.md) for library and protocol acceptance gates.
 
-The public content sealing operation generates a fresh random key and IV per attempt and returns the key only in wrapped form. The caller must supply the exact COSE authenticated context. The adapter wipes owned key, plaintext, and designated work buffers. Compiler, backend, OS, and caller copies have independent lifetimes.
+The public content sealing operation generates a fresh random key and IV per attempt and returns the key only in wrapped form. The caller must supply the exact COSE authenticated context. The adapter overwrites the key and plaintext buffers that it owns. Copies made by the interpreter, the library, the OS, and callers have independent lifetimes, and nothing guarantees that they are erased.

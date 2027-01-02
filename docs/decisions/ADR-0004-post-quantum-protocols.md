@@ -1,5 +1,7 @@
 # ADR 0004 — Post-quantum protocol selection
 
+> The Rust libraries named here no longer apply since [ADR 0013](ADR-0013-python-and-qt.md). The protocols stand, and Python libraries must be reviewed first.
+
 **Status** Accepted by the maintainer on 2026-12-22. Implementation is pending evidence. No post-quantum format, dependency activation, or roadmap item is complete because of this record.
 
 ## Context
@@ -11,7 +13,7 @@ The roadmap required ML-KEM-1024 with X25519 through a reviewed hybrid protocol.
 - The [age specification](https://c2sp.org/age) defines the native `mlkem768x25519` recipient. It uses HPKE base mode with the `MLKEM768-X25519` KEM from `draft-ietf-hpke-pq-03`, HKDF-SHA256, ChaCha20-Poly1305, and info `age-encryption.org/mlkem768x25519`. Recipients use the Bech32 prefix `age1pq` and identities `AGE-SECRET-KEY-PQ-`.
 - [draft-irtf-cfrg-concrete-hybrid-kems-04](https://datatracker.ietf.org/doc/draft-irtf-cfrg-concrete-hybrid-kems/) states that its ML-KEM-768 and X25519 construction is identical to X-Wing in `draft-connolly-cfrg-xwing-kem-10`. The [X-Wing draft](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/) is now `-11` (23 September 2026), an individual Independent Submission with no formal IETF standing.
 
-Source paths such as `age-0.13.0/src/lib.rs:275` refer to the published crates.io archives of the versions locked in [Cargo.lock](../../Cargo.lock), reviewed on 2026-12-22.
+Source paths such as `age-0.13.0/src/lib.rs:275` refer to the published crates.io archives of the versions locked in [Cargo.lock](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/Cargo.lock), reviewed on 2026-12-22.
 
 Building a new X25519 and ML-KEM-1024 combiner would be a custom protocol without review, vectors, or interoperable peers.
 

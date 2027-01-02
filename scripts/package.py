@@ -191,7 +191,6 @@ def build_setup(tree: Path) -> Path:
     makensis = tool(
         "makensis.exe",
         Path(os.environ.get("PROGRAMFILES(X86)", "")) / "NSIS",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "tauri" / "NSIS-3.13",
     )
     run(
         makensis,
@@ -212,18 +211,15 @@ def build_msi(tree: Path) -> Path:
     output = PACKAGES / f"{PRODUCT}_{version}_x64_en-US.msi"
     source = tree.parent / "product.wxs"
     source.write_text(wix_source(tree, windows_version(version) or ""), encoding="utf-8")
-    places = [
-        Path(os.environ.get("WIX", "")) / "bin",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "tauri" / "WixTools-3.14.1",
-    ]
+    wix = Path(os.environ.get("WIX", "")) / "bin"
     extensions = ["-ext", "WixUIExtension", "-ext", "WixUtilExtension"]
     compiled = tree.parent / "product.wixobj"
     run(
-        *(tool("candle.exe", *places), "-nologo", "-arch", "x64", *extensions),
+        *(tool("candle.exe", wix), "-nologo", "-arch", "x64", *extensions),
         *("-out", compiled, source),
     )
     run(
-        *(tool("light.exe", *places), "-nologo", "-cultures:en-us", "-spdb", *extensions),
+        *(tool("light.exe", wix), "-nologo", "-cultures:en-us", "-spdb", *extensions),
         *("-out", output, compiled),
     )
     return output

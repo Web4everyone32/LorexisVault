@@ -1,10 +1,15 @@
 # Changelog
 
-LorexisVault uses [Semantic Versioning](https://semver.org/). The desktop application's prerelease and the workspace share one version. Record user-visible changes under Unreleased and move them into a versioned section when a release is approved.
+LorexisVault uses [Semantic Versioning](https://semver.org/). The desktop application's prerelease and the command line tool share one version. Record user-visible changes under Unreleased and move them into a versioned section when a release is approved.
 
 ## Unreleased
 
-Nothing yet.
+- Rebuilt LorexisVault in Python. The desktop application now uses PySide6 with Qt WebEngine instead of Tauri. The interface, the commands of `lvault` and the vault format are the same. Vaults, backups, recovery packages and settings of 0.1.0-alpha.1 open unchanged, and that version can open those written now. See [ADR 0013](docs/decisions/ADR-0013-python-and-qt.md).
+- The packages contain their own browser engine. WebView2 and WebKitGTK are no longer needed. The Windows installers are about a third of their earlier size, and the Linux packages are larger.
+- Building from source needs Python and Node.js, and no compiler.
+- The DEB installs an AppArmor profile, which the sandbox of the browser engine needs on Ubuntu 24.04 and later.
+- The EXE uninstaller no longer offers to delete the settings. They always stay.
+- Secrets in memory are overwritten after use where that is possible, with fewer guarantees than before. See [known issues](docs/KNOWN_ISSUES.md#security).
 
 ## 0.1.0-alpha.1 - 2026-12-23
 

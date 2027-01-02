@@ -64,21 +64,21 @@ test("pull requests are classified by path", () => {
   assert.deepEqual(pull([file("README.md"), file("docs/DEVELOPMENT.md")]), [
     "area: documentation", "documentation-only", "size: XS", "type: documentation",
   ]);
-  assert.deepEqual(pull([file("crates/vault-storage/src/temporaries.rs", 30)]), [
-    "area: rust-core", "area: storage", "security: review-required", "size: S",
+  assert.deepEqual(pull([file("lorexisvault/storage/temporaries.py", 30)]), [
+    "area: python-core", "area: storage", "security: review-required", "size: S",
   ]);
   assert.deepEqual(pull([file("apps/desktop/src/features/shell/TopBar.tsx", 60)]), ["area: desktop", "area: frontend", "size: M"]);
-  assert.deepEqual(pull([file("apps/cli/src/help.rs"), file("crates/vault-crypto/src/lib.rs", 300), file("README.md")]), [
-    "area: cli", "area: documentation", "area: encryption", "area: rust-core", "security: review-required", "size: L",
+  assert.deepEqual(pull([file("lorexisvault/cli/text.py"), file("lorexisvault/crypto/__init__.py", 300), file("README.md")]), [
+    "area: cli", "area: documentation", "area: encryption", "area: python-core", "security: review-required", "size: L",
   ]);
-  assert.deepEqual(pull([file("crates/vault-crypto/src/old.rs", 0)]).includes("area: encryption"), true);
-  assert.ok(pull([file("docs/x.md", 0, { previous_filename: "apps/cli/src/x.rs" })]).includes("area: cli"));
-  assert.ok(!pull([file("docs/x.md", 0, { previous_filename: "apps/cli/src/x.rs" })]).includes("documentation-only"));
+  assert.deepEqual(pull([file("lorexisvault/crypto/old.py", 0)]).includes("area: encryption"), true);
+  assert.ok(pull([file("docs/x.md", 0, { previous_filename: "lorexisvault/cli/x.py" })]).includes("area: cli"));
+  assert.ok(!pull([file("docs/x.md", 0, { previous_filename: "lorexisvault/cli/x.py" })]).includes("documentation-only"));
   assert.deepEqual(pull([]), ["size: XS"]);
 });
 
 test("dependency updates and bots are recognized", () => {
-  const files = [file("Cargo.lock", 900), file("Cargo.toml", 2)];
+  const files = [file("requirements/app.txt", 900), file("pyproject.toml", 2)];
   assert.deepEqual(pull(files), ["area: dependencies", "dependencies", "size: XS"]);
   assert.ok(pull(files, { login: "dependabot[bot]", type: "Bot" }).includes("automated"));
   assert.ok(!pull(files, { login: "dependabot-fan", type: "User" }).includes("automated"));
@@ -86,9 +86,9 @@ test("dependency updates and bots are recognized", () => {
 
 test("sizes have exact limits and ignore generated files", () => {
   for (const [lines, size] of [[0, "XS"], [1, "XS"], [10, "XS"], [11, "S"], [50, "S"], [51, "M"], [200, "M"], [201, "L"], [500, "L"], [501, "XL"]]) {
-    assert.equal(sizeLabel([file("a.rs", lines)]), `size: ${size}`);
+    assert.equal(sizeLabel([file("a.py", lines)]), `size: ${size}`);
   }
-  assert.equal(sizeLabel([file("apps/desktop/package-lock.json", 9999), file("apps/desktop/src/generated/x.txt", 9999)]), "size: XS");
+  assert.equal(sizeLabel([file("apps/desktop/package-lock.json", 9999), file("requirements/dev.txt", 9999), file("apps/desktop/src/generated/x.txt", 9999)]), "size: XS");
 });
 
 test("only labels set by the automation are removed", () => {
@@ -168,10 +168,15 @@ test("issue forms use known labels and components", () => {
 
 test("the paths in the rules exist", () => {
   for (const path of [
-    "crates/vault-crypto/src", "crates/vault-format/schema", "crates/vault-recovery", "crates/vault-core/src/passphrase.rs",
-    "crates/vault-core/src/password.rs", "apps/cli/src/generate.rs", "apps/desktop/src/features/gate",
-    "apps/desktop/src/features/generator", "apps/desktop/src/features/recovery", "apps/desktop/src/features/settings",
-    "apps/desktop/src/generated", "apps/desktop/src-tauri/src/clipboard.rs", "apps/desktop/src-tauri/capabilities",
+    "lorexisvault/crypto", "lorexisvault/vault_format/schema", "lorexisvault/core", "lorexisvault/entries",
+    "lorexisvault/generator", "lorexisvault/recovery", "lorexisvault/storage", "lorexisvault/authorization",
+    "lorexisvault/application", "lorexisvault/cli", "lorexisvault/desktop/clipboard.py",
+    "lorexisvault/desktop/system_clipboard.py", "lorexisvault/desktop/bridge.py", "lorexisvault/desktop/commands.py",
+    "lorexisvault/desktop/window.py", "apps/desktop/src/features/gate", "apps/desktop/src/features/generator",
+    "apps/desktop/src/features/recovery", "apps/desktop/src/features/settings", "apps/desktop/src/generated",
+    "packaging/windows", "packaging/linux", "packaging/licenses", "scripts/desktop-verify-linux.sh", "scripts/package.py",
+    "scripts/notices.py", "scripts/qt_notices.py", "scripts/sbom.py", "scripts/version.py", "requirements/app.txt",
+    "requirements/uv.in", "pyproject.toml",
   ]) assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path);
 });
 
@@ -234,10 +239,10 @@ test("an edited issue is classified again, and a second run changes nothing", as
 });
 
 test("an updated pull request with several pages of files gets a new size", async () => {
-  const { api, state, calls } = github({ files: [file("apps/cli/src/main.rs", 5)], labels: [], events: [] });
+  const { api, state, calls } = github({ files: [file("lorexisvault/cli/main.py", 5)], labels: [], events: [] });
   await run(api, ["pull", "1"]);
   assert.ok(state.labels.includes("size: XS"));
-  state.files = Array.from({ length: 250 }, (_, index) => file(`crates/vault-core/src/${index}.rs`, 3));
+  state.files = Array.from({ length: 250 }, (_, index) => file(`lorexisvault/core/${index}.py`, 3));
   await run(api, ["pull", "1"]);
   assert.deepEqual(state.labels.filter((label) => label.startsWith("size: ")), ["size: XL"]);
   assert.ok(!state.labels.includes("area: cli"));

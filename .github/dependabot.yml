@@ -1,7 +1,9 @@
 version: 2
 updates:
-  - package-ecosystem: cargo
-    directory: /
+  # Dependabot knows nothing of the locks in requirements/ that belong together.
+  # Run scripts/lock.py and scripts/notices.py on its branch before merging.
+  - package-ecosystem: pip
+    directory: /requirements
     schedule:
       interval: weekly
     open-pull-requests-limit: 3

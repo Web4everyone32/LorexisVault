@@ -10,7 +10,6 @@ This is an experimental prerelease of the LorexisVault desktop application, an o
 - The Windows files are **not signed** by a certificate authority, and Windows will warn you. The Linux packages are not signed either.
 - [Download and install](https://github.com/Web4everyone32/LorexisVault/blob/{{tag}}/docs/DESKTOP_DOWNLOAD.md) explains which file to choose, what the warnings mean, and how to check a file.
 - The application does not check for updates.
-- {{Offline installation: "Installing on Windows without WebView2 and without a network was tested on ..." or "... has not been tested."}}
 
 ## Supported systems
 
@@ -47,4 +46,4 @@ gh attestation verify <file> --repo Web4everyone32/LorexisVault \
   --source-ref refs/tags/{{tag}}
 ```
 
-`LorexisVault_{{version}}_sbom.cdx.json` lists the Rust crates and npm packages in CycloneDX format. It does not list the code that NSIS and WiX add to the Windows installers. The application shows the license notices of its third-party code, and every package contains them as a file.
+`LorexisVault_{{version}}_sbom.cdx.json` lists the Python and npm packages and the browser engine in CycloneDX format. It does not list every library inside the browser engine, or the code that NSIS and WiX add to the Windows installers. The application shows the license notices of its third-party code, and every package contains them as a file.

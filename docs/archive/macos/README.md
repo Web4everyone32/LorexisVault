@@ -4,13 +4,12 @@ On 2026-12-23 the maintainer removed macOS from the active project. It is not a 
 
 Nothing for macOS has been published.
 
-## What stays in the source
+## What stays
 
-- Conditional compilation and platform code for macOS in `apps/desktop/src-tauri`, `apps/cli` and the crates, and the macOS packages in `Cargo.lock`.
-- The `macOS` section and the `icon.icns` file of the desktop bundle in `apps/desktop/src-tauri`.
-- License policy for the macOS packages, because `cargo deny` checks the whole lockfile.
+- The code for macOS was part of the Rust version. It left the source tree when LorexisVault moved to Python ([ADR 0013](../../decisions/ADR-0013-python-and-qt.md)) and stays [in the history](https://github.com/Web4everyone32/LorexisVault/tree/v0.1.0-alpha.1).
+- The icon file [icon.icns](icon.icns), in this folder.
 
-This code is no longer built or tested. Changes can break it without anyone noticing.
+The Python version has never been built or tested on macOS.
 
 ## What was removed
 
@@ -31,4 +30,4 @@ The verification script, its workflow job and the license texts of the macOS pac
 
 ## If it is ever resumed
 
-Start from commit `82ba9f7`, the last one with macOS in the workflows. Repeat every check, because the code has not been built since.
+The Python version needs its own work for macOS: packages, signing, dialogs, the clipboard and file locks. Commit `82ba9f7` is the last one with macOS in the workflows and shows what was checked.

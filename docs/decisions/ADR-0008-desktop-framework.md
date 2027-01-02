@@ -10,7 +10,7 @@ Constraints:
 
 - Workspace MSRV is Rust 1.89, and every member uses it ([ADR 0006](ADR-0006-sqlite-binding.md) rejected split MSRVs). The workspace uses `resolver = "3"`, so Cargo picks the newest versions whose `rust-version` fits.
 - `unsafe_code = "forbid"` applies to project crates. Toolkit crates may contain `unsafe`, as the crypto and storage dependencies already do.
-- The license allowlist in [deny.toml](../../deny.toml) is Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT, Unicode-3.0, and Zlib.
+- The license allowlist in [deny.toml](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/deny.toml) is Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT, Unicode-3.0, and Zlib.
 - The app is offline-first: no telemetry, no remote content, and no network access by default.
 - `vault-core` keeps the vault key in `UnlockedVault` and returns plaintext as `RecordContents`, which wipes on drop. The UI layer should hold plaintext for as short a time and in as few copies as possible.
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/desktop/src-tauri/icons/icon.svg" alt="LorexisVault logo: a green shield with the letter L" width="112" height="112">
+<img src="apps/desktop/icons/icon.svg" alt="LorexisVault logo: a green shield with the letter L" width="112" height="112">
 
 # LorexisVault
 
@@ -22,7 +22,7 @@
 
 ## What is LorexisVault?
 
-LorexisVault is a free, open-source, offline-first password manager built with Rust. It keeps passwords and secure notes in an encrypted vault on your own computer, without requiring a cloud account.
+LorexisVault is a free, open-source, offline-first password manager built with Python and React. It keeps passwords and secure notes in an encrypted vault on your own computer, without requiring a cloud account.
 
 ![The main window in the dark theme: entries on the left, and a selected login with its password hidden](docs/assets/screenshots/vault-dark.png)
 
@@ -89,13 +89,13 @@ LorexisVault needs a 64-bit Intel or AMD processor (x64). There is no ARM versio
 | --- | --- | --- |
 | Windows | Windows Server 2025 | Windows 10 and 11 |
 | Ubuntu | 22.04 and 26.04 | Other versions from 22.04 on |
-| Fedora | 44 | Other versions with WebKitGTK 4.1 |
+| Fedora | 44 | Newer versions |
 
 The tests install, start and remove each package on a fresh machine. Nobody has tested it by hand on a real Linux desktop yet, so [your report](#reporting-issues) helps. macOS is not supported.
 
 ## Download
 
-You do not need Rust or any programming knowledge to install a published version. The current one is [v0.1.0-alpha.1](https://github.com/Web4everyone32/LorexisVault/releases/tag/v0.1.0-alpha.1), an experimental prerelease for x64 computers.
+You do not need Python or any programming knowledge to install a published version. The current one is [v0.1.0-alpha.1](https://github.com/Web4everyone32/LorexisVault/releases/tag/v0.1.0-alpha.1), an experimental prerelease for x64 computers. It was written in Rust. The code in this repository has since moved to Python and will be the next prerelease, which opens the same vaults.
 
 | System | Package | Download | Requirements |
 | --- | --- | --- | --- |
@@ -217,14 +217,14 @@ To use a backup, choose **Open a vault or backup** on the start screen. To use a
 | Unlocking | Argon2id turns your passphrase into a key, slowly on purpose, to make guessing expensive. That key protects the random key of the vault. |
 | Account and network | None needed. The application makes no network connections of its own. |
 | Backups | They stay encrypted, and each one is checked after it is written. |
-| Separation | Keys and vault files are handled in Rust. The interface can use only a fixed list of commands. |
+| Separation | Keys and vault files are handled in Python. The interface can use only a fixed list of commands. |
 
 **What it does not protect against:**
 
 - Malicious software on your computer can read an unlocked vault.
 - Anyone with the file can see roughly how many entries it has, their rounded sizes and when the file changed.
 - An older copy of a vault still opens, and LorexisVault cannot tell that it is old.
-- Passphrases you type and values you reveal pass through memory that cannot be wiped reliably.
+- Passphrases, keys and values you reveal pass through memory that cannot be wiped reliably.
 
 Read more in the [threat model](docs/security/THREAT_MODEL.md), the [cryptography design](docs/security/CRYPTOGRAPHY.md), the [recovery model](docs/security/RECOVERY_MODEL.md) and the [known issues](docs/KNOWN_ISSUES.md).
 
@@ -232,28 +232,36 @@ Read more in the [threat model](docs/security/THREAT_MODEL.md), the [cryptograph
 
 | Part | Built with |
 | --- | --- |
-| Core and command line tool | Rust |
-| Desktop application | Tauri 2 |
+| Core and command line tool | Python, Click |
+| Desktop application | PySide6 with Qt WebEngine |
 | Interface | React, TypeScript, Tailwind CSS, Radix UI, Zustand, Vite |
 | Storage | SQLite with encrypted records |
-| Cryptography | RustCrypto (Argon2id, AES-256-GCM, HKDF), COSE structures, age v1 for recovery packages |
-| Tests | Cargo test, Vitest, an end-to-end test of the built application, GitHub Actions |
+| Cryptography | The `cryptography` package with OpenSSL (Argon2id, AES-256-GCM, HKDF), COSE structures, age v1 for recovery packages |
+| Tests | pytest, Hypothesis, Vitest, an end-to-end test of the built application, GitHub Actions |
 
 ## Building from source
 
-You need [Git](https://git-scm.com/), [Rust](https://rustup.rs/) 1.92 or later and a C compiler. This builds and runs the command line tool:
+You need [Git](https://git-scm.com/) and [Python](https://www.python.org/) 3.12 or later. This runs the command line tool:
 
 ```sh
 git clone https://github.com/Web4everyone32/LorexisVault.git
 cd LorexisVault
-cargo run --release --locked -p lvault -- --help
+python -m venv .venv
 ```
 
-The desktop application also needs [Node.js](https://nodejs.org/) and, on Linux, the WebKitGTK libraries. Development is supported on Windows and Linux.
+Activate the environment with `.venv\Scripts\Activate.ps1` in PowerShell, or `. .venv/bin/activate` on Linux. Then:
+
+```sh
+python -m pip install --require-hashes -r requirements/dev.txt
+python -m lorexisvault.cli --help
+```
+
+The desktop application also needs [Node.js](https://nodejs.org/) and, on Linux, some system libraries. Development is supported on Windows and Linux.
 
 ```sh
 npm ci --prefix apps/desktop
-npm run --prefix apps/desktop tauri -- dev
+npm run --prefix apps/desktop build
+python -m lorexisvault.desktop
 ```
 
 <details>
@@ -261,12 +269,12 @@ npm run --prefix apps/desktop tauri -- dev
 
 | Task | Command |
 | --- | --- |
-| Build the installers | `npm run --prefix apps/desktop tauri -- build` |
-| Test the Rust code | `cargo test --workspace --locked` |
+| Build the programs, then the installers | `python scripts/package.py programs`, then `python scripts/package.py installers` |
+| Test the Python code | `python -m pytest -n auto` |
 | Test the interface | `npm test --prefix apps/desktop` |
-| Format the Rust code | `cargo fmt --all` |
+| Format the Python code | `ruff format .` |
 | Format the interface code | `npm run --prefix apps/desktop format` |
-| Lint the Rust code | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| Lint the Python code and check its types | `ruff check .` and `mypy` |
 | Lint the interface code | `npm run --prefix apps/desktop check` |
 
 </details>
@@ -277,13 +285,16 @@ The [development guide](docs/DEVELOPMENT.md) has the exact versions, the Linux p
 
 | Path | Purpose |
 | --- | --- |
-| [apps/desktop](apps/desktop/) | The desktop application: Tauri shell and React interface |
-| [apps/cli](apps/cli/) | The `lvault` command line tool |
-| [crates/vault-app](crates/vault-app/) | Sessions, entries, backup and settings for the desktop application |
-| [crates/vault-core](crates/vault-core/) | Unlocking, entries and key changes |
-| [crates/vault-crypto](crates/vault-crypto/), [crates/vault-format](crates/vault-format/) | Cryptography and the vault format |
-| [crates/vault-storage](crates/vault-storage/), [crates/vault-recovery](crates/vault-recovery/) | The SQLite file, backups and recovery packages |
-| [crates/vault-agent-auth](crates/vault-agent-auth/), [crates/vault-agent-store](crates/vault-agent-store/) | Agent authorization, not used by any command yet |
+| [apps/desktop](apps/desktop/) | The React interface and the end-to-end test |
+| [lorexisvault](lorexisvault/) | The Python package, with one folder for each part below |
+| [core](lorexisvault/core/), [entries](lorexisvault/entries/), [generator](lorexisvault/generator/) | Unlocking, key changes, entries and passwords |
+| [crypto](lorexisvault/crypto/), [vault_format](lorexisvault/vault_format/) | Cryptography and the vault format |
+| [storage](lorexisvault/storage/), [recovery](lorexisvault/recovery/) | The SQLite file, backups and recovery packages |
+| [application](lorexisvault/application/), [desktop](lorexisvault/desktop/) | Sessions and settings, and the window around the interface |
+| [cli](lorexisvault/cli/) | The `lvault` command line tool |
+| [authorization](lorexisvault/authorization/) | Agent authorization, not used by any command yet |
+| [packaging](packaging/), [scripts](scripts/), [requirements](requirements/) | Installers, tools and locked dependencies |
+| [tests](tests/) | Tests of the Python code, and [files of earlier versions](tests/fixtures/README.md) |
 
 ## Documentation
 

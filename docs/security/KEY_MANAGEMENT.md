@@ -9,7 +9,7 @@
 | Device key | Generate per-device key material by purpose and verify the associated identity before authorization. | Revoke future authorization and rotate affected shared keys where applicable. Copies acquired before revocation remain outside local control. |
 | Recovery key | Generate separate high-entropy recovery material through the approved recovery mechanism. | Replacing the recovery credential updates recovery protection for future exports. Treat already distributed recovery copies separately. |
 
-Lock and failed unlock must discard owned temporary and session material. Treat erasure guarantees for OS memory, SSD blocks, old backups, and synced snapshots separately. Hardware-backed storage is a future adapter with an explicit per-platform fallback policy. A provider failure must be surfaced to the user.
+Lock and failed unlock must discard owned temporary and session material. The owned buffers are overwritten, but copies that Python or a library made can stay in memory. Treat erasure guarantees for process memory, OS memory, SSD blocks, old backups, and synced snapshots separately. Hardware-backed storage is a future adapter with an explicit per-platform fallback policy. A provider failure must be surfaced to the user.
 
 Use generation-aware metadata and test interrupted rotation, restore with older key material, and rejection of revoked authorization in the scope where revocation is supported.
 

@@ -1,5 +1,7 @@
 # ADR 0006 — SQLite binding and storage MSRV
 
+> Superseded on 2026-12-30 by [ADR 0013](ADR-0013-python-and-qt.md), which uses the `sqlite3` module of Python.
+
 > The workspace minimum has since moved to Rust 1.92; see [ADR 0011](ADR-0011-desktop-application.md).
 
 **Status** Accepted. Implemented in `crates/vault-storage`.
