@@ -7,6 +7,6 @@ export default defineConfig({
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1") } },
   clearScreen: false,
   server: { port: 1420, strictPort: true, host: "localhost" },
-  build: { target: ["chrome111", "safari16.4"], sourcemap: false, assetsInlineLimit: 0 },
+  build: { target: "chrome140", sourcemap: false, assetsInlineLimit: 0 },
   test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"], restoreMocks: true },
 });

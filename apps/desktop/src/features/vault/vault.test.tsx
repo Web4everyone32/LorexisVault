@@ -268,7 +268,7 @@ describe("secrets in the detail", () => {
 });
 
 describe("copy", () => {
-  test("goes through Rust and says when the clipboard clears", async () => {
+  test("goes through the service and says when the clipboard clears", async () => {
     const { vault, user } = await openBank();
     vault.settings.clipboardSeconds = 45;
     await user.click(button("Copy password"));
@@ -508,7 +508,7 @@ describe("editor", () => {
     expect(vault.called("entry_save")).toEqual([]);
   });
 
-  test("places an error from Rust next to its field, or above the form", async () => {
+  test("places an error from the service next to its field, or above the form", async () => {
     const { vault, user } = await editBank();
     vault.overrides.set("entry_save", () => Promise.reject({ code: "invalidInput", field: "url" }));
     await user.click(button("Save"));
@@ -635,7 +635,7 @@ test("removing a favorite from the favorites view keeps focus in the list", asyn
   await waitFor(() => expect(screen.getByRole("listbox")).toHaveFocus());
 });
 
-test("favorite toggles through Rust and is announced", async () => {
+test("favorite toggles through the service and is announced", async () => {
   const { vault, user } = await openBank();
   await user.click(button("Remove from favorites"));
   await waitFor(() => expect(notifications()).toHaveTextContent("Removed from favorites."));

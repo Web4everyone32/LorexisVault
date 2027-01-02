@@ -1,10 +1,9 @@
 // Development only: the gate, settings and recovery screens on synthetic data,
-// without Rust. Not reachable from index.html, so it is never bundled.
+// without the service. Not reachable from index.html, so it is never bundled.
 //   npx vite --port 1432
 //   http://localhost:1432/src/test/gate-preview.html?view=settings&theme=light
 // view: gate, settings, recovery. phase: noVault, locked. reason: idle, sleep, user.
 // delay: milliseconds that a key derivation takes. fail: refuse to save settings.
-import { mockIPC } from "@tauri-apps/api/mocks";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
 import { JobStatus } from "@/components/form/JobStatus";
@@ -14,6 +13,7 @@ import { SettingsPage } from "@/features/settings/SettingsPage";
 import { useTheme } from "@/hooks/use-theme";
 import type { ErrorCode, LockReason, SessionView, Settings, Theme } from "@/lib/contract";
 import { useSession } from "@/state/session";
+import { installBridge } from "@/test/fake-bridge";
 import "@/app.css";
 
 const query = new URLSearchParams(location.search);
@@ -33,58 +33,54 @@ const slow = () => new Promise((resolve) => setTimeout(resolve, Number(query.get
 const fail = (code: ErrorCode) => Promise.reject({ code });
 
 /** Any passphrase starting with "wrong" is refused. */
-mockIPC(
-  async (command, args) => {
-    const values = args as Record<string, unknown>;
-    const wrong = (key: string) => String(values[key]).startsWith("wrong");
-    switch (command) {
-      case "app_info":
-        return { version: "0.0.0", experimental: true };
-      case "session_get":
-        return session;
-      case "vault_choose_new":
-        return vault;
-      case "vault_open":
-        session = { phase: "locked", vault };
-        return session;
-      case "vault_close":
-        session = { phase: "noVault", vault: null };
-        return session;
-      case "vault_create":
-      case "session_unlock":
-        await slow();
-        if (wrong("passphrase")) return fail("wrongPassphrase");
-        session = { phase: "unlocked", vault };
-        return session;
-      case "recovery_choose":
-        return packed;
-      case "recovery_restore":
-      case "recovery_verify":
-        await slow();
-        if (wrong("recovery")) return fail("wrongRecoveryPassphrase");
-        if (wrong("passphrase")) return fail("wrongPassphrase");
-        if (command === "recovery_restore") session = { phase: "locked", vault };
-        return { file: command === "recovery_restore" ? vault : packed, records: 12 };
-      case "vault_back_up":
-      case "recovery_export":
-      case "vault_rotate_key":
-        await slow();
-        return wrong("passphrase") ? fail("wrongPassphrase") : { file: packed, records: 12 };
-      case "vault_change_passphrase":
-        await slow();
-        return wrong("current") ? fail("wrongPassphrase") : null;
-      case "settings_get":
-        return settings;
-      case "settings_set":
-        if (query.has("fail")) return fail("io");
-        settings = values.settings as Settings;
-        return settings;
-      default:
-        return null;
-    }
-  },
-  { shouldMockEvents: true },
-);
+installBridge(async (command, values) => {
+  const wrong = (key: string) => String(values[key]).startsWith("wrong");
+  switch (command) {
+    case "app_info":
+      return { version: "0.0.0", experimental: true };
+    case "session_get":
+      return session;
+    case "vault_choose_new":
+      return vault;
+    case "vault_open":
+      session = { phase: "locked", vault };
+      return session;
+    case "vault_close":
+      session = { phase: "noVault", vault: null };
+      return session;
+    case "vault_create":
+    case "session_unlock":
+      await slow();
+      if (wrong("passphrase")) return fail("wrongPassphrase");
+      session = { phase: "unlocked", vault };
+      return session;
+    case "recovery_choose":
+      return packed;
+    case "recovery_restore":
+    case "recovery_verify":
+      await slow();
+      if (wrong("recovery")) return fail("wrongRecoveryPassphrase");
+      if (wrong("passphrase")) return fail("wrongPassphrase");
+      if (command === "recovery_restore") session = { phase: "locked", vault };
+      return { file: command === "recovery_restore" ? vault : packed, records: 12 };
+    case "vault_back_up":
+    case "recovery_export":
+    case "vault_rotate_key":
+      await slow();
+      return wrong("passphrase") ? fail("wrongPassphrase") : { file: packed, records: 12 };
+    case "vault_change_passphrase":
+      await slow();
+      return wrong("current") ? fail("wrongPassphrase") : null;
+    case "settings_get":
+      return settings;
+    case "settings_set":
+      if (query.has("fail")) return fail("io");
+      settings = values.settings as Settings;
+      return settings;
+    default:
+      return null;
+  }
+});
 
 /** The pane that the workspace would provide. */
 function Pane() {

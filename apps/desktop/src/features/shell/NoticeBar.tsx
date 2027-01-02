@@ -8,7 +8,7 @@ import { events } from "@/lib/contract";
 import { useSession } from "@/state/session";
 
 const INFO_MS = 8000;
-/** How long after the limit to wait for word from Rust before asking. */
+/** How long after the limit to wait for word from the service before asking. */
 const OVERDUE_MS = 10_000;
 const secondsUntil = (time: number) => Math.max(0, Math.ceil((time - Date.now()) / 1000));
 const clears = (seconds: number) =>

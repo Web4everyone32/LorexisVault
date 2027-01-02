@@ -1,6 +1,6 @@
 # LorexisVault roadmap
 
-An open-source, offline-first desktop password and secrets manager built on a Rust core for individuals, developers, organizations and AI agents.
+An open-source, offline-first desktop password and secrets manager built on a Python core for individuals, developers, organizations and AI agents.
 
 **Desktop first.** The primary deliverable is an installable application for Windows and Linux. macOS is unsupported and deferred indefinitely ([archive](docs/archive/macos/README.md)). The `lvault` CLI is the developer interface. MCP and MCP Harbor are optional integrations, deferred to a later phase. See [ADR 0011](docs/decisions/ADR-0011-desktop-application.md) for the desktop decision.
 
@@ -34,7 +34,7 @@ Each milestone can ship independently once its checks pass. Mark experimental bu
 | v0.1.0 | Browser stores | Browser extension builds with links from the release notes |
 | v0.3.0 | GitHub Packages via GHCR | Self-hosted sync server image with version tag and immutable digest |
 | v0.3.0 | Mobile distribution | Android and iOS builds through their respective testing channels |
-| v0.4.0 | Language registries | Rust crates on crates.io, Python wheels on PyPI, TypeScript SDK on npm and tagged Go modules |
+| v0.4.0 | Language registries | Python wheels on PyPI, TypeScript SDK on npm and tagged Go modules |
 | v0.5.0 | GitHub Packages via GHCR | Deferred: MCP server image linked to the source repository |
 
 ### Release workflow
@@ -56,24 +56,24 @@ This covers existing and planned parts. The sections below show which are done.
 
 | Area | Choice |
 |---|---|
-| Core and CLI | Rust |
-| Desktop | Tauri 2, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide, Zustand |
+| Core and CLI | Python |
+| Desktop | PySide6, Qt WebEngine, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide, Zustand |
 | Storage | SQLite with encrypted records |
-| Mobile | Kotlin and Swift with shared Rust core |
-| Backend | Axum, Tokio |
+| Mobile | Kotlin and Swift, with an implementation of the [published vault format](docs/security/VAULT_FORMAT.md) |
+| Backend | Python, framework open |
 | Local encryption | AES-256-GCM, Argon2id, HKDF |
 | Key establishment | Hybrid ML-KEM through published protocols: age `mlkem768x25519` (X-Wing) for recipient files and RFC 10024 groups for TLS ([ADR 0004](docs/decisions/ADR-0004-post-quantum-protocols.md)) |
 | Signatures | ML-DSA-87 |
-| Memory handling | Zeroize |
+| Memory handling | Owned buffers overwritten after use, without a guarantee |
 | Authentication | FIDO2, WebAuthn |
 | AI integration | MCP Harbor |
-| Verification | Cargo test, Vitest, end-to-end tests, GitHub Actions. Planned: property-based tests and fuzzing |
+| Verification | pytest, Hypothesis, Vitest, end-to-end tests, GitHub Actions. Planned: fuzzing |
 
 ## System architecture
 
 ```mermaid
 flowchart TD
-    A[Desktop] --> F[Rust vault core]
+    A[Desktop] --> F[Python vault core]
     B[Mobile] --> F
     C[Browser extension] --> F
     D[CLI] --> F
@@ -112,9 +112,9 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 1 — Repository and engineering foundation
 
-- [x] Initialize Rust workspace
-- [x] Separate crates by responsibility
-- [x] Configure rustfmt and Clippy
+- [x] Set up the Python package
+- [x] Separate modules by responsibility
+- [x] Configure Ruff and strict type checks
 - [x] Configure GitHub Actions and dry-run the release workflow without publishing
 - [x] Audit dependencies
 - [x] Set up test fixtures
@@ -130,7 +130,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 - [x] Authenticate and encrypt records with AES-256-GCM
 - [x] Derive purpose-specific keys with HKDF
 - [x] Wrap encryption keys
-- [x] Zeroize sensitive buffers
+- [x] Overwrite owned secret buffers after use
 - [x] Enforce nonce uniqueness per key
 - [x] Version cryptographic formats
 - [x] Isolate cryptographic library interfaces
@@ -138,7 +138,7 @@ Local records use symmetric encryption. The post-quantum work covers recipient k
 
 ### Phase 3 — Post-quantum cryptography
 
-- [ ] Evaluate the age `mlkem768x25519` (X-Wing, ML-KEM-768 + X25519) recipient through the age crate
+- [ ] Evaluate the age `mlkem768x25519` (X-Wing, ML-KEM-768 + X25519) recipient with a reviewed library
 - [ ] Integrate ML-DSA-87 with a selected signature container and versioned context
 - [ ] Evaluate RFC 10024 hybrid TLS groups through a maintained TLS library without classical-only fallback
 - [ ] Verify the selected hybrid protocols against vectors and independent peers
@@ -235,7 +235,7 @@ Run `lvault --help` for the commands that exist today.
 
 ### Phase 10 — Desktop application
 
-- [x] Build a Tauri shell
+- [x] Build the desktop shell
 - [x] Guide onboarding
 - [x] Create unlock screen
 - [x] Build dashboard
@@ -373,7 +373,7 @@ Run `lvault --help` for the commands that exist today.
 
 - [ ] Build Android client
 - [ ] Build iOS client
-- [ ] Reuse Rust core
+- [ ] Implement the vault format and check it against the shared fixtures
 - [ ] Integrate mobile autofill
 - [ ] Support biometric unlock
 - [ ] Synchronize encrypted data
@@ -591,7 +591,7 @@ The [repository guide](README.md#repository-guide) lists what exists. Later phas
 
 | Area | Components |
 |---|---|
-| Crates | Post-quantum cryptography, key management, synchronization, sharing, audit |
+| Modules | Post-quantum cryptography, key management, synchronization, sharing, audit |
 | Applications | Android, iOS, browser extension |
 | Services | Sync server, optional MCP server, policy server |
 | SDKs | Rust, Python, TypeScript, Go |
@@ -611,7 +611,7 @@ The [repository guide](README.md#repository-guide) lists what exists. Later phas
 
 | Priority | Scope |
 |---|---|
-| P0 | Rust cryptographic engine, post-quantum key establishment, encrypted storage, CLI, automated security tests |
+| P0 | Cryptographic engine, post-quantum key establishment, encrypted storage, CLI, automated security tests |
 | P1 | Desktop application, encrypted backup and recovery, browser extension |
 | P2 | Synchronization, developer secrets, MCP Harbor integration |
 | P3 | Mobile applications and enterprise capabilities |

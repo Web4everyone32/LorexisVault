@@ -34,7 +34,7 @@ let running = false;
 /**
  * Apply a change at once, then save it. Saves run one at a time and always send
  * the whole latest object, so fast changes cannot overwrite each other. A
- * change that Rust refuses is undone without losing newer ones. Lives outside
+ * change that the service refuses is undone without losing newer ones. Lives outside
  * the page, so leaving it does not lose a save. `label` names the setting.
  */
 export function changeSettings(label: string, change: SettingsChange): void {

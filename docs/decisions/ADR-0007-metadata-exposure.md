@@ -1,5 +1,7 @@
 # ADR 0007 — Metadata exposure in the vault file
 
+> The code moved to `lorexisvault/entries` with [ADR 0013](ADR-0013-python-and-qt.md). The decision is unchanged.
+
 **Status** Accepted. Implemented, with entry padding in `crates/vault-core/src/entry.rs`.
 
 ## Context

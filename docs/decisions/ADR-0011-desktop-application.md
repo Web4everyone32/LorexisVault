@@ -1,5 +1,7 @@
 # ADR 0011: Desktop application on Tauri 2
 
+> The toolkit and the core were replaced on 2026-12-30 by [ADR 0013](ADR-0013-python-and-qt.md). The product direction and the rules stay in force, with Python in the place of Rust.
+
 **Status** Accepted on 2026-12-22 by maintainer decision. Supersedes the egui proposal in [ADR 0008](ADR-0008-desktop-framework.md); its measurements remain valid background.
 
 ## Decision

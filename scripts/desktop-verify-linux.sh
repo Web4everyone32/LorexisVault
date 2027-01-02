@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Installs or runs one Linux package, starts the application in a virtual display,
+# Installs one Linux package, starts the application in a virtual display,
 # removes it and checks what remains. For disposable machines such as CI runners.
 #
-#   scripts/desktop-verify-linux.sh <file.deb|file.rpm|file.AppImage> <version>
+#   scripts/desktop-verify-linux.sh <file.deb|file.rpm> <version> [<older package>]
+#
+# With an older package it installs that one first and checks that the new one
+# replaces it.
 #
 # The packaged application refuses test drivers by design, so this captures the
 # window and checks the image for the colors of the interface. LOREXIS_IMAGES names
 # a folder that keeps the image.
 #
-# Needs xvfb-run, xwininfo and desktop-file-validate. Run it as root or with sudo
-# available. It stops before changing anything if LorexisVault is present.
+# Needs xvfb-run, xwininfo and desktop-file-validate. Run it with sudo available and
+# not as root, because the browser engine refuses to start as root. It stops before changing anything if LorexisVault is present.
 set -euo pipefail
 
 file=$(realpath -- "${1:?usage: desktop-verify-linux.sh <package> <version>}")
 version=${2:?usage: desktop-verify-linux.sh <package> <version>}
+earlier=${3:+$(realpath -- "$3")}
 package=lorexis-vault
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 notices=$root/apps/desktop/src/generated/third-party-notices.txt
@@ -102,11 +106,30 @@ kill -TERM -- "-$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
 exit "$result"
 INNER
-  if ! env GDK_BACKEND=x11 IMAGE="$image" CHECK_IMAGE="$root/scripts/desktop-check-image.mjs" xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
+  if ! env QT_QPA_PLATFORM=xcb IMAGE="$image" CHECK_IMAGE="$root/scripts/desktop-check-image.mjs" xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
     bash "$work/start.sh" "$@"; then
     fail "the application does not show its interface; see $image"
   fi
   ok "the application shows its interface and stays open"
+}
+
+installed_version() {
+  case $file in
+    *.deb) dpkg-query --show --showformat '${Version}' "$package" ;;
+    *.rpm) rpm --query --queryformat '%{VERSION}\n' "$package" ;;
+  esac
+}
+
+# Installs the older package, if there is one, then the new one over it.
+install_packages() { # <install command...>
+  if [ -n "$earlier" ]; then
+    as_root "$@" "$earlier"
+    [ "$(installed_version)" != "$expected" ] || fail "the older package has the same version"
+    ok "the older version $(installed_version) is installed"
+  fi
+  as_root "$@" "$file"
+  [ "$(installed_version)" = "$expected" ] || fail "the installed version is not $expected"
+  ok "version $expected is installed"
 }
 
 # These bring many libraries, so they come only after the checks that would show a
@@ -135,7 +158,12 @@ check_desktop_entry() {
 
 check_installed() {
   [ -x /usr/bin/$package ] || fail "/usr/bin/$package is missing"
-  if ldd /usr/bin/$package | grep 'not found'; then fail "a shared library is missing"; fi
+  library=/usr/lib/$package
+  [ ! -e "$library/$package-e2e" ] || fail "the program for tests is installed"
+  # The theme plugins are optional, and the package only recommends GTK.
+  missing=$(find "$library" -type f \( -name '*.so*' -o -name "$package" -o -name QtWebEngineProcess \) \
+    ! -path '*/platformthemes/*' -exec sh -c 'ldd "$1" 2>/dev/null | sed -n "s|^\s*\(.*\) => not found|$1: \1|p"' _ {} \;)
+  [ -z "$missing" ] || fail "a shared library is missing: $missing"
   ok "the package dependencies provide every shared library"
   check_desktop_entry /usr/share/applications/LorexisVault.desktop
   ls /usr/share/icons/hicolor/*/apps/$package.png >/dev/null
@@ -144,7 +172,7 @@ check_installed() {
 }
 
 check_removed() {
-  for path in /usr/bin/$package /usr/share/applications/LorexisVault.desktop "$1"; do
+  for path in /usr/bin/$package /usr/lib/$package /usr/share/applications/LorexisVault.desktop "$1"; do
     [ ! -e "$path" ] || fail "$path remains after removal"
   done
   ok "the installed files are gone"
@@ -159,59 +187,37 @@ case $file in
     if [ "$expected" != "$version" ]; then
       dpkg --compare-versions "$expected" lt "${version%%-*}" || fail "$expected does not sort before the release"
     fi
-    dpkg-deb --field "$file" Depends | grep -q 'libwebkit2gtk-4.1-0' || fail "the WebKitGTK dependency is missing"
+    dpkg-deb --field "$file" Depends | grep -q 'libnss3' || fail "the dependencies of the browser engine are missing"
     as_root apt-get update
     installed=deb
-    as_root apt-get install -y --no-install-recommends "$file"
+    install_packages apt-get install -y --no-install-recommends
     check_notices /usr/share/doc/$package/copyright
+    if [ -e /etc/apparmor.d/abi/4.0 ]; then
+      [ -e /etc/apparmor.d/$package ] || fail "the AppArmor profile is missing"
+      sysctl kernel.apparmor_restrict_unprivileged_userns || true
+    fi
     check_installed
     remove_package
     check_removed /usr/share/doc/$package/copyright
+    [ ! -e /etc/apparmor.d/$package ] || fail "the AppArmor profile remains"
     ;;
   *.rpm)
     expected=${version/-/\~}
     rpm --query --info --package "$file"
     [ "$(rpm --query --package --queryformat '%{NAME}' "$file")" = "$package" ] || fail "unexpected package name"
     [ "$(rpm --query --package --queryformat '%{VERSION}' "$file")" = "$expected" ] || fail "the version is not $expected"
-    rpm --query --package --requires "$file" | grep -q 'libwebkit2gtk-4.1.so.0' || fail "the WebKitGTK dependency is missing"
+    rpm --query --package --requires "$file" | grep -q 'libnss3.so' || fail "the dependencies of the browser engine are missing"
+    if rpm --query --package --requires "$file" | grep -i 'libqt6'; then fail "the package wants a library that it contains"; fi
     installed=rpm
     # The package is not signed; dnf checks it only against its own digest.
-    as_root dnf install -y --setopt=install_weak_deps=False --nogpgcheck "$file"
+    install_packages dnf install -y --setopt=install_weak_deps=False --nogpgcheck
     cmp -- /usr/share/licenses/$package/LICENSE "$root/LICENSE" || fail "the license is missing"
     check_notices /usr/share/licenses/$package/third-party-notices.txt
     check_installed
     remove_package
     check_removed /usr/share/licenses/$package/LICENSE
     ;;
-  *.AppImage)
-    cp -- "$file" "$work/app.AppImage"
-    chmod +x "$work/app.AppImage"
-    (cd "$work" && ./app.AppImage --appimage-extract >/dev/null)
-    check_desktop_entry "$work/squashfs-root/usr/share/applications/LorexisVault.desktop"
-    docs=$work/squashfs-root/usr/share/doc
-    check_notices "$docs/$package/copyright"
-    # linuxdeploy copies the notice of each system library's package.
-    for library in libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libgtk-3-0; do
-      [ -s "$docs/$library/copyright" ] || fail "the notice of the bundled $library is missing"
-    done
-    for license in GPL-2 GPL-3 LGPL-2 LGPL-2.1 LGPL-3; do
-      [ -s "$work/squashfs-root/usr/share/common-licenses/$license" ] || fail "the text of $license is missing"
-    done
-    ok "$(find "$docs" -name copyright | wc -l) packages have a notice in the AppImage"
-    # Hosted runners and containers may have no FUSE.
-    # Before the image tools bring more libraries that could hide a missing one.
-    webkit=$(find "$work/squashfs-root" -name 'libwebkit2gtk-4.1.so.0' -print -quit)
-    [ -n "$webkit" ] || fail "WebKitGTK is not in the AppImage"
-    for binary in "$work/squashfs-root/usr/bin/$package" "$webkit"; do
-      if LD_LIBRARY_PATH="$(dirname -- "$webkit"):$work/squashfs-root/usr/lib" ldd "$binary" | grep 'not found'; then
-        fail "a shared library is missing for $binary"
-      fi
-    done
-    ok "the AppImage and the system provide every shared library"
-    install_image_tools
-    start_and_check "$work/app.AppImage" --appimage-extract-and-run
-    ;;
-  *) fail "not a DEB, RPM or AppImage: $file" ;;
+  *) fail "not a DEB or RPM: $file" ;;
 esac
 
 for path in "$vault" "$marker"; do

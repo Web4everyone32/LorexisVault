@@ -212,7 +212,7 @@ describe("overview", () => {
 });
 
 describe("generator", () => {
-  test("uses the settings, copies through Rust and hides on blur", async () => {
+  test("uses the settings, copies through the service and hides on blur", async () => {
     const { user, vault } = await openWorkspace(undefined, (vault) => {
       vault.settings.generator = { ...vault.settings.generator, length: 30, symbols: false };
     });

@@ -1,5 +1,7 @@
 # ADR 0003 — SQLite as the encrypted vault container
 
+> The code moved to `lorexisvault/storage` with [ADR 0013](ADR-0013-python-and-qt.md). The decision is unchanged.
+
 **Status** Accepted and implemented in `crates/vault-storage`.
 
 ## Context

@@ -12,10 +12,12 @@ Download only from [GitHub Releases](https://github.com/Web4everyone32/LorexisVa
 | --- | --- | --- |
 | Windows, 64-bit Intel or AMD | `LorexisVault_<version>_x64-setup.exe` | Recommended. Installs for your account only |
 | Windows, all users | `LorexisVault_<version>_x64_en-US.msi` | Needs administrator rights |
-| Ubuntu 22.04 or later | `LorexisVault_<version>_amd64.deb` | 64-bit Intel or AMD. Needs WebKitGTK 4.1, version 2.40 or later. Debian should work with the same packages but has not been tested |
+| Ubuntu 22.04 or later | `LorexisVault_<version>_amd64.deb` | 64-bit Intel or AMD. Debian 12 or later should work with the same packages but has not been tested |
 | Fedora | `LorexisVault-<version>-1.x86_64.rpm` | 64-bit Intel or AMD. The release workflow checks one Fedora version |
 
-The Windows files are large because they contain Microsoft's WebView2 installer. It runs only if WebView2 is missing, and it is meant to work without a network. That case has not been tested yet.
+The files are large because they contain the browser engine that draws the interface. They install nothing else and need no network, except that the Linux packages use some common system libraries.
+
+This guide describes the version in this repository. The published 0.1.0-alpha.1 differs: it uses WebView2 on Windows, which its installer contains, and WebKitGTK 4.1 on Linux. Its [release notes](releases/v0.1.0-alpha.1.md) have the details.
 
 There is no version for macOS. It is unsupported and [deferred indefinitely](archive/macos/README.md).
 
@@ -57,7 +59,7 @@ The MSI asks for administrator rights and shows an unknown publisher.
 
 If Smart App Control is on, Windows can block the application, and there is no exception for a single application. Do not turn it off for LorexisVault. This release is then not suitable for that computer.
 
-**Uninstall.** Open **Settings > Apps > Installed apps**, find LorexisVault and choose **Uninstall**. The EXE uninstaller offers **Delete the application data**. It is off by default. If you select it, your settings are deleted, along with everything else in the two folders listed under [Where your data is](#where-your-data-is).
+**Uninstall.** Open **Settings > Apps > Installed apps**, find LorexisVault and choose **Uninstall**.
 
 ## Linux
 
@@ -80,7 +82,7 @@ sudo dnf install ./LorexisVault-<version>-1.x86_64.rpm
 
 **Uninstall.** Run `sudo apt remove lorexis-vault` or `sudo dnf remove lorexis-vault`.
 
-An AppImage is built and tested but not offered yet, because it contains system libraries and the license notices of some of them are missing.
+On Ubuntu 24.04 and later, the DEB adds the AppArmor profile `/etc/apparmor.d/lorexis-vault`. It lets the browser engine build its sandbox, and is removed with the package.
 
 ## Update
 
@@ -91,7 +93,7 @@ LorexisVault does not update itself. To install a newer version:
 3. Lock the vault and close the application.
 4. Install the new package over the old one, with the same kind of file as before.
 
-Only one version has been published, so updating has not been tested yet.
+The release workflow installs the new packages over 0.1.0-alpha.1. Vaults and settings stay as they are.
 
 ## Common problems
 
@@ -101,7 +103,7 @@ Only one version has been published, so updating has not been tested yet.
 | `sha256sum` says that no file was verified | The package and `SHA256SUMS` must be in the folder where you run the command, with their original names. |
 | Windows or an antivirus program blocks the file | Check the file as described above. Do not turn off your protection. If the file is right and still blocked, [report it](https://github.com/Web4everyone32/LorexisVault/issues/new/choose). |
 | `apt` says `Unsupported file` or cannot find the package | Start the file name with `./` and run the command in the folder of the file. |
-| `apt` cannot install `libwebkit2gtk-4.1-0` | Run `sudo apt update` and install pending updates. Ubuntu versions before 22.04 do not have this library. |
+| `apt` cannot install a library | Run `sudo apt update` and install pending updates. Ubuntu versions before 22.04 are too old. |
 | `apt` notes that the download is performed unsandboxed | This is harmless. It appears because the file is in your home folder. |
 | The package is for another architecture | There are packages only for 64-bit Intel and AMD processors, not for ARM. |
 | The application does not start on Linux | Run `lorexis-vault` in a terminal and [report](https://github.com/Web4everyone32/LorexisVault/issues/new/choose) what it prints, without personal paths. |
@@ -112,14 +114,16 @@ Only one version has been published, so updating has not been tested yet.
 
 **Settings** hold your preferences and the location of the last vault you used, so its file name and folder can be read there. They hold no password or passphrase. They are in a folder named `io.github.web4everyone32.lorexisvault`:
 
-| System | Settings | Webview files |
-| --- | --- | --- |
-| Windows | `%APPDATA%` | `%LOCALAPPDATA%` |
-| Linux | `~/.config` | `~/.local/share` and `~/.cache` |
+| System | Settings |
+| --- | --- |
+| Windows | `%APPDATA%` |
+| Linux | `~/.config` |
+
+The browser engine keeps no files. Version 0.1.0-alpha.1 left some in a folder of the same name under `%LOCALAPPDATA%` on Windows, or `~/.local/share` and `~/.cache` on Linux. You can delete those.
 
 ## What uninstalling leaves
 
-Uninstalling removes the application and its shortcuts. It leaves your vaults, backups, settings and webview files. On Windows it can also leave a registry key named `LorexisVault contributors` that remembers the installation folder, and the shared WebView2 runtime.
+Uninstalling removes the application and its shortcuts. It leaves your vaults, backups and settings.
 
 Delete the settings folder yourself if you no longer want it. Never save a vault inside it.
 

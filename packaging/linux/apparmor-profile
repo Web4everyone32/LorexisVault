@@ -1,0 +1,11 @@
+# Ubuntu 24.04 and later let only named programs create user namespaces, which
+# the sandbox of the browser engine needs. This profile names LorexisVault and
+# restricts nothing else.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile lorexis-vault /usr/lib/lorexis-vault/{lorexis-vault,_internal/PySide6/Qt/libexec/QtWebEngineProcess} flags=(unconfined) {
+  userns,
+
+  include if exists <local/lorexis-vault>
+}

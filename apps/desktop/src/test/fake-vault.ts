@@ -1,6 +1,7 @@
-// A stateful stand-in for the Rust commands, for tests and for looking at the
+// A stateful stand-in for the commands of the service, for tests and for looking at the
 // interface in a browser. Synthetic data only. Nothing in the application
 // imports it.
+
 import type {
   AppError,
   EntryDetail,
@@ -11,6 +12,7 @@ import type {
   NamedCount,
   Settings,
 } from "@/lib/contract";
+import { emit, installBridge } from "./fake-bridge";
 
 export interface StoredEntry {
   id: string;
@@ -109,28 +111,17 @@ export class FakeVault {
     hideFromCapture: true,
     generator: { length: 24, lowercase: true, uppercase: true, digits: true, symbols: true },
   };
-  private listeners = new Map<string, number[]>();
-  private callbacks = new Map<number, (event: unknown) => void>();
   private next = 1;
 
   constructor(public entries: StoredEntry[] = []) {}
 
-  /** Stand in for the bridge that Tauri adds to the window. */
+  /** Answer the calls of the interface. */
   install() {
-    Object.assign(window, {
-      __TAURI_INTERNALS__: {
-        invoke: (command: string, args: Args = {}) => this.invoke(command, args),
-        transformCallback: (run: (event: unknown) => void) => {
-          this.callbacks.set(this.next, run);
-          return this.next++;
-        },
-      },
-      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => undefined },
-    });
+    installBridge((command, args) => this.invoke(command, args));
   }
 
   emit(event: string, payload?: unknown) {
-    for (const id of this.listeners.get(event) ?? []) this.callbacks.get(id)?.({ event, id, payload });
+    emit(event, payload);
   }
 
   called(command: string) {
@@ -147,11 +138,6 @@ export class FakeVault {
     if (override) return override(args);
     const id = args.id as string;
     switch (command) {
-      case "plugin:event|listen": {
-        const name = args.event as string;
-        this.listeners.set(name, [...(this.listeners.get(name) ?? []), args.handler as number]);
-        return this.next++;
-      }
       case "app_info":
         return { version: "0.1.0", experimental: true };
       case "session_get":

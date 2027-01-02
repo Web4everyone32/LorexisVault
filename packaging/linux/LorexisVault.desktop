@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LorexisVault
+GenericName=Password Manager
+Comment=Offline password and secrets manager (experimental)
+Exec=lorexis-vault
+Icon=lorexis-vault
+Terminal=false
+Categories=Utility;
+StartupWMClass=lorexis-vault

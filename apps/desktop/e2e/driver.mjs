@@ -1,8 +1,8 @@
-// Runs the built application and evaluates scripts in its page. Windows uses
-// WebView2's debugging port. Linux uses WebKitWebDriver through tauri-driver.
+// Runs the application and evaluates scripts in its page through the debugging
+// port that e2e/app.py opens.
 import { spawn, spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -24,46 +24,44 @@ export async function until(what, check, seconds = 60) {
   }
 }
 
-// Since version 150, WebView2 ignores its environment variables in an elevated
-// process, and every process on a hosted runner is elevated. Only the
-// machine's policy is left, which this must never set on anyone's computer.
-function allowDebugging(binary, port) {
-  if (process.env.GITHUB_ACTIONS !== "true") return;
-  const key = "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
-  const value = ["/v", basename(binary), "/t", "REG_SZ", "/d", `--remote-debugging-port=${port}`, "/f"];
-  const { status, stderr } = spawnSync("reg", ["add", key, ...value], { encoding: "utf8" });
-  if (status !== 0) throw new Error(`the WebView2 policy was not set: ${stderr}`);
+/** Close the window as the user would. */
+function closeWindow(pid) {
+  if (windows) spawnSync("taskkill", ["/PID", String(pid)]);
+  else spawnSync("wmctrl", ["-F", "-c", "LorexisVault"]);
 }
 
-async function startWindows(binary, env, port) {
-  allowDebugging(binary, port);
-  const child = spawn(binary, [], {
-    env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
-    stdio: "ignore",
+let port = 9500;
+
+export async function start(binary, env) {
+  // A new port each time, because the last one may still be closing.
+  port += 2;
+  const python = binary.endsWith(".py");
+  const [command, args] = python ? [process.env.PYTHON ?? "python", [binary]] : [binary, []];
+  const pidFile = join(env.XDG_CACHE_HOME, `${port}.pid`);
+  const child = spawn(command, args, {
+    env: { ...env, LOREXIS_E2E_PORT: String(port), LOREXIS_E2E_PID: pidFile },
+    stdio: ["ignore", "inherit", "inherit"],
   });
   const exited = new Promise((resolve) => child.once("exit", resolve));
   const kill = () => {
-    if (child.exitCode === null) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"]);
+    if (child.exitCode !== null) return;
+    if (windows) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"]);
+    else child.kill("SIGKILL");
   };
-  let found;
-  const page = await until(
+  const target = await until(
     "the debugging port",
     async () => {
-      found = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      return found.find((page) => page.type === "page" && page.url.startsWith("http://tauri.localhost"));
+      if (child.exitCode !== null) return { ended: child.exitCode };
+      const found = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      return found.find((page) => page.type === "page" && page.url.startsWith("lorexisvault://app/"));
     },
-    120,
+    60,
   ).catch((error) => {
-    console.error("pages:", found, "exit code:", child.exitCode);
-    const query = `Get-CimInstance Win32_Process |
-      Where-Object { $_.Name -match 'lorexis|msedgewebview2' } |
-      ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }
-      Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Out-String`;
-    console.error(spawnSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" }).stdout);
     kill();
     throw error;
   });
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  if ("ended" in target) throw new Error(`the application ended with ${target.ended}`);
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;
     socket.onerror = () => reject(new Error("no debugging connection"));
@@ -86,7 +84,7 @@ async function startWindows(binary, env, port) {
       waiting.set(++sent, { resolve, reject });
       socket.send(JSON.stringify({ id: sent, method, params }));
     });
-  return {
+  const app = {
     async run(body) {
       const { result, exceptionDetails } = await send("Runtime.evaluate", {
         expression: `(async () => {${body}})()`,
@@ -104,75 +102,17 @@ async function startWindows(binary, env, port) {
     },
     /** Close the window as the user would, and wait for the process. */
     async close() {
-      spawnSync("taskkill", ["/PID", String(child.pid)]);
+      // Python can run as a child of the process that was started.
+      closeWindow(Number(readFileSync(pidFile, "utf8")));
       const code = await Promise.race([exited, sleep(15_000, "still running", { ref: false })]);
       if (code !== 0) throw new Error(`closing the window: ${code}`);
     },
     kill,
   };
-}
-
-async function startLinux(binary, env, port) {
-  const base = `http://127.0.0.1:${port}`;
-  const driver = spawn("tauri-driver", ["--port", String(port), "--native-port", String(port + 1)], {
-    env,
-    stdio: "inherit",
-  });
-  const call = async (method, path, body) => {
-    const response = await fetch(base + path, {
-      method,
-      headers: { "content-type": "application/json" },
-      body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(90_000),
-    }).catch((error) => {
-      throw new Error(`WebDriver ${method} ${path}: ${error.message}`);
-    });
-    const { value } = await response.json();
-    if (!response.ok) throw new Error(value?.message ?? `WebDriver ${response.status}`);
-    return value;
-  };
-  await until("tauri-driver", () => call("GET", "/status"), 20);
-  const { sessionId } = await call("POST", "/session", {
-    capabilities: { alwaysMatch: { "tauri:options": { application: binary } } },
-  }).catch((error) => {
-    driver.kill();
+  await until("the interface", () => app.run('return !!document.querySelector("main")')).catch((error) => {
+    kill();
     throw error;
   });
-  const session = `/session/${sessionId}`;
-  await call("POST", `${session}/timeouts`, { script: 60_000 });
-  return {
-    async run(body) {
-      const { ok, value } = await call("POST", `${session}/execute/async`, {
-        script: `const done = arguments[arguments.length - 1];
-          (async () => {${body}})().then(
-            (value) => done({ ok: true, value: value ?? null }),
-            (error) => done({ ok: false, value: error + "\\n" + (error?.stack ?? "") }));`,
-        args: [],
-      });
-      if (!ok) throw new Error(value);
-      return value;
-    },
-    async screenshot(file) {
-      writeFileSync(file, Buffer.from(await call("GET", `${session}/screenshot`), "base64"));
-    },
-    async close() {
-      await call("DELETE", session);
-      driver.kill();
-      await sleep(1000);
-    },
-    kill() {
-      driver.kill();
-    },
-  };
-}
-
-let port = 9500;
-
-export async function start(binary, env) {
-  // A new port each time, because the last one may still be closing.
-  port += 2;
-  const app = await (windows ? startWindows : startLinux)(binary, env, port);
-  await until("the interface", () => app.run('return !!document.querySelector("main")'));
   return app;
 }
 

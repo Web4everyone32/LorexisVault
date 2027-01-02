@@ -3,7 +3,7 @@ import { api } from "@/lib/contract";
 
 const INTERVAL = 5000;
 
-/** Tell Rust about real input, at most every five seconds, so that it can lock when there is none. */
+/** Tell the service about real input, at most every five seconds, so that it locks when there is none. */
 export function useActivity() {
   useEffect(() => {
     let last = Number.NEGATIVE_INFINITY;

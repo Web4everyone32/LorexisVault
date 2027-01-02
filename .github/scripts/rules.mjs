@@ -117,36 +117,38 @@ export function classifyIssue({ title, body }) {
 
 const isDocument = (path) => /\.md$/i.test(path) || path.startsWith("docs/") || path === "LICENSE";
 const isTest = (path) => /(^|\/)(tests?|e2e)\/|\.test\.[a-z]+$/.test(path);
-const isManifest = (path) => /(^|\/)(Cargo\.(toml|lock)|package(-lock)?\.json)$/.test(path) || path === "deny.toml";
+const isManifest = (path) =>
+  /(^|\/)package(-lock)?\.json$/.test(path) || path === "pyproject.toml" || /^requirements\/.+\.(txt|in)$/.test(path);
 const isGenerated = (path) =>
-  /(^|\/)(Cargo\.lock|package-lock\.json)$/.test(path) || path.startsWith("apps/desktop/src/generated/");
+  /(^|\/)package-lock\.json$/.test(path) ||
+  /^requirements\/.+\.txt$/.test(path) ||
+  path.startsWith("packaging/licenses/") ||
+  path.startsWith("apps/desktop/src/generated/");
 
 const FEATURES = "^apps/desktop/src/features";
 const PATHS = {
   "area: documentation": isDocument,
-  "area: rust-core": /^crates\//,
-  "area: desktop": /^apps\/desktop\//,
+  "area: python-core": /^lorexisvault\/(?!cli\/)/,
+  "area: desktop": /^(apps|lorexisvault)\/desktop\//,
   "area: frontend": (path) => /^apps\/desktop\/(src\/|index\.html$)/.test(path) && !isGenerated(path),
-  "area: cli": /^apps\/cli\//,
+  "area: cli": /^lorexisvault\/cli\//,
   "area: testing": isTest,
   "area: dependencies": isManifest,
   "area: ci-cd": /^\.github\/(workflows\/|scripts\/|dependabot\.yml$)/,
-  "area: installer": /^apps\/desktop\/src-tauri\/tauri[\w.]*\.conf\.json$|^scripts\/desktop-verify-/,
-  "area: packaging": /^scripts\/(desktop-|release-)|^apps\/desktop\/src-tauri\/tauri[\w.]*\.conf\.json$/,
-  "area: release": /^docs\/releases\/|^\.github\/workflows\/(desktop-release|release-dry-run)\.yml$/,
-  "area: encryption": /^crates\/vault-(crypto|format)\/(src|schema)\//,
-  "area: vault": /^crates\/vault-(core|app)\//,
-  "area: storage": /^crates\/vault-storage\//,
+  "area: installer": /^packaging\/(windows|linux)\/|^scripts\/desktop-verify-/,
+  "area: packaging": /^packaging\/|^scripts\/(desktop-|(package|notices|qt_notices|sbom|version)\.py$)/,
+  "area: release": /^docs\/releases\/|^\.github\/workflows\/desktop-release\.yml$/,
+  "area: encryption": /^lorexisvault\/(crypto|vault_format)\//,
+  "area: vault": /^lorexisvault\/(core|entries|application)\//,
+  "area: storage": /^lorexisvault\/storage\//,
   "area: database": /\.sql$/,
-  "area: backup-recovery": new RegExp(`^crates/vault-recovery/|${FEATURES}/recovery/`),
+  "area: backup-recovery": new RegExp(`^lorexisvault/recovery/|${FEATURES}/recovery/`),
   "area: authentication": new RegExp(`${FEATURES}/gate/`),
-  "area: password-generator": new RegExp(
-    `${FEATURES}/generator/|^crates/vault-core/src/pass(word|phrase)\\.rs$|^apps/cli/src/generate\\.rs$`,
-  ),
+  "area: password-generator": new RegExp(`${FEATURES}/generator/|^lorexisvault/generator/`),
   "area: settings": new RegExp(`${FEATURES}/settings/`),
-  "area: clipboard": /^apps\/desktop\/src-tauri\/src\/clipboard\.rs$/,
+  "area: clipboard": /^lorexisvault\/desktop\/(system_)?clipboard\.py$/,
   "security: review-required":
-    /^crates\/vault-(crypto|format|core|recovery|storage|agent-auth|agent-store)\/(src|schema)\/|^apps\/desktop\/src-tauri\/capabilities\//,
+    /^lorexisvault\/(crypto|vault_format|core|entries|generator|recovery|storage|authorization)\/|^lorexisvault\/desktop\/(bridge|commands|window)\.py$/,
 };
 const touches = (rule, path) => (typeof rule === "function" ? rule(path) : rule.test(path));
 

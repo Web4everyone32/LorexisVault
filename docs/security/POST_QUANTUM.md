@@ -1,5 +1,7 @@
 # Post-quantum protocols and implementation candidates
 
+> The libraries reviewed here are for Rust, which LorexisVault no longer uses ([ADR 0013](../decisions/ADR-0013-python-and-qt.md)). The choice of protocols stands. Python libraries must be reviewed before any of this work starts. The current version has no post-quantum code.
+
 The first vault format uses local symmetric encryption and password-derived unlock. Post-quantum key establishment applies to recipient-encrypted files and recovery packages, and to authenticated device synchronization. Signatures are a separate integration. [ADR 0004](../decisions/ADR-0004-post-quantum-protocols.md) records the protocol for each use. The project defines no custom hybrid construction. ML-KEM and X25519 come from those protocol implementations, so direct ML-KEM libraries such as `ml-kem` and `libcrux-ml-kem` are not planned as direct integrations under ADR 0004.
 
 | Use | Selected protocol | Status |
@@ -35,4 +37,4 @@ ML-DSA-87 remains the planned algorithm. [FIPS 204](https://csrc.nist.gov/pubs/f
 
 The provider's default group contents have not been verified. Configure the selected hybrid groups explicitly and reject classical-only negotiation unless a versioned policy allows it. Define authenticated device identities. Verify the negotiated group against an independent peer, and check that a classical-only peer fails. The provider codepoints have not yet been checked against RFC 10024.
 
-The [`vault-recovery`](../../crates/vault-recovery/Cargo.toml) dependency on `age` 0.13.0 already places `hpke`, `x-wing`, and `ml-kem` in the [lock graph](../../Cargo.lock). No project code calls `age::pq`, and no post-quantum profile is active.
+The [`vault-recovery`](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/crates/vault-recovery/Cargo.toml) dependency on `age` 0.13.0 already places `hpke`, `x-wing`, and `ml-kem` in the [lock graph](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/Cargo.lock). No project code calls `age::pq`, and no post-quantum profile is active.

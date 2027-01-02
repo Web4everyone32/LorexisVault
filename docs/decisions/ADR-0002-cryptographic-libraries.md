@@ -1,5 +1,7 @@
 # ADR 0002 — Cryptographic libraries
 
+> The libraries named here were replaced on 2026-12-30 by [ADR 0013](ADR-0013-python-and-qt.md). The requirements stay in force.
+
 Status is accepted for the implemented symmetric adapter and the `coset` COSE codec. [ADR 0004](ADR-0004-post-quantum-protocols.md) records the post-quantum protocol for each use, [ADR 0005](ADR-0005-recovery-library.md) the age library, and [ADR 0006](ADR-0006-sqlite-binding.md) the SQLite binding. The ML-DSA implementation review remains pending.
 
 Use maintained implementations of published primitives and reviewed protocols. Keep dependencies behind the cryptographic adapter and document enabled Cargo features, target support, minimum Rust version, repository and provenance, advisories, licenses and transitive dependencies. Verify standard vectors on the selected versions and check the handling of errors, secret cleanup, and target-specific implementation constraints.

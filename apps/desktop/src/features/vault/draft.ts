@@ -143,7 +143,7 @@ export function problemsIn(draft: Draft, kind: EntryKind): Problems {
   return problems;
 }
 
-/** Place an error from Rust next to the field it names. */
+/** Place an error from the service next to the field it names. */
 export function problemsFrom(error: AppError): Problems {
   const field = (error.field ?? "").toLowerCase().replace(/[^a-z]/g, "");
   if (field.startsWith("custom")) return { customFields: "Check the names and values of these fields." };

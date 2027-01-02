@@ -1,7 +1,6 @@
-// The interface's view of the Rust commands. Mirrors crates/vault-app/src/model.rs
-// and apps/desktop/src-tauri/src/lib.rs. Change all three together.
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+// The interface's view of the commands. Mirrors lorexisvault/application/model.py
+// and lorexisvault/desktop/commands.py. Change all three together.
+import { invoke, listen, type Unlisten } from "@/lib/bridge";
 
 export type ErrorCode =
   | "locked"
@@ -156,7 +155,7 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
 
   session: () => invoke<SessionView>("session_get"),
-  /** Pick where the new vault goes. Rust keeps the path for vaultCreate. */
+  /** Pick where the new vault goes. The service keeps the path for vaultCreate. */
   vaultChooseNew: () => invoke<VaultRef | null>("vault_choose_new"),
   vaultCreate: (passphrase: string) => invoke<SessionView>("vault_create", { passphrase }),
   /** Pick an existing vault or backup file and select it, locked. */
@@ -194,7 +193,7 @@ export const api = {
   backUp: (passphrase: string) => invoke<PackageInfo | null>("vault_back_up", { passphrase }),
   exportRecovery: (passphrase: string, recovery: string) =>
     invoke<PackageInfo | null>("recovery_export", { passphrase, recovery }),
-  /** Pick a package. Rust keeps the path for the next two commands. */
+  /** Pick a package. The service keeps the path for the next two commands. */
   recoveryChoose: () => invoke<VaultRef | null>("recovery_choose"),
   recoveryVerify: (recovery: string, passphrase: string) =>
     invoke<PackageInfo>("recovery_verify", { recovery, passphrase }),
@@ -207,12 +206,12 @@ export const api = {
 };
 
 export const events = {
-  /** The session ended in Rust. Drop all vault state at once. */
-  onLocked: (run: (reason: LockReason) => void): Promise<UnlistenFn> =>
-    listen<LockReason>("session-locked", (event) => run(event.payload)),
-  /** The clipboard limit passed. After "failed" Rust keeps trying and reports how it ended. */
-  onClipboard: (run: (result: ClipboardResult) => void): Promise<UnlistenFn> =>
-    listen<ClipboardResult>("clipboard-clear", (event) => run(event.payload)),
+  /** The service ended the session. Drop all vault state at once. */
+  onLocked: (run: (reason: LockReason) => void): Promise<Unlisten> =>
+    listen<LockReason>("session-locked", run),
+  /** The clipboard limit passed. After "failed" the service keeps trying and reports how it ended. */
+  onClipboard: (run: (result: ClipboardResult) => void): Promise<Unlisten> =>
+    listen<ClipboardResult>("clipboard-clear", run),
 };
 
 export function toAppError(error: unknown): AppError {

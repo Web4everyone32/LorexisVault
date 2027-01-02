@@ -1,37 +1,39 @@
 # System architecture
 
-LorexisVault is an offline-first password and secrets manager. Its first user is an individual or developer working on one trusted device. The desktop application is the main product ([ADR 0011](../decisions/ADR-0011-desktop-application.md)), and `lvault` offers the same vaults on the command line.
+LorexisVault is an offline-first password and secrets manager. Its first user is an individual or developer working on one trusted device. The desktop application is the main product ([ADR 0011](../decisions/ADR-0011-desktop-application.md), [ADR 0013](../decisions/ADR-0013-python-and-qt.md)), and `lvault` offers the same vaults on the command line.
 
 ## Components
 
+Each box except the interface is a module of the Python package `lorexisvault`.
+
 ```mermaid
 flowchart TD
-    UI[React interface] -->|Declared commands| Shell[Tauri shell in Rust]
-    Shell --> App[vault-app]
-    CLI[lvault] --> Core[vault-core]
-    CLI --> Storage[vault-storage]
-    CLI --> Recovery[vault-recovery]
+    UI[React interface] -->|Listed commands| Shell[desktop, with Qt]
+    Shell --> App[application]
+    CLI[cli, lvault] --> Core[core]
+    CLI --> Storage[storage]
+    CLI --> Recovery[recovery]
     App --> Core
     App --> Storage
     App --> Recovery
-    Core --> Crypto[vault-crypto]
-    Core --> Format[vault-format]
+    Core --> Crypto[crypto]
+    Core --> Format[vault_format]
     Storage --> File[(Encrypted vault file)]
     Recovery --> Package[(Recovery package)]
 ```
 
-- The interface shows data and sends commands. It holds no vault logic, and Rust owns locking, dialogs, the clipboard and timers.
-- `vault-core` owns unlocking, records and key changes. It has no dependency on a user interface, SQLite, MCP, an LLM or a cloud service.
-- `vault-storage` receives ciphertext and a few approved public fields, and never a key.
-- `vault-agent-auth` and `vault-agent-store` decide what an AI agent may do. Nothing uses them yet. Agents will reach a vault only through the optional, deferred server in the [MCP architecture](MCP_ARCHITECTURE.md).
+- The interface shows data and sends commands. It holds no vault logic, and Python owns locking, dialogs, the clipboard and timers.
+- `core` owns unlocking, records and key changes. It has no dependency on a user interface, SQLite, MCP, an LLM or a cloud service.
+- `storage` receives ciphertext and a few approved public fields, and never a key.
+- `authorization` decides what an AI agent may do. Nothing uses them yet. Agents will reach a vault only through the optional, deferred server in the [MCP architecture](MCP_ARCHITECTURE.md).
 
-[Crate boundaries](CRATE_BOUNDARIES.md) gives the responsibility of each crate, [data flow](DATA_FLOW.md) follows a vault from unlocking to backup, and [security boundaries](../security/SECURITY_BOUNDARIES.md) says what may cross between them.
+[Module boundaries](MODULE_BOUNDARIES.md) gives the responsibility of each module, [data flow](DATA_FLOW.md) follows a vault from unlocking to backup, and [security boundaries](../security/SECURITY_BOUNDARIES.md) says what may cross between them.
 
 ## Requirements
 
 | Requirement | How it is checked |
 | --- | --- |
-| Use maintained cryptographic libraries. Version every stored format and reject unknown versions and algorithms. | Known-answer tests, malformed and altered input, and an independent Python implementation in both directions |
+| Use maintained cryptographic libraries. Version every stored format and reject unknown versions and algorithms. | Known-answer tests, malformed and altered input, and separate implementations in both directions |
 | Create, unlock, change and lock a vault without a network connection or an account. | Integration tests of the command line tool, and an end-to-end test of the built application |
 | Keep credentials and sensitive metadata out of plaintext files, arguments, diagnostics and test output. | Searches for synthetic markers in files, output and the page after locking |
 | Back up and restore without a hosted service, and keep the current vault if either fails. | Restores to a new file, damaged packages, and processes stopped in the middle of a write |

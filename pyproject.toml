@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lorexisvault"
+description = "An experimental, offline-first password manager"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = [
+    "click>=8.3,<9",
+    "cryptography>=48,<52",
+]
+
+[project.optional-dependencies]
+desktop = [
+    "PySide6-Essentials>=6.12,<6.13",
+    "PySide6-Addons>=6.12,<6.13",
+    "PySide6-WebEngine>=6.12,<6.13",
+]
+
+[project.scripts]
+lvault = "lorexisvault.cli.main:run"
+
+[project.gui-scripts]
+lorexisvault = "lorexisvault.desktop.app:run"
+
+[project.urls]
+Repository = "https://github.com/Web4everyone32/LorexisVault"
+
+[dependency-groups]
+package = ["pyinstaller>=6.22,<7"]
+dev = [
+    { include-group = "package" },
+    "hypothesis",
+    "mypy",
+    "pip-audit",
+    "pytest",
+    "pytest-xdist",
+    "ruff",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "lorexisvault.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["lorexisvault*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.sql", "py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib", "-m", "not slow"]
+filterwarnings = ["error"]
+markers = ["slow: writes about 1 GiB; run with -m slow"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["A", "ARG", "B", "C4", "E", "F", "I", "N", "PIE", "PT", "PTH", "RET", "RUF", "S", "SIM", "TRY", "UP", "W"]
+ignore = [
+    "RUF001", "RUF002", "RUF003", # Typographic characters in text are deliberate.
+    "S101", # Assertions are used in tests and for internal invariants.
+    "S105", # Names such as INVALID_PASSPHRASE are not passwords.
+    "TRY003", "TRY300", "TRY301",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ARG", "S", "TRY"]
+"lorexisvault/cli/specs.py" = ["E501"] # Help text is kept as it is printed.
+"lorexisvault/desktop/commands.py" = ["A002"] # Argument names come from contract.ts.
+"scripts/**" = ["S310", "S603"] # Fixed commands and addresses.
+"tests/compatibility/independent/**" = ["ALL"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+files = ["lorexisvault", "tests", "scripts"]
+mypy_path = "scripts"
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_calls = false # The independent checkers are untyped.
+strict_equality = false # Secrets are compared as memoryview with bytes.
+
+[[tool.mypy.overrides]]
+# Independent checkers that share no code with the application.
+module = "tests.compatibility.independent.*"
+ignore_errors = true

@@ -1,6 +1,0 @@
-{
-  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "bundle": {
-    "resources": { "../src/generated/third-party-notices.txt": "third-party-notices.txt" }
-  }
-}

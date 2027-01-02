@@ -1,5 +1,7 @@
 # ADR 0001 — Rust workspace
 
+> Superseded on 2026-12-30 by [ADR 0013](ADR-0013-python-and-qt.md). The code is now a Python package.
+
 **Status** Accepted and implemented in the repository scaffold.
 
 ## Context
@@ -18,4 +20,4 @@ Clients can evolve independently of the operations they call. Each extra crate c
 
 ## Evidence
 
-The [root manifest](../../Cargo.toml), [lockfile](../../Cargo.lock), and [CI workflow](../../.github/workflows/ci.yml) record the workspace configuration and verification entry points.
+The [root manifest](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/Cargo.toml), [lockfile](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/Cargo.lock), and [CI workflow](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/.github/workflows/ci.yml) record the workspace configuration and verification entry points.

@@ -1,5 +1,7 @@
 # ADR 0006 — SQLite binding and storage MSRV
 
+> Superseded on 2026-12-30 by [ADR 0013](ADR-0013-python-and-qt.md), which uses the `sqlite3` module of Python.
+
 > The workspace minimum has since moved to Rust 1.92; see [ADR 0011](ADR-0011-desktop-application.md).
 
 **Status** Accepted. Implemented in `crates/vault-storage`.
@@ -16,4 +18,4 @@ The bundled build compiles SQLite with `SQLITE_ENABLE_LOAD_EXTENSION`. The stora
 
 ## Consequences
 
-Building the workspace requires a C compiler. Every workspace member requires Rust 1.89. The 11 SQLite-side packages are recorded in the [dependency register](../DEPENDENCIES.md#storage-and-recovery-review).
+Building the workspace requires a C compiler. Every workspace member requires Rust 1.89. The 11 SQLite-side packages are recorded in the [dependency register](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/docs/DEPENDENCIES.md#storage-and-recovery-review).

@@ -1,6 +1,8 @@
-// End-to-end test of the built application against its real Rust service.
+// End-to-end test of the built application against its real service.
 //
 //   node e2e/run.mjs <application> [<lvault command line tool>]
+//
+// The application is e2e/app.py, which PYTHON runs, or its packaged build.
 //
 // In CI it also answers the native file dialogs and uses the real clipboard.
 // Elsewhere it leaves both alone, because they would take over the keyboard
@@ -37,21 +39,19 @@ const secrets = [PASSPHRASE, RECOVERY, PASSWORD, NOTE];
 // The long form of the path, because Windows may give a short one.
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), "lorexis-e2e-")));
 const vault = join(root, "main.lvault");
-const env = { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(root, "webview") };
-let config = join(env.APPDATA ?? "", "io.github.web4everyone32.lorexisvault");
-if (process.platform !== "win32") {
-  for (const [name, folder] of [
-    ["XDG_CONFIG_HOME", "config"],
-    ["XDG_DATA_HOME", "data"],
-    ["XDG_CACHE_HOME", "cache"],
-  ]) {
-    env[name] = join(root, folder);
-    mkdirSync(env[name]);
-  }
-  config = join(env.XDG_CONFIG_HOME, "io.github.web4everyone32.lorexisvault");
+const env = { ...process.env };
+// Settings and everything the browser engine might store stay in the same folder.
+for (const [name, folder] of [
+  ["APPDATA", "config"],
+  ["LOCALAPPDATA", "data"],
+  ["XDG_CONFIG_HOME", "config"],
+  ["XDG_DATA_HOME", "data"],
+  ["XDG_CACHE_HOME", "cache"],
+]) {
+  env[name] = join(root, folder);
+  mkdirSync(env[name], { recursive: true });
 }
-// Windows gives no way to move this folder, so never touch a real user's.
-assert(!existsSync(config), `${config} exists; this test must not change it`);
+const config = join(root, "config", "io.github.web4everyone32.lorexisvault");
 
 let app;
 const page = (body) => app.run(`${helpers}\n${body}`);
@@ -324,14 +324,12 @@ try {
   await step("no file written by the application holds a secret in clear", () => {
     const forms = secrets.flatMap((secret) => [Buffer.from(secret), Buffer.from(secret, "utf16le")]);
     let files = 0;
-    for (const folder of [root, config]) {
-      for (const item of readdirSync(folder, { recursive: true, withFileTypes: true })) {
-        if (!item.isFile()) continue;
-        const path = join(item.parentPath, item.name);
-        const bytes = readFileSync(path);
-        files++;
-        for (const form of forms) assert(!bytes.includes(form), path);
-      }
+    for (const item of readdirSync(root, { recursive: true, withFileTypes: true })) {
+      if (!item.isFile()) continue;
+      const path = join(item.parentPath, item.name);
+      const bytes = readFileSync(path);
+      files++;
+      for (const form of forms) assert(!bytes.includes(form), path);
     }
     assert(files > 2);
   });
@@ -347,13 +345,10 @@ try {
 } finally {
   app?.kill();
   await sleep(1000);
-  // Both were created by this run.
-  for (const folder of [config, root]) {
-    try {
-      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    } catch (error) {
-      console.error(`left behind: ${error.message}`);
-    }
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    console.error(`left behind: ${error.message}`);
   }
 }
 

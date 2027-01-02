@@ -1,5 +1,7 @@
 # ADR 0010 — Durable agent authorization state
 
+> The code moved to `lorexisvault/authorization` and `lorexisvault/storage` with [ADR 0013](ADR-0013-python-and-qt.md). The decision is unchanged.
+
 **Status** Accepted and implemented. No server or administrator command uses it yet.
 
 ## Context
