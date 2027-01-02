@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+profile=/etc/apparmor.d/lorexis-vault
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+  cp /usr/share/lorexis-vault/apparmor-profile "$profile"
+  # Fails where AppArmor is installed but not running, as in a container.
+  apparmor_parser --replace --write-cache --skip-bad-cache "$profile" 2>/dev/null || true
+fi

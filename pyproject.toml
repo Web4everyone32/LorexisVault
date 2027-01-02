@@ -32,9 +32,16 @@ lorexisvault = "lorexisvault.desktop.app:run"
 Repository = "https://github.com/Web4everyone32/LorexisVault"
 
 [dependency-groups]
-test = ["hypothesis", "pytest", "pytest-xdist"]
-lint = ["mypy", "ruff"]
-package = ["pyinstaller"]
+package = ["pyinstaller>=6.22,<7"]
+dev = [
+    { include-group = "package" },
+    "hypothesis",
+    "mypy",
+    "pip-audit",
+    "pytest",
+    "pytest-xdist",
+    "ruff",
+]
 
 [tool.setuptools.dynamic]
 version = { attr = "lorexisvault.__version__" }
@@ -69,6 +76,7 @@ ignore = [
 "tests/**" = ["ARG", "S", "TRY"]
 "lorexisvault/cli/specs.py" = ["E501"] # Help text is kept as it is printed.
 "lorexisvault/desktop/commands.py" = ["A002"] # Argument names come from contract.ts.
+"scripts/**" = ["S310", "S603"] # Fixed commands and addresses.
 "tests/compatibility/independent/**" = ["ALL"]
 
 [tool.mypy]
