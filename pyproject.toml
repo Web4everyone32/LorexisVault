@@ -47,8 +47,9 @@ include = ["lorexisvault*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib"]
+addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib", "-m", "not slow"]
 filterwarnings = ["error"]
+markers = ["slow: writes about 1 GiB; run with -m slow"]
 
 [tool.ruff]
 target-version = "py312"

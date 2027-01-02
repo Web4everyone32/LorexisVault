@@ -432,20 +432,20 @@ def test_change_password_records_history() -> None:
     # Neither an empty nor an unchanged password is recorded.
     assert entry.change_password("first", 10) is PasswordChange.NOT_RECORDED
     assert entry.change_password("first", 11) is PasswordChange.NOT_RECORDED
-    assert entry.password_history == ()
+    assert not list(entry.password_history)
     assert entry.change_password("second", 12) is PasswordChange.RECORDED
     assert entry.password == "second"
     assert [(old.password, old.replaced_at) for old in entry.password_history] == [("first", 12)]
     assert entry.modified == 0
     entry.password = "third"
-    assert len(entry.password_history) == 1
+    assert [old.password for old in entry.password_history] == ["first"]
     entry.change_password("", 13)
-    assert entry.password_history[1].password == "third"
+    assert [old.password for old in entry.password_history] == ["first", "third"]
     with fails(FIELD, EntryField.PASSWORD):
         entry.change_password("p" * (MAX_PASSWORD_BYTES + 1), 14)
     assert len(entry.password_history) == 2
     entry.clear_password_history()
-    assert entry.password_history == ()
+    assert not list(entry.password_history)
 
 
 def test_history_evicts_the_oldest_beyond_the_bound() -> None:
@@ -509,7 +509,7 @@ def test_change_password_fits_after_evicting_the_whole_history() -> None:
     following = "n" * MAX_PASSWORD_BYTES
     assert entry.change_password(following, 2) is PasswordChange.HISTORY_DROPPED
     assert entry.password == following
-    assert entry.password_history == ()
+    assert not list(entry.password_history)
     assert Entry.decode(entry.encode()) == entry
 
 
@@ -590,9 +590,11 @@ def test_category_is_validated_like_a_tag() -> None:
 
 def test_trash_and_restore() -> None:
     entry = Entry("t", 0)
-    assert [entry.is_trashed, entry.trash(10), entry.is_trashed] == [False, None, True]
+    before = entry.is_trashed
+    entry.trash(10)
+    assert (before, entry.is_trashed) == (False, True)
     entry.trash(20)  # Trashing again keeps the first time.
-    assert entry.trashed_at == 10
+    assert [entry.trashed_at] == [10]
     assert Entry.decode(entry.encode()).trashed_at == 10
     entry.restore()
     assert entry.trashed_at is None
