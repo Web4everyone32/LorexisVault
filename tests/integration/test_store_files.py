@@ -509,6 +509,9 @@ if sys.platform == "win32":
     def test_private_directory_yields_a_private_vault(tmp_path: Path) -> None:
         private = tmp_path / "private"
         private.mkdir()
+        # Newer Python versions give temporary folders explicit entries, which
+        # the folder gets as its own. Replace them with inherited ones first.
+        icacls(private, "/reset")
         whoami = [str(SYSTEM / "whoami.exe"), "/user", "/fo", "csv", "/nh"]
         output = subprocess.run(whoami, check=True, capture_output=True, text=True).stdout
         sid = output.strip().rpartition(",")[2].strip('"')

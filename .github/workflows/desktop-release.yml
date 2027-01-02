@@ -158,6 +158,10 @@ jobs:
         if: runner.os == 'Linux'
         run: scripts/ci-linux-libraries.sh dpkg-dev rpm
 
+      - name: Install NSIS
+        if: runner.os == 'Windows'
+        run: scripts/ci-nsis.sh
+
       - name: Set up Python
         run: scripts/ci-setup.sh package
 

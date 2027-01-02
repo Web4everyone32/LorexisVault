@@ -28,7 +28,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     env:
       # Terminal and shell checks must run on Linux: a skip fails the job there
-      # instead of passing. fish is not installed on the runners.
+      # instead of passing.
       LVAULT_REQUIRE_INTERACTIVE_CHECKS: ${{ matrix.os != 'windows-latest' && '1' || '' }}
       LOREXIS_REQUIRE_DESKTOP_CHECKS: '1'
     steps:
@@ -152,6 +152,10 @@ jobs:
       - name: Install the libraries of the browser engine and the packaging tools
         if: runner.os == 'Linux'
         run: scripts/ci-linux-libraries.sh dpkg-dev rpm
+
+      - name: Install NSIS
+        if: runner.os == 'Windows'
+        run: scripts/ci-nsis.sh
 
       - name: Set up Python
         run: scripts/ci-setup.sh dev
