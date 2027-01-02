@@ -17,7 +17,7 @@ export function Gate() {
   const [cameFrom, setCameFrom] = useState<"create" | "restore" | null>(null);
   const task = useTask();
   const clipboardFailed = useSession((state) => state.clipboardFailed);
-  // A refusal leaves the message, and Rust goes on trying either way.
+  // A refusal leaves the message, and the service goes on trying either way.
   const clearClipboard = () =>
     api.clearClipboard().then(
       () => useSession.setState({ clipboardFailed: false }),

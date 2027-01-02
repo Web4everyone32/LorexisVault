@@ -1,6 +1,6 @@
 import type { AppError, ErrorCode, LockReason, PackageInfo } from "@/lib/contract";
 
-/** What happened, and what to do about it, for every code Rust can return. */
+/** What happened, and what to do about it, for every code the service can return. */
 const wording: Record<ErrorCode, string> = {
   locked: "The vault is locked. Unlock it and try again.",
   nothingChosen: "No file is selected. Choose one and try again.",

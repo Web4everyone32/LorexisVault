@@ -31,8 +31,8 @@ function Restored({ task, vault, onLeave }: { task: Task; vault: PackageInfo; on
   const heading = useRef<HTMLHeadingElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  // The store follows Rust only now, because selecting the new vault replaces
-  // this screen with the unlock screen. Rust can also have saved the vault
+  // The store follows the service only now, because selecting the new vault replaces
+  // this screen with the unlock screen. The service can also have saved the vault
   // without selecting it, and then the user has to open it.
   const next = () =>
     task.run("dialog", async () => {

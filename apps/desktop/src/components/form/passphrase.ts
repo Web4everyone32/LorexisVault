@@ -1,7 +1,7 @@
 export const MIN_CHARACTERS = 12;
 export const MAX_BYTES = 1024;
 
-/** Characters as Rust counts them: code points, not UTF-16 units. */
+/** Characters as the service counts them: code points, not UTF-16 units. */
 export function countCharacters(value: string): number {
   let count = 0;
   for (const _ of value) count += 1;

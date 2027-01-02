@@ -6,7 +6,7 @@ export type Page = "overview" | "vault" | "generator" | "recovery" | "settings";
 
 interface SessionState {
   info: AppInfo | null;
-  /** Null until Rust has answered. */
+  /** Null until the service has answered. */
   session: SessionView | null;
   settings: Settings | null;
   /** Why the last session ended, for the lock screen. */
@@ -25,7 +25,7 @@ interface SessionState {
   setPage: (page: Page) => void;
   /** Say whether an entry has unsaved changes. Ignored once the vault is locked. */
   setUnsaved: (unsaved: boolean) => void;
-  /** Rust ended the session. */
+  /** The service ended the session. */
   locked: (reason: LockReason) => void;
 }
 

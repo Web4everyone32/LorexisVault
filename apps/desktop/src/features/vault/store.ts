@@ -277,7 +277,7 @@ export function createVaultStore() {
       notify: (notice) => set({ notice: notice && { ...notice, id: ++counter } }),
       fail: (cause) => {
         const error = toAppError(cause);
-        // Either error can mean that the session has ended, so ask Rust.
+        // Either error can mean that the session has ended, so ask the service.
         const maybeLocked = error.code === "locked" || error.code === "conflict";
         if (maybeLocked && useSession.getState().session?.phase === "unlocked") {
           api

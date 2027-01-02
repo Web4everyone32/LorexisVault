@@ -301,7 +301,7 @@ test("restore makes a new vault, explains the next step, then shows it locked", 
   expect(field("Passphrase")).toHaveFocus();
 });
 
-test("a restored vault that Rust did not select is still explained", async () => {
+test("a restored vault that the service did not select is still explained", async () => {
   const { user, fill } = await openRestore();
   await fill();
   vi.mocked(api.recoveryRestore).mockResolvedValue({ file: vault, records: 3 });

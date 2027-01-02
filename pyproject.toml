@@ -17,15 +17,16 @@ dependencies = [
 
 [project.optional-dependencies]
 desktop = [
-    "PySide6-Essentials>=6.10,<7",
-    "PySide6-Addons>=6.10,<7",
+    "PySide6-Essentials>=6.12,<6.13",
+    "PySide6-Addons>=6.12,<6.13",
+    "PySide6-WebEngine>=6.12,<6.13",
 ]
 
 [project.scripts]
 lvault = "lorexisvault.cli.main:run"
 
 [project.gui-scripts]
-lorexisvault = "lorexisvault.desktop.main:run"
+lorexisvault = "lorexisvault.desktop.app:run"
 
 [project.urls]
 Repository = "https://github.com/Web4everyone32/LorexisVault"
@@ -67,6 +68,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ARG", "S", "TRY"]
 "lorexisvault/cli/specs.py" = ["E501"] # Help text is kept as it is printed.
+"lorexisvault/desktop/commands.py" = ["A002"] # Argument names come from contract.ts.
 "tests/compatibility/independent/**" = ["ALL"]
 
 [tool.mypy]
