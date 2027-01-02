@@ -34,5 +34,5 @@ This replaces Code Mode completely. Nothing in the design depends on it, and no 
 - [Phase 25](../../ROADMAP.md#phase-25--optimized-mcp-with-dynamic-tool-discovery) holds the work. It is not part of any current release and does not block one.
 - Discovery adds round trips. With few tools, sending every definition may be cheaper, so the benchmarks must include small registries.
 - Some clients read the tool list only once. Those need a mode that lists every permitted tool.
-- The server SDK stays a reviewed candidate in the [dependency register](../DEPENDENCIES.md#mcp-sdk-review). Review it again when the phase starts.
+- The server SDK stays a reviewed candidate in the [dependency register](../DEPENDENCIES.md#mcp-sdk). Review it again when the phase starts.
 - How an unlocked vault serves this process is still undecided, and must be settled before any vault tool is built.

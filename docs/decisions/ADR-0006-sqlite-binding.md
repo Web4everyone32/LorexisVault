@@ -18,4 +18,4 @@ The bundled build compiles SQLite with `SQLITE_ENABLE_LOAD_EXTENSION`. The stora
 
 ## Consequences
 
-Building the workspace requires a C compiler. Every workspace member requires Rust 1.89. The 11 SQLite-side packages are recorded in the [dependency register](../DEPENDENCIES.md#storage-and-recovery-review).
+Building the workspace requires a C compiler. Every workspace member requires Rust 1.89. The 11 SQLite-side packages are recorded in the [dependency register](https://github.com/Web4everyone32/LorexisVault/blob/v0.1.0-alpha.1/docs/DEPENDENCIES.md#storage-and-recovery-review).
