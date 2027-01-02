@@ -144,21 +144,36 @@ def npm_parts(graph: Graph, root: str) -> list[Component]:
     if npm is None:
         sys.exit("error: npm is not installed")
 
-    def sbom(*options: str) -> dict[str, Any]:
-        command = [npm, "sbom", "--sbom-format=cyclonedx", "--package-lock-only", *options]
-        output = subprocess.run(command, cwd=DESKTOP, stdout=subprocess.PIPE, check=True).stdout
-        content: dict[str, Any] = json.loads(output)
-        return content
+    command = [npm, "sbom", "--sbom-format=cyclonedx", "--package-lock-only"]
+    output = subprocess.run(command, cwd=DESKTOP, stdout=subprocess.PIPE, check=True).stdout
+    everything: dict[str, Any] = json.loads(output)
+    lock = json.loads((DESKTOP / "package-lock.json").read_text("utf-8"))["packages"]
 
-    used = sbom("--omit=dev")
-    top = used["metadata"]["component"]["bom-ref"]
-    tool = next(item for item in sbom()["components"] if item["name"] == BUNDLED_TOOL)
-    parts = [*used["components"], {**tool, "scope": "required"}]
+    def in_bundle(part: Component) -> bool:
+        # npm's own --omit=dev also drops React, because development tools want it too.
+        places = [
+            item["value"]
+            for item in part.get("properties", [])
+            if item["name"] == "cdx:npm:package:path"
+        ]
+        return any(not {"dev", "devOptional"} & lock[place].keys() for place in places)
+
+    parts = [part for part in everything["components"] if in_bundle(part)]
+    missing = lock[""]["dependencies"].keys() - {
+        item["value"].removeprefix("node_modules/") for part in parts for item in part["properties"]
+    }
+    if missing:
+        sys.exit(f"error: the list lacks {', '.join(sorted(missing))}")
+    tool = next(item for item in everything["components"] if item["name"] == BUNDLED_TOOL)
+    parts.append({**tool, "scope": "required"})
+    references = {part["bom-ref"] for part in parts}
+    top = everything["metadata"]["component"]["bom-ref"]
     for part in parts:
         part["properties"] = [*part.get("properties", []), own("ecosystem", "npm")]
-    for entry in used["dependencies"]:
-        target = root if entry["ref"] == top else entry["ref"]
-        graph.setdefault(target, set()).update(entry.get("dependsOn", []))
+    for entry in everything["dependencies"]:
+        if entry["ref"] in references | {top}:
+            target = root if entry["ref"] == top else entry["ref"]
+            graph.setdefault(target, set()).update(references & set(entry.get("dependsOn", [])))
     graph[tool["bom-ref"]] = set()
     graph[root].add(tool["bom-ref"])
     return parts
