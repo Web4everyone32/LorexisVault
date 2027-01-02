@@ -297,7 +297,8 @@ def wix_source(tree: Path, version: str) -> str:
 <Component Id="StartMenuEntry" Guid="{uuid.uuid5(UPGRADE_CODE, "start menu entry")}">
 <Shortcut Id="StartMenuShortcut" {shortcut}/>
 <RemoveFolder Id="ProgramsFolder" On="uninstall"/>
-<RemoveFolder Id="InstallFolder" Directory="INSTALLDIR" On="uninstall"/>
+<!-- 0.1.0-alpha.1 can leave this entry behind when it is replaced. -->
+<RemoveFile Id="EarlierEntry" Directory="INSTALLDIR" Name="Uninstall {PRODUCT}.lnk" On="install"/>
 {value}"StartMenuEntry"/>
 </Component>
 </Directory>
