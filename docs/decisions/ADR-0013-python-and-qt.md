@@ -44,4 +44,4 @@ Vaults, backups, recovery packages and settings of 0.1.0-alpha.1 open unchanged,
 - **The browser engine ships with the application.** It behaves the same on every system and needs no WebView2 or WebKitGTK. In return, security fixes of Chromium reach people only through a new version of LorexisVault. The interface loads nothing from the network, which limits how such a flaw could be reached.
 - **Size.** The Linux packages are much larger than before. The Windows installers are smaller, because they no longer carry the WebView2 installer.
 - **License.** Qt and PySide6 are used under the LGPL 3.0. They stay separate files in the installed folder, so that they can be replaced.
-- **Speed.** Argon2id and the ciphers are native code and as fast as before. Starting the interpreter makes each `lvault` command slower by a fraction of a second.
+- **Speed.** Argon2id and the ciphers are still native code. On one Windows computer, `lvault --version` took 0.20 seconds instead of 0.01, and `lvault list` on an empty vault took 0.44 seconds instead of 0.55. Large vaults were not compared.
