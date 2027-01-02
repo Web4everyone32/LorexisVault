@@ -15,6 +15,7 @@ An experimental prerelease of the desktop application, and the first version wri
 - Building from source needs Python and Node.js, and no compiler.
 - The DEB installs an AppArmor profile, which the sandbox of the browser engine needs on Ubuntu 24.04 and later.
 - The EXE uninstaller no longer offers to delete the settings. They always stay.
+- The SBOM lists React, which was missing in 0.1.0-alpha.1.
 - Secrets in memory are overwritten after use where that is possible, with fewer guarantees than before. See [known issues](docs/KNOWN_ISSUES.md#security).
 
 ## 0.1.0-alpha.1 - 2026-12-23
