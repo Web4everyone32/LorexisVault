@@ -19,7 +19,7 @@ fi
 
 uv python install --no-bin "$version"
 uv venv --managed-python --python "$version" .venv
-uv pip install --python ".venv/$folder/python" --only-binary :all: --require-hashes \
+uv pip install --python .venv --only-binary :all: --require-hashes \
   --requirement "requirements/$lock.txt"
 environment="$PWD/.venv"
 [ "$RUNNER_OS" != Windows ] || environment=$(cygpath -w "$environment")
