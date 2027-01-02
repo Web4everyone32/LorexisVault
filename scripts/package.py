@@ -49,7 +49,7 @@ HOMEPAGE = "https://github.com/Web4everyone32/LorexisVault"
 UPGRADE_CODE = uuid.uuid5(uuid.NAMESPACE_DNS, f"{PRODUCT}.exe.app.x64")
 
 
-def run(*command: str | Path, cwd: Path = ROOT, env: dict[str, str] | None = None) -> str:
+def run(*command: object, cwd: Path = ROOT, env: dict[str, str] | None = None) -> str:
     """Runs a program and returns its output, which is shown only if it fails."""
     done = subprocess.run(
         [str(part) for part in command],
@@ -63,7 +63,7 @@ def run(*command: str | Path, cwd: Path = ROOT, env: dict[str, str] | None = Non
     )
     if done.returncode != 0:
         print(done.stdout, file=sys.stderr)
-        sys.exit(f"error: {Path(command[0]).name} ended with {done.returncode}")
+        sys.exit(f"error: {Path(str(command[0])).name} ended with {done.returncode}")
     return done.stdout
 
 
@@ -377,7 +377,8 @@ def build_deb() -> Path:
     source = fresh(WORK / "deb-source")
     (source / "debian").mkdir()
     (source / "debian" / "control").write_text(f"Source: {PACKAGE}\n\nPackage: {PACKAGE}\n")
-    code = machine_code(tree)
+    # The theme plugins use GTK where it is present, and are skipped elsewhere.
+    code = [path for path in machine_code(tree) if path.parent.name != "platformthemes"]
     folders = sorted({path.parent for path in code})
     result = run(
         "dpkg-shlibdeps",
@@ -395,8 +396,9 @@ def build_deb() -> Path:
     size = sum((tree / file).lstat().st_size for file in files_in(tree)) // 1024
     (control / "control").write_text(
         f"Package: {PACKAGE}\nVersion: {linux_version(version)}\nArchitecture: amd64\n"
-        f"Maintainer: {PUBLISHER} <noreply@github.com>\nInstalled-Size: {size}\n"
-        f"Depends: {found[1]}\nSection: utils\nPriority: optional\nHomepage: {HOMEPAGE}\n"
+        f"Maintainer: {PUBLISHER}\nInstalled-Size: {size}\n"
+        f"Depends: {found[1]}\nRecommends: libgtk-3-0 | libgtk-3-0t64\n"
+        f"Section: utils\nPriority: optional\nHomepage: {HOMEPAGE}\n"
         f"Description: {SUMMARY}\n {DESCRIPTION}\n",
         encoding="utf-8",
     )

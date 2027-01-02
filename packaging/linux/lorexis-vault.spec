@@ -7,6 +7,7 @@ License: Apache-2.0
 URL: https://github.com/Web4everyone32/LorexisVault
 Vendor: LorexisVault contributors
 Group: Applications/System
+Recommends: gtk3
 
 # The files are finished: stripping would cut the archive off the program.
 %global __os_install_post %{nil}
@@ -14,6 +15,8 @@ Group: Applications/System
 %global _build_id_links none
 # The libraries inside are for this program only.
 %global __provides_exclude_from ^/usr/lib/lorexis-vault/.*$
+# The theme plugins use GTK where it is present, and are skipped elsewhere.
+%global __requires_exclude_from ^.*/platformthemes/.*$
 %global __requires_exclude ^(%{bundled})
 
 %description

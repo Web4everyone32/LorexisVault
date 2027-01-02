@@ -36,6 +36,13 @@ def main() -> None:
             command.append("--upgrade")
         subprocess.run(command, cwd=ROOT, check=True)
         print(f"Wrote {output}")
+    # The tool itself, which scripts/ci-setup.sh installs with pip.
+    command = ["uv", "pip", "compile", "--quiet", "--universal", "--generate-hashes"]
+    command += ["--python", sys.executable, "--python-version", "3.10", "--no-annotate"]
+    command += ["--custom-compile-command", "python scripts/lock.py"]
+    command += ["requirements/uv.in", "--output-file", "requirements/uv.txt"]
+    subprocess.run(command, cwd=ROOT, check=True)
+    print("Wrote requirements/uv.txt")
 
 
 if __name__ == "__main__":

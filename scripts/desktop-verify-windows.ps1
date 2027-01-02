@@ -4,8 +4,8 @@
 #
 #   scripts/desktop-verify-windows.ps1 -Installer <setup.exe or .msi> -ExpectedVersion <version>
 #
-# With -EndToEnd it also drives the installed application through its interface,
-# which needs Node.js and `npm ci` in apps/desktop.
+# With -UpgradeFrom <older installer> it installs that one first and checks that the
+# new one replaces it. The check of the window needs Node.js.
 #
 # It stops before changing anything if it finds a trace of LorexisVault, and it
 # deletes only files it created. Runs under Windows PowerShell 5.1 and PowerShell 7.
@@ -14,7 +14,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
     [Parameter(Mandatory = $true)][string]$ExpectedVersion,
-    [switch]$EndToEnd,
+    [string]$UpgradeFrom,
     # Needed outside CI, because the script really installs and uninstalls.
     [switch]$AllowOutsideCI
 )
@@ -56,6 +56,15 @@ function Assert-True([bool]$Condition, [string]$Message) {
     Write-Output "ok: $Message"
 }
 
+# The rule of scripts/version.py, written again to check its result.
+function Get-MsiVersion([string]$Version) {
+    if ($Version -notmatch '^(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.(\d+))?$') { throw "Unexpected version $Version" }
+    $base = $Matches[1]
+    if ($Matches.Count -lt 3) { return "$base.30000" }
+    $rank = @{ alpha = 0; beta = 10000; rc = 20000 }[$Matches[2]]
+    return "$base.$($rank + [int]$Matches[3])"
+}
+
 function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -65,6 +74,7 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
     return $false
 }
 
+Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -77,9 +87,13 @@ namespace LorexisVerify {
         public static extern int GetClassName(IntPtr window, StringBuilder name, int length);
         [DllImport("user32.dll")]
         public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        [DllImport("user32.dll")]
+        public static extern bool SetProcessDPIAware();
     }
 }
 '@
+
+[LorexisVerify.Window]::SetProcessDPIAware() | Out-Null
 
 $programs = [Environment]::GetFolderPath('Programs')
 $commonPrograms = [Environment]::GetFolderPath('CommonPrograms')
@@ -124,6 +138,9 @@ $log = Join-Path $work 'msi.log'
 # must leave both alone.
 $vault = Join-Path ([Environment]::GetFolderPath('MyDocuments')) "lorexis-verify-$id.lvault"
 $marker = Join-Path $settingsDir "lorexis-verify-$id.txt"
+$settingsFile = Join-Path $settingsDir 'settings.json'
+$imageFolder = if ($env:LOREXIS_IMAGES) { (Resolve-Path -LiteralPath $env:LOREXIS_IMAGES).ProviderPath } else { $work }
+$image = Join-Path $imageFolder "window$($kind.Replace('.', '-')).png"
 $vaultText = "synthetic vault stand-in $id"
 $app = $null
 $installed = $false
@@ -134,6 +151,17 @@ function Invoke-Msi([string]$Arguments) {
     if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) {
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 | Write-Output }
         throw "msiexec $Arguments failed with exit code $($process.ExitCode)"
+    }
+}
+
+function Invoke-Install([string]$File) {
+    Write-Output "Installing $([IO.Path]::GetFileName($File)) into $installDir"
+    if ($kind -eq '.msi') {
+        Invoke-Msi "/i `"$File`" /qn /norestart INSTALLDIR=`"$installDir`" /l*v `"$log`""
+    } else {
+        # NSIS needs /D last and without quotes, even when the path has spaces.
+        $process = Start-Process -FilePath $File -ArgumentList "/S /D=$installDir" -Wait -PassThru
+        if ($process.ExitCode -ne 0) { throw "The installer failed with exit code $($process.ExitCode)" }
     }
 }
 
@@ -155,15 +183,17 @@ try {
     $signature = Get-AuthenticodeSignature -LiteralPath $installerPath
     Write-Output "Installer signature: $($signature.Status)"
 
-    Write-Output "Installing $([IO.Path]::GetFileName($installerPath)) into $installDir"
-    $installed = $true
-    if ($kind -eq '.msi') {
-        Invoke-Msi "/i `"$installerPath`" /qn /norestart INSTALLDIR=`"$installDir`" /l*v `"$log`""
-    } else {
-        # NSIS needs /D last and without quotes, even when the path has spaces.
-        $process = Start-Process -FilePath $installerPath -ArgumentList "/S /D=$installDir" -Wait -PassThru
-        if ($process.ExitCode -ne 0) { throw "The installer failed with exit code $($process.ExitCode)" }
+    if ($UpgradeFrom) {
+        $old = (Resolve-Path -LiteralPath $UpgradeFrom).ProviderPath
+        $installed = $true
+        Invoke-Install $old
+        $earlier = @(Get-Registration)
+        Assert-True ($earlier.Count -eq 1) 'the earlier version is installed'
+        $earlierVersion = $earlier[0].GetValue('DisplayVersion')
+        Write-Output "The earlier version is $earlierVersion"
     }
+    $installed = $true
+    Invoke-Install $installerPath
 
     $executable = Join-Path $installDir $binary
     Assert-True (Test-Path -LiteralPath $executable) 'the application file is installed'
@@ -174,9 +204,12 @@ try {
     $fileVersion = (Get-Item -LiteralPath $executable).VersionInfo.ProductVersion
     Assert-True ($fileVersion -eq $ExpectedVersion) "the application reports version $ExpectedVersion (found '$fileVersion')"
 
-    # Runners have the Visual C++ runtime, which would hide a missing dependency.
-    $bytes = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($executable))
-    Assert-True ($bytes -notmatch '(?i)(vcruntime|msvcp)\d+[_\d]*\.dll') 'the application does not import the Visual C++ runtime DLLs'
+    # Runners have the Visual C++ runtime, which would hide a missing file.
+    foreach ($library in @('_internal\VCRUNTIME140.dll', '_internal\PySide6\MSVCP140.dll')) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $installDir $library)) "the application brings $library"
+    }
+    $testProgram = Join-Path $installDir 'lorexis-vault-e2e.exe'
+    Assert-True (-not (Test-Path -LiteralPath $testProgram)) 'the program for tests is not installed'
 
     $registration = @(Get-Registration)
     Assert-True ($registration.Count -eq 1) 'there is exactly one uninstall registration'
@@ -185,9 +218,7 @@ try {
     $displayVersion = $entry.GetValue('DisplayVersion')
     if ($kind -eq '.msi') {
         Assert-True ($entry.Name -like 'HKEY_LOCAL_MACHINE*') 'the MSI registers for all users'
-        # desktop-version.mjs checks that this value matches the application version.
-        $config = Get-Content -Raw -LiteralPath (Join-Path $root 'apps\desktop\src-tauri\tauri.conf.json') | ConvertFrom-Json
-        $msiVersion = $config.bundle.windows.wix.version
+        $msiVersion = Get-MsiVersion $ExpectedVersion
         Assert-True ($msiVersion -match '^\d+\.\d+\.\d+\.\d+$') "the MSI version '$msiVersion' has four fields"
         Assert-True ($displayVersion -ceq $msiVersion) "the registered version is $msiVersion (found '$displayVersion')"
         $startMenu = Join-Path $commonPrograms "$product\$product.lnk"
@@ -203,21 +234,14 @@ try {
         Assert-True ($target -eq $executable) 'the start menu entry opens the installed application'
     }
 
-    if ($EndToEnd) {
-        # Before the settings stand-in exists: the test refuses a machine with
-        # settings, and removes the ones it made.
-        & node (Join-Path $root 'apps\desktop\e2e\run.mjs') $executable
-        Assert-True ($LASTEXITCODE -eq 0) 'the installed application passes the end-to-end test'
-        Assert-True (-not (Test-Path -LiteralPath $settingsDir)) 'the end-to-end test removed its settings'
-        if ($env:GITHUB_ACTIONS -eq 'true') {
-            # The test opened a debugging port through this policy on the runner.
-            Remove-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Name $binary
-        }
-    }
     [IO.Directory]::CreateDirectory($settingsDir) | Out-Null
     [IO.File]::WriteAllText($marker, $vaultText)
+    # The dark theme has fixed colors, which the image check knows. Without the
+    # protection, a screen capture can show the window.
+    $settingsText = '{ "theme": "dark", "hideFromCapture": false }'
+    [IO.File]::WriteAllText($settingsFile, $settingsText)
 
-    # Not from the installation folder: a WebView2 process that ends late would hold it.
+    # Not from the installation folder: a process that ends late would hold it.
     $app = Start-Process -FilePath $executable -WorkingDirectory $env:SystemRoot -PassThru
     $null = $app.Handle # without this, Windows PowerShell loses the exit code
     $hasWindow = Wait-Until { $app.Refresh(); $app.HasExited -or $app.MainWindowHandle -ne [IntPtr]::Zero } 60
@@ -236,6 +260,17 @@ try {
     $app.Refresh()
     Assert-True (-not $app.HasExited -and $app.MainWindowHandle -ne [IntPtr]::Zero) 'the window is still open after 8 seconds'
     Assert-True ($app.Responding) 'the window responds'
+    $shows = Wait-Until {
+        $bitmap = New-Object System.Drawing.Bitmap ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+        $bitmap.Save($image, [Drawing.Imaging.ImageFormat]::Png)
+        $graphics.Dispose()
+        $bitmap.Dispose()
+        & node (Join-Path $root 'scripts\desktop-check-image.mjs') $image | Out-Host
+        $LASTEXITCODE -eq 0
+    } 30
+    Assert-True $shows 'the window shows the interface'
     $app.CloseMainWindow() | Out-Null
     Assert-True ($app.WaitForExit(20000)) 'the application exits when its window closes'
     Assert-True ($app.ExitCode -eq 0) "the exit code is 0 (found '$($app.ExitCode)')"
@@ -250,6 +285,7 @@ try {
     Assert-True ($leftShortcuts.Count -eq 0) "no shortcut remains $($leftShortcuts -join '; ')"
     Assert-True ([IO.File]::ReadAllText($vault) -ceq $vaultText) 'the file in Documents is unchanged'
     Assert-True ([IO.File]::ReadAllText($marker) -ceq $vaultText) 'the file in the settings folder is unchanged'
+    Assert-True (Test-Path -LiteralPath $settingsFile) 'the settings are still there'
 
     foreach ($path in @("HKCU:\Software\$publisher", "HKLM:\Software\$publisher", $settingsDir, $cacheDir)) {
         if (Test-Path -LiteralPath $path) { Write-Output "note: left after uninstalling: $path" }
@@ -261,7 +297,7 @@ try {
         # Only reached after a failure. This script started the installation.
         try { Invoke-Uninstall } catch { Write-Warning "Cleanup: $($_.Exception.Message)" }
     }
-    foreach ($file in @($vault, $marker, $log)) {
+    foreach ($file in @($vault, $marker, $settingsFile, $log, (Join-Path $work (Split-Path -Leaf $image)))) {
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
     }
     # Not recursive: a folder that holds anything else stays.
