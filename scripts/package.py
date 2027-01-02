@@ -257,10 +257,8 @@ def wix_source(tree: Path, version: str) -> str:
         f'Name="{PRODUCT}" Target="[INSTALLDIR]{PACKAGE}.exe" WorkingDirectory="INSTALLDIR" '
         'Icon="Icon.ico"'
     )
-    value = (
-        f'<RegistryValue Root="HKCU" Key="Software\\{PUBLISHER}\\{PRODUCT}" Type="integer" '
-        'Value="1" KeyPath="yes" Name='
-    )
+    key = f"Software\\{PUBLISHER}\\{PRODUCT}"
+    value = f'<RegistryValue Root="HKCU" Key="{key}" Type="integer" Value="1" KeyPath="yes" Name='
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
 <Product Id="*" Name="{PRODUCT}" Language="1033" Version="{version}"
@@ -276,6 +274,12 @@ def wix_source(tree: Path, version: str) -> str:
 <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR"/>
 <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Start {PRODUCT}"/>
 <Property Id="WixShellExecTarget" Value="[#Program]"/>
+<Property Id="INSTALLEDTO">
+<RegistrySearch Id="InstalledTo" Root="HKLM" Key="{key}" Name="InstallFolder" Type="raw"
+  Win64="yes"/>
+</Property>
+<SetProperty Id="INSTALLDIR" Value="[INSTALLEDTO]" After="AppSearch"
+  >INSTALLEDTO AND NOT INSTALLDIR</SetProperty>
 <CustomAction Id="StartProgram" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes"/>
 <UI>
 <UIRef Id="WixUI_InstallDir"/>
@@ -289,6 +293,15 @@ def wix_source(tree: Path, version: str) -> str:
 <Directory Id="TARGETDIR" Name="SourceDir">
 <Directory Id="ProgramFiles64Folder">
 <Directory Id="INSTALLDIR" Name="{PRODUCT}">
+<!-- When 0.1.0-alpha.1 is replaced, it can leave an entry in its folder. Windows
+     Installer removes only folders that it created, so both go before the files come.
+     To remove the folder later, it has to know where the user put it. -->
+<Component Id="InstallFolder" Guid="{uuid.uuid5(UPGRADE_CODE, "install folder")}">
+<RegistryValue Root="HKLM" Key="{key}" Name="InstallFolder" Type="string"
+  Value="[INSTALLDIR]" KeyPath="yes"/>
+<RemoveFile Id="EarlierEntry" Name="Uninstall {PRODUCT}.lnk" On="install"/>
+<RemoveFolder Id="InstallFolder" On="both"/>
+</Component>
 {content}
 </Directory>
 </Directory>
@@ -297,8 +310,6 @@ def wix_source(tree: Path, version: str) -> str:
 <Component Id="StartMenuEntry" Guid="{uuid.uuid5(UPGRADE_CODE, "start menu entry")}">
 <Shortcut Id="StartMenuShortcut" {shortcut}/>
 <RemoveFolder Id="ProgramsFolder" On="uninstall"/>
-<!-- 0.1.0-alpha.1 can leave this entry behind when it is replaced. -->
-<RemoveFile Id="EarlierEntry" Directory="INSTALLDIR" Name="Uninstall {PRODUCT}.lnk" On="install"/>
 {value}"StartMenuEntry"/>
 </Component>
 </Directory>
@@ -312,6 +323,7 @@ def wix_source(tree: Path, version: str) -> str:
 </Directory>
 <Feature Id="Application" Title="{PRODUCT}" Level="1" Absent="disallow">
 {references}
+<ComponentRef Id="InstallFolder"/>
 <ComponentRef Id="StartMenuEntry"/>
 <ComponentRef Id="DesktopEntry"/>
 </Feature>
