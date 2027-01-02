@@ -66,6 +66,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ARG", "S", "TRY"]
+"lorexisvault/cli/specs.py" = ["E501"] # Help text is kept as it is printed.
 "tests/compatibility/independent/**" = ["ALL"]
 
 [tool.mypy]
