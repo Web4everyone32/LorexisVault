@@ -142,25 +142,26 @@ def race(store: AgentStore, request: Request, attempts: int, *, finish: bool) ->
 
 def flood(store: AgentStore) -> None:
     """Decide without pause until agents are disabled. The clock moves, so
-    every decision writes, denied ones included."""
-    end, decided = time.monotonic() + 60, 0
+    every decision writes, denied ones included. A process that the others
+    keep away from a slow disk floods the lock as well."""
+    end, tried = time.monotonic() + 60, 0
     while time.monotonic() < end:
         try:
             decision = store.decide(STATUS).decision
         except AgentStoreError as error:
             if error != BUSY:
                 raise
-            continue
-        assert isinstance(decision, Deny)
-        if decision.reason is ReasonCode.KILL_SWITCH_ENGAGED:
-            say("stopped")
-            return
-        if decision.reason is ReasonCode.RATE_LIMIT:
-            decided += 1
-            if decided == 5:
-                say("flooding")
         else:
-            assert decision.reason is ReasonCode.NO_GRANT
+            assert isinstance(decision, Deny)
+            if decision.reason is ReasonCode.KILL_SWITCH_ENGAGED:
+                say("stopped")
+                return
+            if decision.reason is not ReasonCode.RATE_LIMIT:
+                assert decision.reason is ReasonCode.NO_GRANT
+                continue
+        tried += 1
+        if tried == 5:
+            say("flooding")
     say("never stopped")
 
 
