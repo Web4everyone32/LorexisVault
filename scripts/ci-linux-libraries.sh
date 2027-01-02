@@ -14,6 +14,6 @@ packages=(
 )
 # Ubuntu 24.04 renamed some of them.
 for index in "${!packages[@]}"; do
-  if apt-cache policy "${packages[index]}t64" | grep -q 'Candidate: [0-9]'; then packages[index]+=t64; fi
+  if apt-cache policy "${packages[index]}t64" | grep 'Candidate: [0-9]' >/dev/null; then packages[index]+=t64; fi
 done
 sudo apt-get install -y -qq --no-install-recommends "${packages[@]}" "$@"
