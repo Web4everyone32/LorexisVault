@@ -78,7 +78,7 @@ CI runs formatting, linting, type checks, tests on Windows and Linux, the minimu
 
 ## Labels
 
-Fixed rules set most labels. They look at the form and title of an issue, and at the changed files of a pull request. They run again when you edit the issue or push new commits. You do not need to set any label yourself.
+Fixed rules set most labels. They look at the form and title of an issue, and at the changed files of a pull request. They run when you open or edit an issue, and about every half hour for open pull requests. You do not need to set any label yourself.
 
 | Labels | Meaning | Set by |
 | --- | --- | --- |

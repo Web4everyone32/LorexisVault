@@ -203,7 +203,8 @@ function github(state) {
     const json = (value) => Response.json(Array.isArray(value) ? value.slice((page - 1) * 100, page * 100) : value);
     if (method === "GET") {
       if (path === "/issues/1") return json(state.issue);
-      if (path === "/pulls/1") return json({ changed_files: state.count ?? state.files.length, user: state.author ?? person });
+      if (path === "/pulls") return json(state.open.map((number) => ({ number })));
+      if (/^\/pulls\/\d+$/.test(path)) return json({ changed_files: state.count ?? state.files.length, user: state.author ?? person });
       if (path.endsWith("/files")) return json(state.files);
       if (path.endsWith("/events")) return json(state.events);
       return json(state.labels.map((name) => ({ name })));
@@ -247,6 +248,18 @@ test("an updated pull request with several pages of files gets a new size", asyn
   assert.deepEqual(state.labels.filter((label) => label.startsWith("size: ")), ["size: XL"]);
   assert.ok(!state.labels.includes("area: cli"));
   assert.equal(calls.filter((call) => call.endsWith("/files")).length, 1 + 3);
+});
+
+test("every open pull request is labelled, and a second run changes nothing", async () => {
+  const { api, calls } = github({ open: [7, 9], files: [file("README.md", 2)], labels: [], events: [] });
+  await run(api, ["pulls", "--dry-run"]);
+  assert.deepEqual(writes(calls), []);
+  assert.ok(calls.includes("GET /pulls/7/files") && calls.includes("GET /pulls/9/files"));
+  await run(api, ["pulls"]);
+  const before = writes(calls);
+  assert.ok(before.includes("POST /issues/7/labels"));
+  await run(api, ["pulls"]);
+  assert.deepEqual(writes(calls), before);
 });
 
 test("an incomplete file list and a dry run change nothing", async () => {

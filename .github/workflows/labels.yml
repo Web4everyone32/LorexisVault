@@ -3,16 +3,16 @@ name: Labels
 # Labels issues and pull requests with the fixed rules in .github/scripts/rules.mjs.
 #
 # Titles, descriptions and changed files come from the public. The script reads them from
-# the GitHub API and only compares them with patterns. Every job that can write checks out
-# the default branch, never the code of a pull request, so pull requests from forks are safe.
+# the GitHub API and only compares them with patterns. Every job checks out the default
+# branch, never the code of a pull request. No event of a pull request starts a job here,
+# because GitHub gives forks no write access and blocks pull_request_target by default.
+# Open pull requests are labelled on a schedule instead.
 
 on:
   issues:
     types: [opened, edited]
-  # This event runs the workflow of the default branch, with a token that may label pull
-  # requests from forks. Do not check out or run anything from the pull request here.
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  schedule:
+    - cron: '13,43 * * * *'
   push:
     branches: [main]
     paths: [.github/labels.yml]
@@ -21,7 +21,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: labels-${{ github.event.issue.number || github.event.pull_request.number || 'sync' }}
+  group: labels-${{ github.event.issue.number || github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -48,9 +48,9 @@ jobs:
           NUMBER: ${{ github.event.issue.number }}
           OPENED: ${{ github.event.action == 'opened' && '--opened' || '' }}
 
-  pull:
-    name: Label the pull request
-    if: github.event_name == 'pull_request_target'
+  pulls:
+    name: Label the open pull requests
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -61,10 +61,9 @@ jobs:
     steps:
       - *checkout
       - name: Apply the rules
-        run: node .github/scripts/labels.mjs pull "$NUMBER"
+        run: node .github/scripts/labels.mjs pulls
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number }}
 
   sync:
     name: Create and correct labels

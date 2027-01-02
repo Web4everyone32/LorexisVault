@@ -4,6 +4,12 @@ LorexisVault uses [Semantic Versioning](https://semver.org/). The desktop applic
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.2.0-alpha.1 - 2027-01-02
+
+An experimental prerelease of the desktop application, and the first version written in Python.
+
 - Rebuilt LorexisVault in Python. The desktop application now uses PySide6 with Qt WebEngine instead of Tauri. The interface, the commands of `lvault` and the vault format are the same. Vaults, backups, recovery packages and settings of 0.1.0-alpha.1 open unchanged, and that version can open those written now. See [ADR 0013](docs/decisions/ADR-0013-python-and-qt.md).
 - The packages contain their own browser engine. WebView2 and WebKitGTK are no longer needed. The Windows installers are about a third of their earlier size, and the Linux packages are larger.
 - Building from source needs Python and Node.js, and no compiler.
