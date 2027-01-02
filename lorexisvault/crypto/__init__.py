@@ -22,6 +22,7 @@ from typing import NoReturn, Self, cast
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, keywrap
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
+from cryptography.hazmat.primitives.hmac import HMAC
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
@@ -226,7 +227,11 @@ def derive_scrypt_key(passphrase: Buffer, salt: bytes, log_n: int) -> SecretKey:
 
 def hmac_sha256(key: SecretKey, data: Buffer) -> bytes:
     """An HMAC-SHA-256 tag. Compare tags with :func:`same_bytes`."""
-    return hmac.digest(key.expose_secret(), data, "sha256")
+    # Not hmac.digest: without OpenSSL it falls back to code that refuses the
+    # type of this key.
+    engine = HMAC(key.expose_secret(), hashes.SHA256())
+    engine.update(data)
+    return engine.finalize()
 
 
 def same_bytes(first: Buffer, second: Buffer) -> bool:

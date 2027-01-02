@@ -18,6 +18,7 @@ from lorexisvault.crypto import (
     derive_passphrase_key,
     derive_scrypt_key,
     derive_subkey,
+    hmac_sha256,
     open_content,
     seal_content,
     sha256,
@@ -60,6 +61,12 @@ def test_rfc_9106_argon2id_vector() -> None:
 def test_argon2id_rejects_invalid_and_excessive_work(work: tuple[int, int, int]) -> None:
     with fails(CryptoErrorKind.INVALID_KDF_PARAMETERS):
         Argon2idParams(*work)
+
+
+def test_rfc_4231_hmac_vector() -> None:
+    # Test case 2. HMAC pads a short key with zeros, so this one is the same.
+    tag = hmac_sha256(SecretKey(b"Jefe".ljust(32, b"\0")), b"what do ya want for nothing?")
+    assert tag.hex() == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
 
 
 def test_passphrase_derivation_uses_salt() -> None:

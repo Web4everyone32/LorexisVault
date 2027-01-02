@@ -47,6 +47,26 @@ def ours(entry):
     return any(source.is_relative_to(Path(prefix).resolve()) for prefix in prefixes)
 
 
+def from_python(entry):
+    """Take a library of Python from Python. The hooks also search the PATH,
+    where another program can have one of the same name."""
+    own = Path(sys.base_prefix) / "DLLs" / Path(entry[0]).name
+    if windows and not ours(entry) and own.is_file():
+        return (own.name, str(own), entry[2])
+    return entry
+
+
+def refuse_gaps(binaries):
+    """Stop if a file needs a library that is neither here nor in Windows."""
+    present = {name_of(entry).rsplit("/", 1)[-1].lower() for entry in binaries}
+    system = Path(os.environ["SYSTEMROOT"]) / "System32"
+    for entry in binaries:
+        for wanted, _ in bindepend.get_imports(entry[1]):
+            name = Path(wanted).name.lower()
+            if name not in present and not name.startswith("api-ms-") and not (system / name).exists():
+                sys.exit(f"error: {name_of(entry)} needs {name}, which is missing")
+
+
 def needed_from_qt(binaries):
     """The parts of Qt that the application loads. The hooks collect every
     library that some unused QML module could want."""
@@ -101,7 +121,10 @@ def analyse(script, datas=()):
         hookspath=[str(ROOT / "packaging" / "hooks")],
         excludes=EXCLUDES,
     )
-    found.binaries = needed_from_qt([entry for entry in found.binaries if ours(entry)])
+    binaries = [from_python(entry) for entry in found.binaries]
+    found.binaries = needed_from_qt([entry for entry in binaries if ours(entry)])
+    if windows:
+        refuse_gaps(found.binaries)
     found.datas = [entry for entry in found.datas if wanted_data(entry)]
     return found
 
